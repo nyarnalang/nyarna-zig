@@ -75,6 +75,15 @@ pub const Position = struct {
     .argument = false
   };
 
+  /// source of the positions of symbols predefined via \predefine in
+  /// system.ny. Those symbols are the only ones that may be overridden, which
+  /// is detected via this descriptor.
+  const predefined_source = Source.Descriptor{
+    .name     = "system.ny",
+    .locator  = Locator.parse(".std.system") catch unreachable,
+    .argument = false
+  };
+
   /// Creates a new position starting at the start of left and ending at the end
   /// of right.
   pub fn span(left: Position, right: Position) Position {
@@ -115,8 +124,19 @@ pub const Position = struct {
     };
   }
 
-  pub fn isIntrinsic(self: Position) bool {
-    return self.source == &intrinsic_source;
+  /// returns the position of a predefined symbol, given the position in
+  /// system.ny at which it has been predefined.
+  pub fn predefined(at: Position) Position {
+    return .{
+      .start  = at.start,
+      .end    = at.end,
+      .source = &predefined_source,
+    };
+  }
+
+  /// true iff this is the position of a predefined symbol.
+  pub fn isPredefined(self: Position) bool {
+    return self.source == &predefined_source;
   }
 
   /// formats the position in the form

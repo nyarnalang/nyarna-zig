@@ -101,6 +101,42 @@ const Impl = lib.Provider.Wrapper(struct {
     return intpr.node_gen.void(pos);
   }
 
+  /// \predefine establishes the given native symbols in the current
+  /// namespace. These are needed for defining the symbols of system.ny and are
+  /// overridden by their proper definitions later.
+  pub fn predefine(
+    intpr: *Interpreter,
+    pos  : model.Position,
+    ns   : u15,
+    names: *model.Node,
+  ) nyarna.Error!*model.Node {
+    const items = try intpr.node_gen.toVarargsItemList(names);
+    const namespace = intpr.namespace(ns);
+    items: for (items, 0..) |item, index| {
+      const name = predefineArgName(item.node) orelse {
+        intpr.ctx.logger.InvalidPredefineArg(
+          item.node.pos, "must be a plain name");
+        continue;
+      };
+      for (items[0..index]) |prev| {
+        const prev_name = predefineArgName(prev.node) orelse continue;
+        if (std.mem.eql(u8, name, prev_name)) {
+          intpr.ctx.logger.DuplicateSymbolName(
+            name, item.node.pos, prev.node.pos);
+          continue :items;
+        }
+      }
+      const sym = (
+        try predefinedSymbol(intpr.ctx, name, item.node.pos)
+      ) orelse {
+        intpr.ctx.logger.UnknownPredefinedSymbol(item.node.pos, name);
+        continue;
+      };
+      _ = try namespace.tryRegister(intpr, sym);
+    }
+    return intpr.node_gen.void(pos);
+  }
+
   pub fn unique(
     intpr        : *Interpreter,
     pos          : model.Position,
@@ -124,14 +160,22 @@ const Impl = lib.Provider.Wrapper(struct {
   }
 });
 
+fn predefineArgName(node: *model.Node) ?[]const u8 {
+  return switch (node.data) {
+    .literal => |*lit| if (lit.kind == .text) lit.content else null,
+    else     => null,
+  };
+}
+
 fn typeSymbol(
   ctx : Context,
   name: []const u8,
+  pos : model.Position,
   t   : model.Type,
 ) !*model.Symbol {
   const ret = try ctx.global().create(model.Symbol);
   ret.* = model.Symbol{
-    .defined_at = model.Position.intrinsic(),
+    .defined_at = pos,
     .name = name,
     .data = .{.@"type" = t},
     .parent_type = null,
@@ -142,11 +186,12 @@ fn typeSymbol(
 fn prototypeSymbol(
   ctx : Context,
   name: []const u8,
+  pos : model.Position,
   pt  : model.Prototype,
 ) !*model.Symbol {
   const ret = try ctx.global().create(model.Symbol);
   ret.* = model.Symbol{
-    .defined_at = model.Position.intrinsic(),
+    .defined_at = pos,
     .name = name,
     .data = .{.prototype = pt},
     .parent_type = null,
@@ -167,26 +212,10 @@ fn prototypeConstructor(
   };
 }
 
-/// magicModule creates and returns the module that is to be loaded in order to
-/// interpret system.ny.
-pub fn magicModule(ctx: Context) !*model.Module {
-  const module = try ctx.global().create(model.Module);
-  module.* = .{
-    .root = null,
-    .symbols = try ctx.global().alloc(*model.Symbol, 9),
-    .standalone = false,
-    .schema = null,
-  };
-  var index: usize = 0;
-
-  const impl = Impl.init();
-  const systemImpl = system.Impl.init();
-  const t = ctx.types();
-  var b: Types.SigBuilder = undefined;
-
+fn locationBlock(ctx: Context) !*model.Value.BlockHeader {
   const loc_syntax = // zig 0.9.0 crashes when inlining this
     model.BlockConfig.SyntaxDef{.pos = model.Position.intrinsic(), .index = 0};
-  const location_block = try ctx.values.blockHeader(
+  return try ctx.values.blockHeader(
     model.Position.intrinsic(), model.BlockConfig{
       .syntax = loc_syntax,
       .map = &.{},
@@ -194,10 +223,12 @@ pub fn magicModule(ctx: Context) !*model.Module {
       .off_comment = null,
       .full_ast = null,
     }, null);
+}
 
+fn definitionBlock(ctx: Context) !*model.Value.BlockHeader {
   const def_syntax = // zig 0.9.0 crashes when inlining this
     model.BlockConfig.SyntaxDef{.pos = model.Position.intrinsic(), .index = 1};
-  const definition_block = try ctx.values.blockHeader(
+  return try ctx.values.blockHeader(
     model.Position.intrinsic(), model.BlockConfig{
       .syntax = def_syntax,
       .map = &.{},
@@ -205,42 +236,78 @@ pub fn magicModule(ctx: Context) !*model.Module {
       .off_comment = null,
       .full_ast = null,
     }, null);
+}
 
-  //-------------------------------
-  // types we need inside of \magic
-  //-------------------------------
+/// creates the native symbol with the given name that is to be predefined in
+/// system.ny via \predefine at the given position. returns null if there is
+/// no predefinable symbol with that name.
+fn predefinedSymbol(
+  ctx : Context,
+  name: []const u8,
+  pos : model.Position,
+) !?*model.Symbol {
+  const t = ctx.types();
+  const at = model.Position.predefined(pos);
+  // the symbols' names must be allocated globally, so use the literals.
+  inline for (.{
+    .{"Ast", t.ast()}, .{"FrameRoot", t.frameRoot()}, .{"Type", t.@"type"()},
+  }) |entry| {
+    if (std.mem.eql(u8, name, entry.@"0")) {
+      return try typeSymbol(ctx, entry.@"0", at, entry.@"1");
+    }
+  }
+  inline for (.{.{"List", .list}, .{"Optional", .optional}}) |entry| {
+    if (std.mem.eql(u8, name, entry.@"0")) {
+      // the prototype gets called before it is properly defined, so we also
+      // need to register its constructor.
+      var b = try Types.SigBuilder.init(ctx, 1, t.ast(), false);
+      try b.push((try ctx.values.intrinsicLoc("inner", t.ast())).withPrimary(
+        model.Position.intrinsic()));
+      @field(t.constructors.prototypes, @tagName(entry.@"1")) =
+        try prototypeConstructor(ctx, entry.@"0", b.finish());
+      return try prototypeSymbol(ctx, entry.@"0", at, entry.@"1");
+    }
+  }
+  if (std.mem.eql(u8, name, "keyword")) {
+    var b = try Types.SigBuilder.init(ctx, 1, t.ast(), false);
+    try b.push((try ctx.values.intrinsicLoc("params", t.ast())).withPrimary(
+      model.Position.intrinsic()).withHeader(try locationBlock(ctx)));
+    const sym = (
+      try extFuncSymbol(
+        ctx, "keyword", false, b.finish(), &system.instance.provider)
+    ).?;
+    sym.defined_at = at;
+    return sym;
+  }
+  return null;
+}
 
-  module.symbols[index] = try typeSymbol(ctx, "Type", t.@"type"());
-  index += 1;
+/// magicModule creates and returns the module that is to be loaded in order to
+/// interpret system.ny.
+pub fn magicModule(ctx: Context) !*model.Module {
+  const module = try ctx.global().create(model.Module);
+  module.* = .{
+    .root = null,
+    .symbols = try ctx.global().alloc(*model.Symbol, 4),
+    .standalone = false,
+    .schema = null,
+  };
+  var index: usize = 0;
 
-  module.symbols[index] = try typeSymbol(ctx, "Ast", t.ast());
-  index += 1;
+  const impl = Impl.init();
+  const t = ctx.types();
+  var b: Types.SigBuilder = undefined;
 
-  module.symbols[index] = try typeSymbol(ctx, "FrameRoot", t.frameRoot());
-  index += 1;
+  const location_block   = try locationBlock(ctx);
+  const definition_block = try definitionBlock(ctx);
 
-  module.symbols[index] = try prototypeSymbol(ctx, "Optional", .optional);
-  index += 1;
-  // Optional gets called in \magic so we also need to pre-register its
-  // constructor.
   b = try Types.SigBuilder.init(ctx, 1, t.ast(), false);
-  try b.push((try ctx.values.intrinsicLoc("inner", t.ast())).withPrimary(
-    model.Position.intrinsic()));
-  ctx.types().constructors.prototypes.optional = try
-    prototypeConstructor(ctx, "Optional", b.finish());
-
-  module.symbols[index] = try prototypeSymbol(ctx, "List", .list);
+  try b.push((
+    try ctx.values.intrinsicLoc("names", (try t.list(t.ast())).?)
+  ).withVarargs(model.Position.intrinsic()));
+  module.symbols[index] =
+    (try extFuncSymbol(ctx, "predefine", true, b.finish(), &impl.provider)).?;
   index += 1;
-
-  b = try Types.SigBuilder.init(ctx, 1, t.ast(), false);
-  try b.push((try ctx.values.intrinsicLoc("inner", t.ast())).withPrimary(
-    model.Position.intrinsic()));
-  ctx.types().constructors.prototypes.list = try
-    prototypeConstructor(ctx, "List", b.finish());
-
-  //-------------------
-  // available keywords
-  //-------------------
 
   b = try Types.SigBuilder.init(ctx, 1, t.ast(), false);
   try b.push(
@@ -248,15 +315,6 @@ pub fn magicModule(ctx: Context) !*model.Module {
       model.Position.intrinsic()).withHeader(definition_block));
   module.symbols[index] =
     (try extFuncSymbol(ctx, "magic", true, b.finish(), &impl.provider)).?;
-  index += 1;
-
-  b = try Types.SigBuilder.init(ctx, 1, t.ast(), false);
-  try b.push((try ctx.values.intrinsicLoc("params", t.ast())).withPrimary(
-    model.Position.intrinsic()).withHeader(location_block));
-  module.symbols[index] = (
-    try extFuncSymbol(
-      ctx, "keyword", false, b.finish(), &systemImpl.provider)
-  ).?;
   index += 1;
 
   b = try Types.SigBuilder.init(ctx, 1, t.ast(), false);

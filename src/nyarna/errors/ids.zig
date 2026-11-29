@@ -191,7 +191,7 @@ pub const SystemNyError = enum {
   MissingType, MissingPrototype, MissingKeyword, MissingBuiltin,
   ShouldBeType, ShouldBePrototype, ShouldBeKeyword, ShouldBeBuiltin,
   WrongType, UnknownSystemSymbol, MissingConstructor, WrongNumberOfEnumValues,
-  CannotFindSystemNy,
+  CannotFindSystemNy, UnknownPredefinedSymbol, InvalidPredefineArg,
 };
 
 pub const FileError = enum {

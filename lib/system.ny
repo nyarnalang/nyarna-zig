@@ -2,6 +2,11 @@
 # To facilitate this, it needs pre-defined commands that are only available
 # when parsing this file. Those commands are:
 #
+# \predefine
+#   establishes symbols in this module that are needed in symbol definitions.
+#   Each predefined symbol must later be properly defined, and only the proper
+#   definition will be exported. The established symbols have the same
+#   semantics as the properly defined ones will have.
 # \magic
 #   establishes symbols that are available in all namespaces.
 # \unique
@@ -16,11 +21,8 @@
 #   Placeholder symbol for the instance type in a function declared on a
 #   prototype. For every instance of the prototype, that function will be
 #   available with \This being replaced by the instance type.
-#
-# Apart from those symbols, several symbols are automatically predefined to be
-# able to define symbols. Those are later properly defined, overriding the
-# predefined symbols. The predefined symbols are:
-# \Ast, \FrameRoot, \Optional, \Type, \keyword
+
+\predefine(Ast, FrameRoot, List, Optional, Type, keyword)
 
 \magic:
   declare = \keyword:
