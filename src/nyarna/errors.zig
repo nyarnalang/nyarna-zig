@@ -155,6 +155,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .UnknownUnique         => "unknown unique type",
         .UnknownPrototype      => "unknown prototype",
         .UnknownBuiltin        => "unknown builtin",
+        .UnknownMemberType     => "unknown prototype member type",
         .DoesntHaveConstructor => "unknown constructor of unique type",
         .InvalidNumber         => "invalid number",
         .NumberTooLarge        => "numeric literal has too many digits",

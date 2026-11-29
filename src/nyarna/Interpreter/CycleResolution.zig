@@ -487,46 +487,46 @@ fn definePrototype(
     std.debug.assert(success);
   }
 
-  const pt: *nyarna.Types.PrototypeFuncs = switch (prototype) {
+  const pt: *nyarna.Types.PrototypeSyms = switch (prototype) {
     .concat   => blk: {
       types.constructors.prototypes.concat       = constructor;
-      break :blk &types.prototype_funcs.concat;
+      break :blk &types.prototype_syms.concat;
     },
     .@"enum"  => blk: {
       types.constructors.prototypes.@"enum"      = constructor;
-      break :blk &types.prototype_funcs.@"enum";
+      break :blk &types.prototype_syms.@"enum";
     },
     .hashmap  => blk: {
       types.constructors.prototypes.hashmap      = constructor;
-      break :blk &types.prototype_funcs.hashmap;
+      break :blk &types.prototype_syms.hashmap;
     },
     .intersection => blk: {
       types.constructors.prototypes.intersection = constructor;
-      break :blk &types.prototype_funcs.intersection;
+      break :blk &types.prototype_syms.intersection;
     },
     .list     => blk: {
       types.constructors.prototypes.list         = constructor;
-      break :blk &types.prototype_funcs.list;
+      break :blk &types.prototype_syms.list;
     },
     .numeric  => blk: {
       types.constructors.prototypes.numeric      = constructor;
-      break :blk &types.prototype_funcs.numeric;
+      break :blk &types.prototype_syms.numeric;
     },
     .optional => blk: {
       types.constructors.prototypes.optional     = constructor;
-      break :blk &types.prototype_funcs.optional;
+      break :blk &types.prototype_syms.optional;
     },
     .sequence => blk: {
       types.constructors.prototypes.sequence     = constructor;
-      break :blk &types.prototype_funcs.sequence;
+      break :blk &types.prototype_syms.sequence;
     },
     .record   => blk: {
       types.constructors.prototypes.record       = constructor;
-      break :blk &types.prototype_funcs.record;
+      break :blk &types.prototype_syms.record;
     },
     .textual  => blk: {
       types.constructors.prototypes.textual      = constructor;
-      break :blk &types.prototype_funcs.textual;
+      break :blk &types.prototype_syms.textual;
     },
   };
   pt.var_container = container;
@@ -537,7 +537,7 @@ fn definePrototype(
     try collector.append(funcs, self.intpr, false, self.intpr.node_gen);
     const func_defs = collector.finish();
     const def_items = try self.intpr.ctx.global().alloc(
-      nyarna.Types.PrototypeFuncs.Item, func_defs.len);
+      nyarna.Types.PrototypeSyms.FuncItem, func_defs.len);
     var next: usize = 0;
     for (func_defs) |fdef| switch (fdef.content.data) {
       .unresolved_call, .unresolved_symref => {
@@ -603,7 +603,55 @@ fn definePrototype(
           fdef.node().pos),
       }
     }
-    pt.set(def_items[0..next]);
+    pt.setFuncs(def_items[0..next]);
+  }
+  if (gp.types) |tnode| {
+    var list: model.locations.List(void) = .{.unresolved = tnode};
+    if (try self.intpr.tryInterpretLocationsList(&list, .{.kind = .final})) {
+      const exprs = try self.genParams(list.resolved.locations);
+      const items = try self.intpr.ctx.global().alloc(
+        nyarna.Types.PrototypeSyms.TypeItem, exprs.len);
+      var next: usize = 0;
+      items: for (exprs) |expr| {
+        const loc = switch ((try self.intpr.ctx.evaluate(expr)).data) {
+          .location => |*loc| loc,
+          .poison   => continue :items,
+          else      => unreachable,
+        };
+        const name = loc.name.content;
+        const name_pos = loc.name.value().origin;
+        if (!loc.spec.t.eql(types.@"type"())) {
+          self.intpr.ctx.logger.ExpectedExprOfTypeXGotY(
+            &.{loc.spec, types.@"type"().predef()});
+          continue :items;
+        }
+        if (pt.findFunc(name)) |index| {
+          self.intpr.ctx.logger.DuplicateSymbolName(
+            name, name_pos, pt.funcs[index].name.value().origin);
+          continue :items;
+        }
+        for (items[0..next]) |prev| {
+          if (std.mem.eql(u8, prev.name.content, name)) {
+            self.intpr.ctx.logger.DuplicateSymbolName(
+              name, name_pos, prev.name.value().origin);
+            continue :items;
+          }
+        }
+        const impl_name = try self.intpr.allocator().alloc(
+          u8, def.name.content.len + 2 + name.len);
+        defer self.intpr.allocator().free(impl_name);
+        @memcpy(impl_name[0..def.name.content.len], def.name.content);
+        @memcpy(impl_name[def.name.content.len..][0..2], "::");
+        @memcpy(impl_name[def.name.content.len + 2..], name);
+        const impl = lib.system.memberTypeImpl(impl_name) orelse {
+          self.intpr.ctx.logger.UnknownMemberType(name_pos, impl_name);
+          continue :items;
+        };
+        items[next] = .{.name = loc.name, .impl = impl};
+        next += 1;
+      }
+      pt.types = items[0..next];
+    }
   }
   if (gp.constructor) |constr| {
     const impl_index = (

@@ -283,6 +283,9 @@
 
   Bool = \Enum(false, true)
   NumericImpl = \Enum(int, float)
+  RoundingPolicy = \Enum(
+    floor, ceil, half_up, half_down, half_even, zero, error
+  )
   Integer = \Numeric(int)
   Natural = \Numeric(int, min=0)
   Positive = \Numeric(int, min=1)

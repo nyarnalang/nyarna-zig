@@ -116,9 +116,10 @@ const Impl = lib.Provider.Wrapper(struct {
     params     : *model.Node,
     constructor: ?*model.Node,
     funcs      : ?*model.Node,
+    types      : ?*model.Node,
   ) nyarna.Error!*model.Node {
     return (
-      try intpr.node_gen.tgPrototype(pos, params, constructor, funcs)
+      try intpr.node_gen.tgPrototype(pos, params, constructor, funcs, types)
     ).node();
   }
 });
@@ -267,7 +268,7 @@ pub fn magicModule(ctx: Context) !*model.Module {
   ).?;
   index += 1;
 
-  b = try Types.SigBuilder.init(ctx, 3, t.ast(), false);
+  b = try Types.SigBuilder.init(ctx, 4, t.ast(), false);
   try b.push((try ctx.values.intrinsicLoc("params", t.ast())).withPrimary(
     model.Position.intrinsic()).withHeader(location_block));
   try b.push((try ctx.values.intrinsicLoc(
@@ -275,6 +276,9 @@ pub fn magicModule(ctx: Context) !*model.Module {
   try b.push((
     try ctx.values.intrinsicLoc("funcs", (try t.optional(t.ast())).?)
   ).withHeader(definition_block));
+  try b.push((
+    try ctx.values.intrinsicLoc("types", (try t.optional(t.ast())).?)
+  ).withHeader(location_block));
   module.symbols[index] = (
     try extFuncSymbol(ctx, "prototype", true, b.finish(), &impl.provider)
   ).?;

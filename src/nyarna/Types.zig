@@ -31,7 +31,7 @@ const unicode = @import("unicode.zig");
 const model   = nyarna.model;
 
 const builders = @import("Types/builders.zig");
-const funcs    = @import("Types/funcs.zig");
+const syms     = @import("Types/syms.zig");
 const sigs     = @import("Types/sigs.zig");
 
 const stringOrder       = @import("helpers.zig").stringOrder;
@@ -43,8 +43,8 @@ pub const IntersectionBuilder = builders.IntersectionBuilder;
 pub const IntNumBuilder       = builders.IntNumBuilder;
 pub const FloatNumBuilder     = builders.FloatNumBuilder;
 pub const SequenceBuilder     = builders.SequenceBuilder;
-pub const PrototypeFuncs      = funcs.PrototypeFuncs;
-pub const InstanceFuncs       = funcs.InstanceFuncs;
+pub const PrototypeSyms       = syms.PrototypeSyms;
+pub const InstanceSyms        = syms.InstanceSyms;
 pub const CallableReprFinder  = sigs.CallableReprFinder;
 pub const SigBuilderResult    = sigs.SigBuilderResult;
 pub const SigBuilder          = sigs.SigBuilder;
@@ -259,7 +259,7 @@ prefix_trees: struct {
 /// Constructors for all unique types and prototypes that have constructors.
 /// These are to be queried via typeConstructor() and prototypeConstructor().
 ///
-/// constructors of non-unique types are stored in PrototypeFuncs.
+/// constructors of non-unique types are stored in PrototypeSyms.
 constructors: struct {
   location  : Constructor = .{},
   definition: Constructor = .{},
@@ -312,33 +312,35 @@ system: struct {
   text            : model.Type,
   unicode_category: model.Type,
   numeric_impl    : model.Type,
+  rounding_policy : model.Type,
 },
-/// prototype functions defined on every type of a prototype.
-prototype_funcs: struct {
-  concat      : funcs.PrototypeFuncs = .{},
-  @"enum"     : funcs.PrototypeFuncs = .{},
-  intersection: funcs.PrototypeFuncs = .{},
-  list        : funcs.PrototypeFuncs = .{},
-  hashmap     : funcs.PrototypeFuncs = .{},
-  numeric     : funcs.PrototypeFuncs = .{},
-  optional    : funcs.PrototypeFuncs = .{},
-  sequence    : funcs.PrototypeFuncs = .{},
-  record      : funcs.PrototypeFuncs = .{},
-  textual     : funcs.PrototypeFuncs = .{},
+/// functions and member types defined on every type of a prototype.
+prototype_syms: struct {
+  concat      : syms.PrototypeSyms = .{},
+  @"enum"     : syms.PrototypeSyms = .{},
+  intersection: syms.PrototypeSyms = .{},
+  list        : syms.PrototypeSyms = .{},
+  hashmap     : syms.PrototypeSyms = .{},
+  numeric     : syms.PrototypeSyms = .{},
+  optional    : syms.PrototypeSyms = .{},
+  sequence    : syms.PrototypeSyms = .{},
+  record      : syms.PrototypeSyms = .{},
+  textual     : syms.PrototypeSyms = .{},
 } = .{},
-/// holds instance functions for every non-unique type. These are instances
-/// of the functions that are defined on the prototype of the subject type.
-instance_funcs: std.HashMapUnmanaged(
-  model.Type, *funcs.InstanceFuncs, model.Type.HashContext,
+/// holds instance symbols for every non-unique type. These are instances
+/// of the functions and member types that are defined on the prototype of the
+/// subject type.
+instance_syms: std.HashMapUnmanaged(
+  model.Type, *syms.InstanceSyms, model.Type.HashContext,
   std.hash_map.default_max_load_percentage,
 ) = .{},
-/// set to true if we're currently instantiating instance funcs.
-/// while we're doing this, no other instance funcs will be named.
+/// set to true if we're currently instantiating instance symbols.
+/// while we're doing this, no other instance symbols will be named.
 /// this leads to types with constructors having the .type type instead of the
 /// .callable type corresponding to their constructor.
 ///
 /// we do this to prevent self-referential logic during instantiation.
-instantiating_instance_funcs: bool = false,
+instantiating_instance_syms: bool = false,
 
 pub fn init(ctx: nyarna.Context) !Self {
   var ret = Self{
@@ -442,8 +444,8 @@ pub fn @"void"(self: *Self) model.Type {
 }
 
 fn constructorOf(self: *Self, t: model.Type) !?*model.Type.Callable {
-  const instance_funcs = (try self.instanceFuncsOf(t)) orelse return null;
-  return instance_funcs.constructor;
+  const instance_syms = (try self.instanceSymsOf(t)) orelse return null;
+  return instance_syms.constructor;
 }
 
 /// may only be called on types that do have constructors
@@ -453,11 +455,11 @@ pub fn typeConstructor(self: *Self, t: model.Type) !Constructor {
       .definition  => self.constructors.definition,
       .@"enum"     => Constructor{
         .callable   = (try self.constructorOf(t)).?,
-        .impl_index = self.prototype_funcs.@"enum".constructor.?.impl_index,
+        .impl_index = self.prototype_syms.@"enum".constructor.?.impl_index,
       },
       .float, .int => Constructor{
         .callable   = (try self.constructorOf(t)).?,
-        .impl_index = self.prototype_funcs.numeric.constructor.?.impl_index,
+        .impl_index = self.prototype_syms.numeric.constructor.?.impl_index,
       },
       .location    => self.constructors.location,
       .output      => self.constructors.output,
@@ -465,7 +467,7 @@ pub fn typeConstructor(self: *Self, t: model.Type) !Constructor {
       .schema_ext  => self.constructors.schema_ext,
       .textual     => Constructor{
         .callable   = (try self.constructorOf(t)).?,
-        .impl_index = self.prototype_funcs.textual.constructor.?.impl_index,
+        .impl_index = self.prototype_syms.textual.constructor.?.impl_index,
       },
       .void        => self.constructors.void,
       else => unreachable,
@@ -473,7 +475,7 @@ pub fn typeConstructor(self: *Self, t: model.Type) !Constructor {
     .structural => |strct| switch (strct.*) {
       .list => Constructor{
         .callable   = (try self.constructorOf(t)).?,
-        .impl_index = self.prototype_funcs.list.constructor.?.impl_index,
+        .impl_index = self.prototype_syms.list.constructor.?.impl_index,
       },
       else => unreachable,
     },
@@ -1264,36 +1266,36 @@ fn instanceArgs(self: Self, t: model.Type) ![]*model.Value.TypeVal {
   };
 }
 
-pub fn instanceFuncsOf(self: *Self, t: model.Type) !?*funcs.InstanceFuncs {
-  if (self.instantiating_instance_funcs) return null;
+pub fn instanceSymsOf(self: *Self, t: model.Type) !?*syms.InstanceSyms {
+  if (self.instantiating_instance_syms) return null;
   const pt = switch (t) {
     .structural => |struc| switch (struc.*) {
       .callable     => return null,
-      .concat       => &self.prototype_funcs.concat,
-      .hashmap      => &self.prototype_funcs.hashmap,
-      .intersection => &self.prototype_funcs.intersection,
+      .concat       => &self.prototype_syms.concat,
+      .hashmap      => &self.prototype_syms.hashmap,
+      .intersection => &self.prototype_syms.intersection,
       .list         => |*lst| blk: {
         // can't generate instance functions for \List(\Ast) et al, because
         // \Ast is forbidden as parameter type for non-keywords.
         if (containsAst(lst.inner)) return null;
-        break :blk &self.prototype_funcs.list;
+        break :blk &self.prototype_syms.list;
       },
-      .optional     => &self.prototype_funcs.optional,
-      .sequence     => &self.prototype_funcs.sequence,
+      .optional     => &self.prototype_syms.optional,
+      .sequence     => &self.prototype_syms.sequence,
     },
     .named => |named| switch (named.data) {
-      .@"enum"     => &self.prototype_funcs.@"enum",
-      .float, .int => &self.prototype_funcs.numeric,
-      .record      => &self.prototype_funcs.record,
-      .textual     => &self.prototype_funcs.textual,
+      .@"enum"     => &self.prototype_syms.@"enum",
+      .float, .int => &self.prototype_syms.numeric,
+      .record      => &self.prototype_syms.record,
+      .textual     => &self.prototype_syms.textual,
       else => return null,
     },
   };
-  const res = try self.instance_funcs.getOrPut(self.allocator, t);
+  const res = try self.instance_syms.getOrPut(self.allocator, t);
   if (!res.found_existing) {
-    self.instantiating_instance_funcs = true;
-    defer self.instantiating_instance_funcs = false;
-    res.value_ptr.* = try funcs.InstanceFuncs.create(
+    self.instantiating_instance_syms = true;
+    defer self.instantiating_instance_syms = false;
+    res.value_ptr.* = try syms.InstanceSyms.create(
       pt, self.allocator, try self.instanceArgs(t));
   }
   return res.value_ptr.*;

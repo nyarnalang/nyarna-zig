@@ -457,8 +457,11 @@ fn searchAccessible(
   if (intpr.type_namespaces.get(t)) |ns| {
     if (ns.data.get(name)) |sym| return AccessResult{.symbol = sym};
   }
-  if (try intpr.ctx.types().instanceFuncsOf(t)) |funcs| {
-    if (try funcs.find(intpr.ctx, name)) |sym| {
+  if (try intpr.ctx.types().instanceSymsOf(t)) |isyms| {
+    if (try isyms.findFunc(intpr.ctx, name)) |sym| {
+      return AccessResult{.symbol = sym};
+    }
+    if (try isyms.findType(intpr.ctx, name)) |sym| {
       return AccessResult{.symbol = sym};
     }
   }
@@ -977,7 +980,7 @@ pub fn resolve(
         },
         .pregen => {},
       }
-      for ([_]?*model.Node{gp.constructor, gp.funcs}) |cur| {
+      for ([_]?*model.Node{gp.constructor, gp.funcs, gp.types}) |cur| {
         if (cur) |n| try self.resolve(n);
       }
     },

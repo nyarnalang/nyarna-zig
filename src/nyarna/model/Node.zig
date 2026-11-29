@@ -526,6 +526,7 @@ pub const tg = struct {
     params     : locations.List(void),
     constructor: ?*Node,
     funcs      : ?*Node,
+    types      : ?*Node,
     pub fn node(self: *@This()) *Node {return Node.parent(self);}
   };
   pub const Record = struct {

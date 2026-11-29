@@ -18,6 +18,30 @@ const mulOverflow = @import("../helpers.zig").mulOverflow;
 const stringOrder = @import("../helpers.zig").stringOrder;
 const subOverflow = @import("../helpers.zig").subOverflow;
 
+/// Native implementation of a type declared in the `types` block of a
+/// prototype. Receives the prototype instance and returns the member type with
+/// the declared name in that instance's namespace.
+pub const MemberTypeImpl = *const fn(
+  ctx: nyarna.Context,
+  t  : model.Type,
+) nyarna.Error!model.Type;
+
+/// Implementations of the member types declared in the `types` blocks of the
+/// prototypes in system.ny, named `"<Prototype>::<Name>"`.
+/// Must contain only functions of type MemberTypeImpl.
+/// Parameters can't be named `instance` since that would shadow the
+/// declaration of the same name in this file.
+pub const MemberTypes = struct {};
+
+/// Looks up the implementation of a prototype's member type by its name
+/// (`"<Prototype>::<Name>"`).
+pub fn memberTypeImpl(name: []const u8) ?MemberTypeImpl {
+  inline for (@typeInfo(MemberTypes).@"struct".decl_names) |decl| {
+    if (std.mem.eql(u8, name, decl)) return @field(MemberTypes, decl);
+  }
+  return null;
+}
+
 const Comparer = union(enum) {
   floats: struct {left: f64, right: f64},
   ints  : struct {left: i64, right: i64},
@@ -1004,6 +1028,7 @@ pub const Checker = struct {
     .{"OutputName",      .textual, .output_name},
     .{"Positive",        .int, .positive},
     .{"Record",          .prototype},
+    .{"RoundingPolicy",  .@"enum", .rounding_policy},
     .{"Schema",          .schema},
     .{"SchemaDef",       .schema_def},
     .{"SchemaDef::use",  .keyword},
@@ -1122,7 +1147,7 @@ pub const Checker = struct {
       };
     }
     inline for (.{.@"enum", .numeric, .textual}) |f| {
-      if (@field(types.prototype_funcs, @tagName(f)).constructor == null) {
+      if (@field(types.prototype_syms, @tagName(f)).constructor == null) {
         self.logger.MissingConstructor(pos, @tagName(f));
       }
     }

@@ -8,28 +8,36 @@ const Types  = nyarna.Types;
 
 const stringOrder = @import("../helpers.zig").stringOrder;
 
-/// PrototypeFuncs contains function definitions belonging to a prototype.
-/// Those functions are to be named for each instance of that prototype.
+/// PrototypeSyms contains the definitions of functions and member types
+/// belonging to a prototype. Those are to be named for each instance of that
+/// prototype, see InstanceSyms.
 ///
-/// The functions are named lazily to avoid lots of superfluous
+/// The symbols are named lazily to avoid lots of superfluous
 /// instantiations for every instance of e.g. Concat (which are often implicitly
-/// created). This type holds the function definitions and implements this
-/// instantiation.
-pub const PrototypeFuncs = struct {
-  pub const Item = struct {
+/// created).
+pub const PrototypeSyms = struct {
+  pub const FuncItem = struct {
     name: *model.Value.TextScalar,
     /// each parameter is an expression that will evaluate to a location value.
     /// the parameters may reference the prototype's variables, defined below.
     params: []*model.Expression,
     /// expression that returns a type, may reference prototype variables.
-    returns: *model.Expression,
+    returns   : *model.Expression,
     impl_index: usize,
   };
+  /// a type that exists in the namespace of every instance of the prototype.
+  pub const TypeItem = struct {
+    /// name as declared, its position is used as declaration position of the
+    /// type symbol in each instance's namespace.
+    name: *model.Value.TextScalar,
+    impl: nyarna.lib.system.MemberTypeImpl,
+  };
   constructor: ?struct {
-    params: []*model.Expression,
+    params    : []*model.Expression,
     impl_index: usize,
   } = null,
-  defs: []Item = &.{},
+  funcs: []FuncItem = &.{},
+  types: []TypeItem = &.{},
   /// used by the variables referencing an instance's arguments. Must be filled
   /// when instantiating a prototype func. the first variable will be \This, the
   /// reference to the named type.
@@ -37,30 +45,31 @@ pub const PrototypeFuncs = struct {
 
   fn lessThan(
     context: u0,
-    lhs: Item,
-    rhs: Item,
+    lhs    : FuncItem,
+    rhs    : FuncItem,
   ) bool {
     _ = context;
     return stringOrder(lhs.name.content, rhs.name.content) == .lt;
   }
 
   /// given list will be consumed.
-  pub fn set(self: *PrototypeFuncs, defs: []Item) void {
-    std.mem.sort(Item, defs, @as(u0, 0), lessThan);
-    self.defs = defs;
+  pub fn setFuncs(self: *PrototypeSyms, funcs: []FuncItem) void {
+    std.mem.sort(FuncItem, funcs, @as(u0, 0), lessThan);
+    self.funcs = funcs;
   }
 
-  fn find(self: *PrototypeFuncs, name: []const u8) ?usize {
-    var defs = self.defs;
+  /// returns the index of the function with the given name, if any.
+  pub fn findFunc(self: *PrototypeSyms, name: []const u8) ?usize {
+    var funcs = self.funcs;
     var offset: usize = 0;
-    while (defs.len > 0) {
-      const i = @divTrunc(defs.len, 2);
-      const def = defs[i];
-      switch (stringOrder(name, def.name.content)) {
-        .lt => defs = defs[0..i],
+    while (funcs.len > 0) {
+      const i = @divTrunc(funcs.len, 2);
+      const func = funcs[i];
+      switch (stringOrder(name, func.name.content)) {
+        .lt => funcs = funcs[0..i],
         .eq => return offset + i,
         .gt => {
-          defs = defs[i+1..];
+          funcs = funcs[i+1..];
           offset += i+1;
         },
       }
@@ -68,28 +77,35 @@ pub const PrototypeFuncs = struct {
   }
 };
 
-pub const InstanceFuncs = struct {
-  pt  : *PrototypeFuncs,
-  syms: []?*model.Symbol,
+/// The symbols of a prototype instance: its functions and member types, which
+/// are created lazily from the definitions in PrototypeSyms.
+pub const InstanceSyms = struct {
+  pt: *PrototypeSyms,
+  /// symbols of the instance's functions, created lazily.
+  func_syms: []?*model.Symbol,
+  /// symbols of the instance's member types, created lazily.
+  type_syms: []?*model.Symbol,
   /// arguments of the instantiation. The first argument is always the resulting
   /// type, then come the user-supplied arguments to the Prototype call.
   arguments  : []*model.Value.TypeVal,
   constructor: ?*model.Type.Callable,
 
   pub fn create(
-    pt       : *PrototypeFuncs,
+    pt       : *PrototypeSyms,
     allocator: std.mem.Allocator,
     arguments: []*model.Value.TypeVal,
-  ) !*InstanceFuncs {
-    const ret = try allocator.create(InstanceFuncs);
+  ) !*InstanceSyms {
+    const ret = try allocator.create(InstanceSyms);
     errdefer allocator.destroy(ret);
     ret.* = .{
       .pt          = pt,
-      .syms        = try allocator.alloc(?*model.Symbol, pt.defs.len),
+      .func_syms   = try allocator.alloc(?*model.Symbol, pt.funcs.len),
+      .type_syms   = try allocator.alloc(?*model.Symbol, pt.types.len),
       .arguments   = arguments,
       .constructor = null,
     };
-    @memset(ret.syms, null);
+    @memset(ret.func_syms, null);
+    @memset(ret.type_syms, null);
     return ret;
   }
 
@@ -99,7 +115,7 @@ pub const InstanceFuncs = struct {
   }
 
   fn buildCallable(
-    self  : *InstanceFuncs,
+    self  : *InstanceSyms,
     ctx   : nyarna.Context,
     params: []*model.Expression,
     ret   : anytype,
@@ -144,14 +160,16 @@ pub const InstanceFuncs = struct {
     return builder.finish();
   }
 
-  pub fn find(
-    self: *InstanceFuncs,
+  /// returns the symbol of the function with the given name, if the
+  /// prototype declares one.
+  pub fn findFunc(
+    self: *InstanceSyms,
     ctx : nyarna.Context,
     name: []const u8,
   ) !?*model.Symbol {
-    const index = self.pt.find(name) orelse return null;
-    if (self.syms[index]) |sym| return sym;
-    const def = self.pt.defs[index];
+    const index = self.pt.findFunc(name) orelse return null;
+    if (self.func_syms[index]) |sym| return sym;
+    const def = self.pt.funcs[index];
 
     const sym = try ctx.global().create(model.Symbol);
     sym.* = .{
@@ -165,7 +183,7 @@ pub const InstanceFuncs = struct {
       try self.buildCallable(ctx, def.params, def.returns)
     ) orelse {
       sym.data = .poison;
-      self.syms[index] = sym;
+      self.func_syms[index] = sym;
       return sym;
     };
 
@@ -184,18 +202,44 @@ pub const InstanceFuncs = struct {
       .variables = container,
     };
     sym.data = .{.func = func};
-    self.syms[index] = sym;
+    self.func_syms[index] = sym;
     return sym;
   }
 
+  /// returns the symbol of the member type with the given name, if the
+  /// prototype declares one.
+  pub fn findType(
+    self: *InstanceSyms,
+    ctx : nyarna.Context,
+    name: []const u8,
+  ) !?*model.Symbol {
+    for (self.pt.types, 0..) |item, index| {
+      if (!std.mem.eql(u8, item.name.content, name)) continue;
+      if (self.type_syms[index]) |sym| return sym;
+
+      const instance = self.arguments[0].t;
+      const t = try item.impl(ctx, instance);
+      const sym = try ctx.global().create(model.Symbol);
+      sym.* = .{
+        .defined_at  = item.name.value().origin,
+        .name        = item.name.content,
+        .data        = if (t.isNamed(.poison)) .poison else .{.@"type" = t},
+        .parent_type = instance,
+      };
+      self.type_syms[index] = sym;
+      return sym;
+    }
+    return null;
+  }
+
   pub fn genConstructor(
-    self: *InstanceFuncs,
+    self: *InstanceSyms,
     ctx : nyarna.Context,
   ) !void {
     if (self.constructor != null) return;
     if (self.pt.constructor) |constr| {
-      ctx.types().instantiating_instance_funcs = true;
-      defer ctx.types().instantiating_instance_funcs = false;
+      ctx.types().instantiating_instance_syms = true;
+      defer ctx.types().instantiating_instance_syms = false;
 
       const builder_res = try self.buildCallable(
         ctx, constr.params, self.arguments[0].t);

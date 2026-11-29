@@ -835,12 +835,14 @@ pub fn tgPrototype(
   params     : *Node,
   constructor: ?*Node,
   funcs      : ?*Node,
+  types      : ?*Node,
 ) !*Node.tg.Prototype {
   return &(try self.newNode(
     pos, .{.gen_prototype = .{
       .params      = .{.unresolved = params},
       .constructor = constructor,
       .funcs       = funcs,
+      .types       = types,
     }}
   )).data.gen_prototype;
 }

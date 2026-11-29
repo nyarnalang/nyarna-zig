@@ -283,8 +283,8 @@ pub fn @"type"(
   t   : Type,
 ) !*Value.TypeVal {
   const ctx = self.context();
-  if (try ctx.types().instanceFuncsOf(t)) |instf| {
-    try instf.genConstructor(ctx.*);
+  if (try ctx.types().instanceSymsOf(t)) |isyms| {
+    try isyms.genConstructor(ctx.*);
   }
   return &(try self.value(
     pos, .{.@"type" = .{.t = t}})).data.@"type";

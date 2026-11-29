@@ -97,9 +97,10 @@ pub const WrongItemError = enum {
 pub const ScalarError = enum {
   UnknownFlag, UnknownSyntax, UnknownParameter, UnknownSymbol, UnknownField,
   UnknownResolver, UnknownUnique, UnknownPrototype, UnknownBuiltin,
-  DoesntHaveConstructor, InvalidNumber, NumberTooLarge, TooManyDecimals,
-  FactorMustntBeNegative, MustHaveDefinedSuffix, InvalidDecimals,
-  UnknownBackend, UnknownMergeTarget, UnknownSyntaxToken, MissingTokenHandler,
+  UnknownMemberType, DoesntHaveConstructor, InvalidNumber, NumberTooLarge,
+  TooManyDecimals, FactorMustntBeNegative, MustHaveDefinedSuffix,
+  InvalidDecimals, UnknownBackend, UnknownMergeTarget, UnknownSyntaxToken,
+  MissingTokenHandler,
 };
 
 pub const WrongIdError = enum {
