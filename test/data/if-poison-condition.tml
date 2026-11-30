@@ -1,0 +1,23 @@
+=== If with poison condition in paragraphs
+--- input
+\declare:
+  f = \func:
+    x: \Integer
+  :body:
+    \if(\x::nonexistent()):
+      a
+    :else:
+      \if(\x::other()):
+        b
+      \end(if)
+    \end(if)
+
+    c
+  \end(func)
+\end(declare)
+\f(1)
+--- errors:expr
+7:13 - 7:24 UnknownSymbol
+  repr = nonexistent
+10:15 - 10:20 UnknownSymbol
+  repr = other

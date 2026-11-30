@@ -1,0 +1,20 @@
+=== If with incompatible branches in paragraphs
+--- input
+\declare:
+  f = \func:
+    x: \Bool
+  :body:
+    \if(\x):
+      \Integer(1)
+    :else:
+      \Text
+    \end(if)
+
+    b
+  \end(func)
+\end(declare)
+\f(true)
+--- errors:expr
+10:7 - 10:12 IncompatibleTypes
+  main = [type] (Literal) -> Text
+  other = input(8:7) Integer

@@ -3760,7 +3760,14 @@ pub fn probeType(
     .gen_prototype => return self.ctx.types().prototype(),
     .@"if"         => |*ifn| switch (try self.tryResolveIfCond(ifn, stage)) {
       .success => if (ifn.@"else") |en| {
-        return try self.probeNodeList(&.{ifn.then.root, en}, stage, sloppy);
+        const t = try self.probeNodeList(
+          &.{ifn.then.root, en}, stage, sloppy);
+        // incompatible branches have been reported. Mark the node so that this
+        // won't be reported again when the node is probed or interpreted.
+        if (t) |pt| if (pt.isNamed(.poison)) {
+          node.data = .poison;
+        };
+        return t;
       } else {
         return try self.probeType(ifn.then.root, stage, sloppy);
       },
@@ -4390,9 +4397,12 @@ pub fn interpretWithTargetScalar(
       }
 
       if (seen_unfinished) return null;
+      // errors have been reported. return a poison expression since null
+      // would mean that the node cannot be interpreted yet.
       if (seen_poison) {
         input.data = .poison;
-        return null;
+        return try self.ctx.createValueExpr(
+          try self.ctx.values.poison(input.pos));
       }
 
       const tt =
@@ -4404,7 +4414,8 @@ pub fn interpretWithTargetScalar(
       if (out_type.isNamed(.poison)) {
         self.ctx.logger.IncompatibleTypes(&.{et, tt});
         input.data = .poison;
-        return null;
+        return try self.ctx.createValueExpr(
+          try self.ctx.values.poison(input.pos));
       }
 
       const res = try self.ctx.global().create(model.Expression);
