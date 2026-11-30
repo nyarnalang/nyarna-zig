@@ -50,13 +50,15 @@ pub const PrototypeSyms = struct {
 
   /// names of the variables available in the constructor parameters and in the
   /// symbols of the given prototype. The first one, \This, references the
-  /// instance type, the others reference the arguments of the instantiation.
+  /// instance type. It is followed by the arguments of the instantiation, then
+  /// by the variables derived from the instance (see
+  /// InstanceSyms.derivedArgs), which are not available in the constructor.
   pub fn varNames(prototype: model.Prototype) []const []const u8 {
     return switch (prototype) {
-      .dimension, .@"enum", .intersection, .sequence, .record, .textual =>
-        &.{"This"},
+      .@"enum", .intersection, .sequence, .record, .textual => &.{"This"},
       .concat, .list, .optional => &.{"This", "Inner"},
-      .numeric => &.{"This", "Base"},
+      .dimension => &.{"This", "Inverse", "Suffix"},
+      .numeric => &.{"This", "Base", "Suffix"},
       .hashmap => &.{"This", "Key", "Value"},
     };
   }
@@ -106,6 +108,8 @@ pub const InstanceSyms = struct {
   /// arguments of the instantiation. The first argument is always the resulting
   /// type, then come the user-supplied arguments to the Prototype call.
   arguments  : []*model.Value.TypeVal,
+  /// arguments for the variables derived from the instance, computed lazily.
+  derived    : ?[]*model.Value.TypeVal = null,
   constructor: ?*model.Type.Callable,
 
   pub fn create(
@@ -148,11 +152,18 @@ pub const InstanceSyms = struct {
   }
 
   fn buildCallable(
-    self  : *InstanceSyms,
-    ctx   : nyarna.Context,
-    params: []*model.Expression,
-    ret   : anytype,
+    self   : *InstanceSyms,
+    ctx    : nyarna.Context,
+    params : []*model.Expression,
+    ret    : anytype,
+    /// whether the derived variables are available. false for the constructor.
+    derived: bool,
   ) !buildCallableRes(@TypeOf(ret)) {
+    // computed before allocating the stack frame since this may build the
+    // constructor of other instances of the same prototype.
+    if (derived and self.derived == null) {
+      self.derived = try self.derivedArgs(ctx);
+    }
     // fill variable container with argument values.
     var eval = ctx.evaluator();
     self.pt.var_container.cur_frame = try eval.allocateStackFrame(
@@ -162,6 +173,14 @@ pub const InstanceSyms = struct {
       &self.pt.var_container.cur_frame, self.pt.var_container.num_values, false
     );
     for (self.arguments, 0..) |arg, i| frame[i] = .{.value = arg.value()};
+    const num_values = self.pt.var_container.num_values;
+    if (derived) {
+      for (self.derived.?, self.arguments.len..) |arg, i| {
+        frame[i] = .{.value = arg.value()};
+      }
+    } else for (self.arguments.len..num_values) |i| {
+      frame[i] = .{.value = try ctx.values.poison(model.Position.intrinsic())};
+    }
 
     const ret_type = if (@TypeOf(ret) == *model.Expression) switch (
       (try eval.evaluate(ret)).data
@@ -214,7 +233,7 @@ pub const InstanceSyms = struct {
     };
 
     const builder_res = (
-      try self.buildCallable(ctx, def.params, def.returns)
+      try self.buildCallable(ctx, def.params, def.returns, true)
     ) orelse {
       sym.data = .poison;
       self.func_syms[index] = sym;
@@ -246,7 +265,7 @@ pub const InstanceSyms = struct {
     self: *InstanceSyms,
     ctx : nyarna.Context,
     name: []const u8,
-  ) !?*model.Symbol {
+  ) nyarna.Error!?*model.Symbol {
     for (self.pt.types, 0..) |item, index| {
       if (!std.mem.eql(u8, item.name.content, name)) continue;
       try self.ensureSymLists(ctx.global());
@@ -259,7 +278,14 @@ pub const InstanceSyms = struct {
         // the implementation doesn't match the declaration in system.ny.
         ctx.logger.WrongType(item.name.value().origin, item.name.content);
         break :blk .poison;
-      } else .{.@"type" = t};
+      } else blk: {
+        // the type has been created by the implementation. generate its
+        // constructor, which is usually done when creating a type value.
+        if (try ctx.types().instanceSymsOf(t)) |isyms| {
+          try isyms.genConstructor(ctx);
+        }
+        break :blk .{.@"type" = t};
+      };
       const sym = try ctx.global().create(model.Symbol);
       sym.* = .{
         .defined_at  = item.name.value().origin,
@@ -267,10 +293,60 @@ pub const InstanceSyms = struct {
         .data        = data,
         .parent_type = instance,
       };
+      // name the created type after the member type, unless it already has a
+      // name (e.g. Number::Inverse is Number).
+      if (data == .@"type") switch (data.@"type") {
+        .named => |named| if (named.name == null) {
+          named.name = sym;
+        },
+        .structural => {},
+      };
       self.type_syms[index] = sym;
       return sym;
     }
     return null;
+  }
+
+  /// computes the arguments of the variables derived from the instance (see
+  /// PrototypeSyms.varNames). Those are member types, retrieved via findType()
+  /// so that they are named consistently.
+  fn derivedArgs(
+    self: *InstanceSyms,
+    ctx : nyarna.Context,
+  ) nyarna.Error![]*model.Value.TypeVal {
+    const t = self.arguments[0].t;
+    switch (t) {
+      .named => |named| switch (named.data) {
+        .dimension => {
+          const ret = try ctx.global().alloc(*model.Value.TypeVal, 2);
+          ret[0] = try memberTypeArg(ctx, self, "Inverse");
+          ret[1] = try memberTypeArg(ctx, self, "Suffix");
+          return ret;
+        },
+        .int => |*num| {
+          const base = (
+            try ctx.types().instanceSymsOf(num.dimension.typedef())
+          ).?;
+          const ret = try ctx.global().alloc(*model.Value.TypeVal, 1);
+          ret[0] = try memberTypeArg(ctx, base, "Suffix");
+          return ret;
+        },
+        else => return &.{},
+      },
+      .structural => return &.{},
+    }
+  }
+
+  fn memberTypeArg(
+    ctx  : nyarna.Context,
+    isyms: *InstanceSyms,
+    name : []const u8,
+  ) nyarna.Error!*model.Value.TypeVal {
+    const t = if (try isyms.findType(ctx, name)) |sym| switch (sym.data) {
+      .@"type" => |mt| mt,
+      else     => ctx.types().poison(),
+    } else ctx.types().poison();
+    return try ctx.values.@"type"(model.Position.intrinsic(), t);
   }
 
   pub fn genConstructor(
@@ -283,7 +359,7 @@ pub const InstanceSyms = struct {
       defer ctx.types().instantiating_instance_syms = false;
 
       const builder_res = try self.buildCallable(
-        ctx, constr.params, self.arguments[0].t);
+        ctx, constr.params, self.arguments[0].t, false);
       const callable = try builder_res.createCallable(ctx.global(), .@"type");
       self.constructor = callable;
     }

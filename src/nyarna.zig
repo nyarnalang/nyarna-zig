@@ -351,6 +351,7 @@ pub const Processor = struct {
     var checker = lib.system.Checker.init(globals, logger);
     for (module.symbols) |sym| checker.check(sym);
     checker.finish(source, globals.types);
+    globals.types.system_loaded = true;
   }
 
   /// initialize loading of the given main module. should only be used for

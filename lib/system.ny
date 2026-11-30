@@ -29,7 +29,9 @@
 #   symbols. For every instance of the prototype, the symbols will be
 #   available with \This being replaced by the instance type. Some prototypes
 #   provide additional placeholders for the arguments of the instantiation,
-#   e.g. \Inner for \List.
+#   e.g. \Inner for \List, and for types derived from the instance, e.g.
+#   \Inverse for \Dimension. The latter are not available in the
+#   constructor.
 
 \predefine(Ast, FrameRoot, List, Optional, Type, keyword)
 
@@ -284,6 +286,12 @@
 # so that they can reference each other freely.
 
 \protosyms(\Dimension):
+  # the inverse dimension, whose values are the reciprocals of this
+  # dimension's values. Number is its own inverse.
+  Inverse = \builtinType(\Dimension)
+  # enum of the suffixes of this dimension and its inverse.
+  Suffix  = \builtinType(\Enum)
+
   add = \builtin(return=\This):
     values: \List(\This) {varargs}
   \end(builtin)

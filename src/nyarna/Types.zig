@@ -308,6 +308,7 @@ system: struct {
   identifier      : model.Type,
   integer         : model.Type,
   natural         : model.Type,
+  number          : model.Type,
   output_name     : model.Type,
   positive        : model.Type,
   text            : model.Type,
@@ -342,6 +343,9 @@ instance_syms: std.HashMapUnmanaged(
 ///
 /// we do this to prevent self-referential logic during instantiation.
 instantiating_instance_syms: bool = false,
+/// set to true after system.ny has been loaded and the `system` types are
+/// available.
+system_loaded: bool = false,
 
 pub fn init(ctx: nyarna.Context) !Self {
   var ret = Self{
@@ -1231,6 +1235,64 @@ fn typeArr(self: Self, types: []const model.Type) ![]*model.Value.TypeVal {
     ret[i] = try self.valForType(t);
   }
   return ret;
+}
+
+/// returns the inverse of the given dimension, creating it if necessary.
+/// Number is its own inverse. May only be called after system.ny has been
+/// loaded, since Number must be known.
+pub fn inverseOf(
+  self: *Self,
+  d   : *model.Type.Dimension,
+) !*model.Type.Dimension {
+  if (d.inverse) |inv| return inv;
+  std.debug.assert(self.system_loaded);
+  if (d == &self.system.number.named.data.dimension) {
+    d.inverse = d;
+    return d;
+  }
+  const named = try self.allocator.create(model.Type.Named);
+  named.* = .{
+    .at   = d.pos(),
+    .name = null,
+    .data = .{.dimension = .{
+      // inverse suffixes are not yet supported.
+      .suffixes    = &.{},
+      .inverse     = d,
+      .is_inverse  = true,
+      .suffix_enum = d.suffix_enum,
+    }},
+  };
+  d.inverse = &named.data.dimension;
+  return d.inverse.?;
+}
+
+/// returns the enum of all suffixes of the given dimension and its inverse,
+/// creating it if necessary. The enum is shared with the inverse dimension.
+pub fn suffixEnumOf(
+  self: *Self,
+  d   : *model.Type.Dimension,
+) !*model.Type.Enum {
+  if (d.suffix_enum) |se| return se;
+  // the enum lists the suffixes of the declared dimension first.
+  const declared = if (d.is_inverse) d.inverse.? else d;
+  const named = try self.allocator.create(model.Type.Named);
+  named.* = .{
+    .at   = declared.pos(),
+    .name = null,
+    .data = .{.@"enum" = .{.values = .empty}},
+  };
+  const se = &named.data.@"enum";
+  for (declared.suffixes) |unit| {
+    try se.values.put(self.allocator, unit.suffix, declared.pos());
+  }
+  if (declared.inverse) |inv| if (inv != declared) {
+    for (inv.suffixes) |unit| {
+      try se.values.put(self.allocator, unit.suffix, declared.pos());
+    }
+  };
+  declared.suffix_enum = se;
+  if (declared.inverse) |inv| inv.suffix_enum = se;
+  return se;
 }
 
 fn instanceArgs(self: Self, t: model.Type) ![]*model.Value.TypeVal {

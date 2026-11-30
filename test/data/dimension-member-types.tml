@@ -1,0 +1,27 @@
+=== Dimension member types
+--- input
+\declare:
+  Length = \Dimension(m=1, km=1000)
+  f = \func:
+    x: \Length::Inverse::Inverse
+  :body:
+    \x
+  \end(func)
+  g = \func:
+    x: \Number::Inverse
+  :body:
+    \x
+  \end(func)
+  h = \func:
+    s: \Length::Suffix
+    t: \Length::Inverse::Suffix
+  :body:
+    \s \t
+  \end(func)
+\end(declare)
+\f(\Length(2km)) \g(\Number(5)) \h(km, m)
+\Length::Suffix(km) \Length::Inverse(5) \Number::Inverse(7)
+--- output
+
+2km 5 km m
+km 5 7

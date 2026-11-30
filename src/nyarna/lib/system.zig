@@ -31,7 +31,34 @@ pub const MemberTypeImpl = *const fn(
 /// Must contain only functions of type MemberTypeImpl.
 /// Parameters can't be named `instance` since that would shadow the
 /// declaration of the same name in this file.
-pub const MemberTypes = struct {};
+pub const MemberTypes = struct {
+  pub fn @"Dimension::Inverse"(
+    ctx: nyarna.Context,
+    t  : model.Type,
+  ) nyarna.Error!model.Type {
+    return (try ctx.types().inverseOf(&t.named.data.dimension)).typedef();
+  }
+
+  pub fn @"Dimension::Suffix"(
+    ctx: nyarna.Context,
+    t  : model.Type,
+  ) nyarna.Error!model.Type {
+    const dim = &t.named.data.dimension;
+    if (dim.is_inverse) {
+      // the enum is shared with the declared dimension. Retrieve it from
+      // there so that it is named after the declared dimension's member type.
+      const declared = (
+        try ctx.types().instanceSymsOf(dim.inverse.?.typedef())
+      ).?;
+      const sym = (try declared.findType(ctx, "Suffix")).?;
+      return switch (sym.data) {
+        .@"type" => |st| st,
+        else     => ctx.types().poison(),
+      };
+    }
+    return (try ctx.types().suffixEnumOf(dim)).typedef();
+  }
+};
 
 /// Looks up the implementation of a prototype's member type by its name
 /// (`"<Prototype>::<Name>"`).
@@ -974,7 +1001,7 @@ pub const Checker = struct {
     .{"Location::name",  .builtin},
     .{"Location::type",  .builtin},
     .{"Natural",         .int, .natural},
-    .{"Number",          .dimension},
+    .{"Number",          .dimension, .number},
     .{"Numeric",         .prototype},
     .{"Optional",        .prototype},
     .{"Output",          .output},

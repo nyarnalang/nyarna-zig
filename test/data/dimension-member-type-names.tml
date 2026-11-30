@@ -1,0 +1,24 @@
+=== Dimension member type names
+--- input
+\declare:
+  Length = \Dimension(m=1, km=1000)
+  f = \func:
+    x: \Length::Inverse
+  :body:
+    \x
+  \end(func)
+  g = \func:
+    x: \Length::Inverse::Suffix
+  :body:
+    \x
+  \end(func)
+\end(declare)
+\f(\Length(1km))
+\g(\Length(1km))
+--- errors:expr
+16:4 - 16:16 ExpectedExprOfTypeXGotY
+  main = Length
+  other = input(6:8) Length::Inverse
+17:4 - 17:16 ExpectedExprOfTypeXGotY
+  main = Length
+  other = input(11:8) Length::Suffix

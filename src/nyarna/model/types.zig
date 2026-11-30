@@ -86,6 +86,14 @@ pub const Dimension = struct {
   /// values are stored as integral multiples of the unit with factor 1, which
   /// is the unit with the smallest factor.
   suffixes: []Unit,
+  /// the inverse dimension. Created on demand by Types.inverseOf().
+  /// Number is its own inverse.
+  inverse: ?*Dimension = null,
+  /// true iff this dimension has been created as inverse of a declared one.
+  is_inverse: bool = false,
+  /// the enum of the suffixes of this dimension and its inverse. Shared with
+  /// the inverse dimension. Created on demand by Types.suffixEnumOf().
+  suffix_enum: ?*Enum = null,
 
   pub fn pos(self: *@This()) Position {
     return Named.pos(self);
@@ -502,9 +510,15 @@ pub const Type = union(enum) {
           return;
         },
       },
-      .named => |it| {
-        try writer.writeAll(if (it.name) |sym| sym.name else @tagName(it.data));
-      },
+      // types declared in the namespace of another type, e.g. the member types
+      // of prototype instances, are printed as `<Type>::<name>`.
+      .named => |it| if (it.name) |sym| {
+        if (sym.parent_type) |pt| {
+          try pt.format(writer);
+          try writer.writeAll("::");
+        }
+        try writer.writeAll(sym.name);
+      } else try writer.writeAll(@tagName(it.data)),
     }
   }
 
