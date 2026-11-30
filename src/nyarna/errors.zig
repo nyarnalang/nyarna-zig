@@ -160,10 +160,9 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .InvalidNumber         => "invalid number",
         .NumberTooLarge        => "numeric literal has too many digits",
         .TooManyDecimals       => "numeric literal has too many decimal digits",
-        .InvalidDecimals       => "too many decimals",
-        .FactorMustntBeNegative=> "factor must not be negative",
-        .MustHaveDefinedSuffix =>
-          "must have one of the defined suffixes (given: no or unknown suffix)",
+        .FactorMustBePositive  => "factor must be positive",
+        .InvalidExponent       =>
+          "exponent must be an integer between -128 and 127",
         .UnknownBackend        => "unknown backend",
         .UnknownMergeTarget    => "unknown merge target",
         .UnknownSyntaxToken    => "unknown syntax token",
@@ -221,7 +220,6 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .MultipleModuleKinds => " has already been set",
         .DuplicateMappingKey => " has been seen previously",
         .DuplicateSuffix     => " is already a suffix",
-        .FactorsTooFarApart  => " is too many magnitudes away",
         .DuplicateBlockVar   => " has been given previously",
         .DuplicateMatchType  => " has been given previously",
         .MergeSubjectsIncompatible => " is not the same kind as the merge target",
@@ -241,7 +239,6 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .MultipleModuleKinds => "module kind",
         .DuplicateMappingKey => "key",
         .DuplicateSuffix     => "suffix",
-        .FactorsTooFarApart  => "factor",
         .DuplicateBlockVar   => "name for variable",
         .DuplicateMatchType  => "type",
         .MergeSubjectsIncompatible => "merge input",
@@ -260,7 +257,6 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .DuplicateEnumValue, .DuplicateMappingKey => "first seen",
         .MultipleModuleKinds => "set",
         .DuplicateSuffix     => "suffix defined",
-        .FactorsTooFarApart  => "from this factor",
         .DuplicateBlockVar   => "previous definition",
         .DuplicateMatchType  => "here",
         .MergeSubjectsIncompatible => "merge target",
@@ -474,6 +470,8 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
       self.style(.{.bold}, "{f}", .{pos.startFormatter()});
       switch (id) {
         .IndexError => self.renderError("index error: {s}", .{msg}),
+        .RoundingNecessary => self.renderError(
+          "rounding policy set to `error`, but {s} must be rounded", .{msg}),
         .NodePrematurelyProcessed =>
           self.renderError(
             "Node of kind {s} is either not a valid definition subject at all or" ++

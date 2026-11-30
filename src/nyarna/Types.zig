@@ -40,7 +40,7 @@ const recTotalOrderLess = @import("Types/helpers.zig").recTotalOrderLess;
 
 pub const EnumBuilder         = builders.EnumBuilder;
 pub const IntersectionBuilder = builders.IntersectionBuilder;
-pub const IntNumBuilder       = builders.IntNumBuilder;
+pub const NumericBuilder      = builders.NumericBuilder;
 pub const DimensionBuilder    = builders.DimensionBuilder;
 pub const SequenceBuilder     = builders.SequenceBuilder;
 pub const PrototypeSyms       = syms.PrototypeSyms;
@@ -466,7 +466,7 @@ pub fn typeConstructor(self: *Self, t: model.Type) !Constructor {
         .callable   = (try self.constructorOf(t)).?,
         .impl_index = self.prototype_syms.dimension.constructor.?.impl_index,
       },
-      .int         => Constructor{
+      .numeric     => Constructor{
         .callable   = (try self.constructorOf(t)).?,
         .impl_index = self.prototype_syms.numeric.constructor.?.impl_index,
       },
@@ -541,7 +541,7 @@ pub fn sup(
   };
   for (types, 0..) |t, i| switch (t) {
     .named => |named| switch (named.data) {
-      .textual, .int, .dimension, .@"enum", .record => {},
+      .textual, .numeric, .dimension, .@"enum", .record => {},
       else => return try self.supWithIntrinsic(named, types[(i + 1) % 2]),
     },
     .structural => {},
@@ -553,27 +553,31 @@ pub fn sup(
     else => {},
   };
   for (named_types, 0..) |t, i| switch (t.data) {
-    .int => |in1| {
+    .numeric => |*in1| {
       const other = named_types[(i + 1) % 2];
       switch (other.data) {
         .dimension => |*d2| return if (in1.dimension == d2)
           other.typedef() else self.text(),
-        .int => |in2| {
+        .numeric => |*in2| {
           if (in1.dimension != in2.dimension) return self.text();
-          if (in1.min <= in2.min and in1.max >= in2.max) {
-            return named_types[i].typedef();
-          }
-          if (in2.min <= in1.min and in2.max >= in1.max) {
+          if (numericContains(in1, in2)) return named_types[i].typedef();
+          if (numericContains(in2, in1)) {
             return named_types[(i + 1) % 2].typedef();
           }
           const named = try self.allocator.create(model.Type.Named);
           named.* = .{
             .at   = model.Position.intrinsic(),
             .name = null,
-            .data = .{.int = .{
+            .data = .{.numeric = .{
               .dimension = in1.dimension,
-              .min       = @min(in1.min, in2.min),
-              .max       = @max(in1.max, in2.max),
+              .min       = boundUnion(in1.min, in2.min, .lt),
+              .max       = boundUnion(in1.max, in2.max, .gt),
+              // a decimal type only if both are decimal types.
+              .exp       = if (in1.exp) |e1| (
+                if (in2.exp) |e2| @min(e1, e2) else null
+              ) else null,
+              .rounding  =
+                if (in1.rounding == in2.rounding) in1.rounding else .@"error",
             }},
           };
           return model.Type{.named = named};
@@ -583,7 +587,7 @@ pub fn sup(
     },
     // two different dimensions, or a dimension and a non-numeric scalar.
     // the case of a dimension and a numeric is handled above.
-    .dimension => if (named_types[(i + 1) % 2].data != .int) {
+    .dimension => if (named_types[(i + 1) % 2].data != .numeric) {
       return self.text();
     },
     else => {},
@@ -794,7 +798,8 @@ fn supWithStructure(
         .concat => model.Type{.structural = struc},
         else    => (try self.optional(struc.typedef())) orelse self.poison(),
       },
-      .space, .literal, .textual, .record => {},
+      .space, .literal, .textual, .numeric, .dimension, .@"enum",
+      .record => {},
       .@"type" => return switch (struc.*) {
         .callable => |*clb|
           if (clb.kind == .@"type") other else self.poison(),
@@ -944,7 +949,7 @@ fn supWithStructure(
       },
       .named => |other_named| switch (other_named.data) {
         .void => return struc.typedef(),
-        .literal, .space, .int, .textual, .@"enum", .dimension => {
+        .literal, .space, .numeric, .textual, .@"enum", .dimension => {
           if (s.direct) |direct| {
             const res = try self.sup(other, direct);
             if (res.eql(direct)) return struc.typedef();
@@ -984,12 +989,12 @@ fn supWithIntrinsic(
   other: model.Type,
 ) !model.Type {
   return switch (intr.data) {
-    .@"enum", .dimension, .int, .record, .textual => unreachable, .void =>
+    .@"enum", .dimension, .numeric, .record, .textual => unreachable, .void =>
       (try self.optional(other)) orelse self.poison(),
     .space, .literal => switch (other) {
       .structural => unreachable, // case is handled in supWithStructural.
       .named => |named| switch (named.data) {
-        .textual, .int, .dimension, .@"enum" => self.text(),
+        .textual, .numeric, .dimension, .@"enum" => self.text(),
         .record  => {
           const t1 = intr.typedef();
           return try
@@ -1005,6 +1010,39 @@ fn supWithIntrinsic(
     .every => other,
     else => self.poison(),
   };
+}
+
+/// returns true if every value of `inner` is a value of `outer`. Both must
+/// have the same dimension.
+fn numericContains(
+  outer: *const model.Type.Numeric,
+  inner: *const model.Type.Numeric,
+) bool {
+  if (outer.min) |omin| {
+    const imin = inner.min orelse return false;
+    if (omin.order(imin) == .gt) return false;
+  }
+  if (outer.max) |omax| {
+    const imax = inner.max orelse return false;
+    if (omax.order(imax) == .lt) return false;
+  }
+  if (outer.exp) |oexp| {
+    const iexp = inner.exp orelse return false;
+    if (oexp > iexp) return false;
+  }
+  return true;
+}
+
+/// the bound of the union of two ranges. `wider` is the order of the bound
+/// that is wider (.lt for min, .gt for max). null means unbounded.
+fn boundUnion(
+  a    : ?model.Num,
+  b    : ?model.Num,
+  wider: std.math.Order,
+) ?model.Num {
+  const x = a orelse return null;
+  const y = b orelse return null;
+  return if (x.order(y) == wider) x else y;
 }
 
 pub fn supAll(self: *Self, types: anytype) !model.Type {
@@ -1117,7 +1155,7 @@ pub fn hashMap(
 ) std.mem.Allocator.Error!?model.Type {
   switch (key) {
     .named => |named| switch (named.data) {
-      .literal, .textual, .int, .dimension, .@"enum", .@"type" => {},
+      .literal, .textual, .numeric, .dimension, .@"enum", .@"type" => {},
       else => return null,
     },
     .structural => return null,
@@ -1138,7 +1176,7 @@ pub fn hashMap(
 pub fn registerHashMap(self: *Self, t: *model.Type.HashMap) !bool {
   switch (t.key) {
     .named => |named| switch (named.data) {
-      .literal, .textual, .int, .dimension, .@"enum", .@"type" => {},
+      .literal, .textual, .numeric, .dimension, .@"enum", .@"type" => {},
       else => return false,
     },
     .structural => return false,
@@ -1169,7 +1207,7 @@ pub fn typeType(self: *Self, t: model.Type) !model.Type {
       else => self.@"type"(),
     },
     .named => |named| switch (named.data) {
-      .int, .@"enum", .textual, .dimension => {
+      .numeric, .@"enum", .textual, .dimension => {
         const constructor = (
           try self.constructorOf(t)
         ) orelse return self.@"type"();
@@ -1198,7 +1236,7 @@ pub fn valueType(self: *Self, v: *model.Value) !model.Type {
     .@"enum"      => |*en|   en.t.typedef(),
     .funcref      => |*fr|   fr.func.callable.typedef(),
     .hashmap      => |*map|  map.t.typedef(),
-    .int          => |*int|  int.typedef(),
+    .num          => |*num|  num.typedef(),
     .list         => |*lstv| lstv.t.typedef(),
     .location     =>         self.location(),
     .output       =>         self.output(),
@@ -1307,7 +1345,7 @@ fn instanceArgs(self: Self, t: model.Type) ![]*model.Value.TypeVal {
       .sequence     => self.typeArr(&.{t}), // TODO
     },
     .named => |named| switch (named.data) {
-      .int => |*num| self.typeArr(&.{t, num.dimension.typedef()}),
+      .numeric => |*num| self.typeArr(&.{t, num.dimension.typedef()}),
       else => self.typeArr(&.{t}),
     },
   };
@@ -1319,7 +1357,7 @@ pub fn dimensionOf(t: model.Type) ?*const model.Type.Dimension {
   return switch (t) {
     .named => |named| switch (named.data) {
       .dimension => |*d| d,
-      .int       => |*n| n.dimension,
+      .numeric   => |*n| n.dimension,
       else       => null,
     },
     .structural => null,
@@ -1342,7 +1380,7 @@ pub fn prototypeOf(t: model.Type) ?model.Prototype {
     .named => |named| switch (named.data) {
       .@"enum"     => .@"enum",
       .dimension   => .dimension,
-      .int         => .numeric,
+      .numeric     => .numeric,
       .record      => .record,
       .textual     => .textual,
       else         => null,
@@ -1477,7 +1515,7 @@ fn innerConvertible(
       .textual => if (to_scalar) |ts| ts.isNamed(.textual) else false,
       // only Numeric types and dimensions with the same dimension can be
       // coerced into each other.
-      .int, .dimension => if (to_scalar) |ts| (
+      .numeric, .dimension => if (to_scalar) |ts| (
         ts.eql(self.text()) or
         if (dimensionOf(ts)) |td| td == dimensionOf(from).? else false
       ) else false,
@@ -1512,7 +1550,7 @@ fn innerConvertible(
       .sequence => |*seq| {
         switch (to) {
           .named => |to_inst| switch (to_inst.data) {
-            .space, .literal, .int, .textual, .@"enum", .dimension => {},
+            .space, .literal, .numeric, .textual, .@"enum", .dimension => {},
             else => return false,
           },
           .structural => |to_struc| switch (to_struc.*) {
@@ -1576,7 +1614,7 @@ pub fn replaceScalar(
       else => unreachable,
     },
     .named => |named| switch (named.data) {
-      .textual, .int, .dimension, .@"enum", .space, .literal => scalar_type,
+      .textual, .numeric, .dimension, .@"enum", .space, .literal => scalar_type,
       else => unreachable,
     },
   };
@@ -1602,7 +1640,7 @@ pub fn containedScalar(t: model.Type) ?model.Type {
       else => null,
     },
     .named => |named| switch (named.data) {
-      .textual, .int, .dimension, .@"enum", .space, .literal => t,
+      .textual, .numeric, .dimension, .@"enum", .space, .literal => t,
       else => null
     },
   };

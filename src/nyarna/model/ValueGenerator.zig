@@ -108,30 +108,19 @@ pub fn hashMap(
   })).data.hashmap;
 }
 
-/// generates a value of the given Numeric type.
-pub fn int(
-  self   : *const Self,
-  pos    : Position,
-  t      : *const Type.IntNum,
-  content: i64,
-  unit   : usize,
-) !*Value.IntNum {
-  return &(try self.value(pos, .{.int = .{
-    .dim = t.dimension, .num = t, .content = content, .cur_unit = unit,
-  }})).data.int;
-}
-
-/// generates a value of the given Dimension type.
-pub fn dimNum(
-  self   : *const Self,
-  pos    : Position,
-  t      : *const Type.Dimension,
-  content: i64,
-  unit   : usize,
-) !*Value.IntNum {
-  return &(try self.value(pos, .{.int = .{
-    .dim = t, .num = null, .content = content, .cur_unit = unit,
-  }})).data.int;
+/// generates a value of a Dimension or Numeric type. The value must adhere to
+/// the Numeric type's constraints.
+pub fn numScalar(
+  self    : *const Self,
+  pos     : Position,
+  dim     : *const Type.Dimension,
+  numeric : ?*const Type.Numeric,
+  content : model.Num,
+  cur_unit: usize,
+) !*Value.NumScalar {
+  return &(try self.value(pos, .{.num = .{
+    .dim = dim, .numeric = numeric, .content = content, .cur_unit = cur_unit,
+  }})).data.num;
 }
 
 /// Generates an intrinsic location (contained positions are <intrinsic>).

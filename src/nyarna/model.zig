@@ -460,6 +460,14 @@ pub const Prototype = enum {
 
 pub const Expression = @import("model/Expression.zig");
 
+pub const Num = @import("model/Num.zig");
+
+/// how values are rounded. The order must match the values of the
+/// RoundingPolicy enum in system.ny.
+pub const RoundingPolicy = enum {
+  floor, ceil, half_up, half_down, half_even, zero, @"error",
+};
+
 pub const Value = @import("model/Value.zig");
 
 /// A module represents a loaded file.

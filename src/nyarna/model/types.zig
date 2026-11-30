@@ -80,11 +80,11 @@ pub const Enum = struct {
 pub const Dimension = struct {
   pub const Unit = struct {
     suffix: []const u8,
-    factor: i64,
+    /// the value of `1<suffix>` in terms of the (possibly non-existing) unit
+    /// with factor 1, in which values are stored.
+    factor: model.Num,
   };
 
-  /// values are stored as integral multiples of the unit with factor 1, which
-  /// is the unit with the smallest factor.
   suffixes: []Unit,
   /// the inverse dimension. Created on demand by Types.inverseOf().
   /// Number is its own inverse.
@@ -125,10 +125,15 @@ pub const Intersection = struct {
 
 /// A Numeric type, based on a Dimension.
 /// has a minimum value and a maximum value.
-pub const IntNum = struct {
+pub const Numeric = struct {
   dimension: *const Dimension,
-  min      : i64,
-  max      : i64,
+  min      : ?model.Num = null,
+  max      : ?model.Num = null,
+  /// minimal exponent. If given, this is a decimal type: its values have
+  /// denominator 1 and an exponent not lesser than this.
+  exp      : ?i8 = null,
+  /// how values are rounded to `exp`. Only relevant for decimal types.
+  rounding : model.RoundingPolicy = .@"error",
 
   pub fn pos(self: *@This()) Position {
     return Named.pos(self);
@@ -283,7 +288,7 @@ pub const Named = struct {
     textual: Textual,
     @"enum"  : Enum,
     dimension: Dimension,
-    int      : IntNum,
+    numeric  : Numeric,
     record : Record,
     // what follows are unique intrinsic types.
     ast, block_header, definition, every, frame_root, literal, location, output,
@@ -302,7 +307,7 @@ pub const Named = struct {
       Textual   => @alignCast(@fieldParentPtr("textual", @constCast(it))),
       Enum      => @alignCast(@fieldParentPtr("enum", @constCast(it))),
       Dimension => @alignCast(@fieldParentPtr("dimension", @constCast(it))),
-      IntNum    => @alignCast(@fieldParentPtr("int", @constCast(it))),
+      Numeric   => @alignCast(@fieldParentPtr("numeric", @constCast(it))),
       Record    => @alignCast(@fieldParentPtr("record", @constCast(it))),
       else => unreachable
     };
@@ -375,7 +380,7 @@ pub const Type = union(enum) {
 
   pub const Enum      = local.Enum;
   pub const Dimension = local.Dimension;
-  pub const IntNum    = local.IntNum;
+  pub const Numeric   = local.Numeric;
   pub const Record   = local.Record;
   pub const Textual  = local.Textual;
   pub const Named    = local.Named;
@@ -402,7 +407,7 @@ pub const Type = union(enum) {
     return switch (t) {
       .structural => false,
       .named => |it| switch (it.data) {
-        .textual, .int, .dimension, .@"enum", .space, .literal => true,
+        .textual, .numeric, .dimension, .@"enum", .space, .literal => true,
         else => false,
       },
     };

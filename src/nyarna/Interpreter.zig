@@ -2721,6 +2721,42 @@ fn tryGenDimension(
     gd.node().pos, builder.finish().typedef())).value());
 }
 
+const RoundingArg = union(enum) {
+  policy: model.RoundingPolicy,
+  unfinished,
+  poison,
+};
+
+/// interprets the given node as RoundingPolicy. Before system.ny has been
+/// loaded, the RoundingPolicy enum is not available, so the node is then
+/// interpreted as literal naming the policy.
+fn roundingPolicyArg(
+  self : *Interpreter,
+  node : *model.Node,
+  stage: Stage,
+) nyarna.Error!RoundingArg {
+  const types = self.ctx.types();
+  const target = if (types.system_loaded) (
+    types.system.rounding_policy
+  ) else types.literal();
+  const expr = (
+    try self.associate(node, target.predef(), stage)
+  ) orelse return .unfinished;
+  node.data = .{.expression = expr};
+  const name = switch ((try self.ctx.evaluate(expr)).data) {
+    .poison => return .poison,
+    .@"enum" => |*ev| ev.t.values.entries.items(.key)[ev.index],
+    .text    => |*txt| txt.content,
+    else     => unreachable,
+  };
+  return if (std.meta.stringToEnum(model.RoundingPolicy, name)) |p| .{
+    .policy = p,
+  } else blk: {
+    self.ctx.logger.UnknownSymbol(expr.pos, name);
+    break :blk .poison;
+  };
+}
+
 fn tryGenNumeric(
   self : *Interpreter,
   gn   : *model.Node.tg.Numeric,
@@ -2746,11 +2782,11 @@ fn tryGenNumeric(
     else => unreachable,
   };
 
-  var builder = try Types.IntNumBuilder.init(
+  var builder = try Types.NumericBuilder.init(
     self.ctx, gn.node().pos, dimension);
   var seen_poison = false;
   var seen_unfinished = false;
-  for ([_]?*model.Node{gn.min, gn.max}, 0..) |e, index| if (e) |item| {
+  for ([_]?*model.Node{gn.min, gn.max, gn.exp}, 0..) |e, index| if (e) |item| {
     if (
       try self.associate(
         item, self.ctx.types().literal().predef(), stage)
@@ -2771,6 +2807,7 @@ fn tryGenNumeric(
           .success => |parsed| switch (index) {
             0 => builder.min(parsed, expr.pos),
             1 => builder.max(parsed, expr.pos),
+            2 => builder.exp(parsed, expr.pos),
             else => unreachable,
           },
         },
@@ -2778,6 +2815,13 @@ fn tryGenNumeric(
       }
     } else seen_unfinished = true;
   };
+  if (gn.rounding) |item| {
+    switch (try self.roundingPolicyArg(item, stage)) {
+      .unfinished => seen_unfinished = true,
+      .poison     => seen_poison = true,
+      .policy     => |p| builder.rounding(p, item.pos),
+    }
+  }
 
   if (seen_unfinished) {
     builder.abort();
@@ -4043,9 +4087,9 @@ fn createTextLiteral(
         try self.ctx.textFromString(
           l.node().pos, try self.ctx.global().dupe(u8, l.content), txt)
       ) |scalar| scalar.value() else try self.ctx.values.poison(l.node().pos),
-      .int => |*n| {
+      .numeric => |*n| {
         return if (
-          try self.ctx.intFromText(l.node().pos, l.content, n)
+          try self.ctx.numericFromText(l.node().pos, l.content, n)
         ) |nv| nv.value()
         else try self.ctx.values.poison(l.node().pos);
       },
@@ -4190,7 +4234,8 @@ pub fn interpretWithTargetScalar(
   std.debug.assert(switch (spec.t) {
     .structural => false,
     .named => |named| switch (named.data) {
-      .textual, .int, .dimension, .@"enum", .literal, .space, .every, .void,
+      .textual, .numeric, .dimension, .@"enum", .literal, .space, .every,
+      .void,
       .poison => true,
       else => false,
     },
@@ -4238,7 +4283,7 @@ pub fn interpretWithTargetScalar(
       // force non-concatenable scalars to coerce to Raw
       const inner_scalar = switch (spec.t) {
         .named => |named| switch (named.data) {
-          .@"enum", .int, .dimension =>
+          .@"enum", .numeric, .dimension =>
             self.ctx.types().text().at(spec.pos),
           else => spec,
         },

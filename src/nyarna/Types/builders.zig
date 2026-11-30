@@ -8,8 +8,6 @@ const model  = nyarna.model;
 const Types  = nyarna.Types;
 
 const totalOrderLess = @import("helpers.zig").totalOrderLess;
-const gcd            = @import("../helpers.zig").gcd;
-const mulOverflow    = @import("../helpers.zig").mulOverflow;
 
 pub const EnumBuilder = struct {
   const Self = @This();
@@ -236,11 +234,6 @@ pub const DimensionBuilder = struct {
   ret      : *model.Type.Dimension,
   positions: std.ArrayList(model.Position) = .empty,
   units    : std.ArrayList(model.Type.Dimension.Unit) = .empty,
-  /// factor with which each given unit's factor is multiplied so that the
-  /// smallest unit has factor `1`.
-  cur_factor: i64 = 1,
-  /// this will be set as soon as units.len > 0
-  smallest_factor: usize = undefined,
 
   pub fn init(
     ctx    : nyarna.Context,
@@ -258,14 +251,24 @@ pub const DimensionBuilder = struct {
     };
   }
 
+  /// adds a unit. The factor is the value of `1<suffix>` in terms of the unit
+  /// with factor 1.
   pub fn unit(
     self  : *Self,
     pos   : model.Position,
     factor: LiteralNumber,
     suffix: []const u8,
   ) !void {
-    if (factor.value < 0) {
-      self.ctx.logger.FactorMustntBeNegative(pos, factor.repr);
+    if (factor.value <= 0) {
+      self.ctx.logger.FactorMustBePositive(pos, factor.repr);
+      return;
+    }
+    if (factor.suffix.len > 0) {
+      self.ctx.logger.InvalidNumber(pos, factor.repr);
+      return;
+    }
+    if (factor.decimals > -@as(i64, std.math.minInt(i8))) {
+      self.ctx.logger.NumberTooLarge(pos, factor.repr);
       return;
     }
     for (self.units.items, 0..) |item, index| {
@@ -275,35 +278,11 @@ pub const DimensionBuilder = struct {
         return;
       }
     }
-
-    var coeff = self.cur_factor;
-    var divisor = std.math.pow(i64, 10, factor.decimals);
-    const g = gcd(coeff, divisor);
-    coeff = @divExact(coeff, g);
-    divisor = @divExact(divisor, g);
-
-    var actual: i64 = undefined;
-    if (divisor == 1) {
-      if (mulOverflow(factor.value, coeff, &actual)) {
-        self.ctx.logger.FactorsTooFarApart(
-          factor.repr, pos, self.positions.items[self.smallest_factor]);
-        return;
-      }
-    } else {
-      const x = @mod(factor.value, divisor);
-      const additional = @divExact(divisor, gcd(divisor, x));
-      for (self.units.items, 0..) |*item, index| {
-        if (mulOverflow(item.factor, additional, &item.factor)) {
-          self.ctx.logger.FactorsTooFarApart(
-            factor.repr, pos, self.positions.items[index]);
-          return;
-        }
-      }
-      self.cur_factor *= additional;
-      actual = 1;
-    }
+    const f = model.Num{
+      .numerator = factor.value, .exponent = @intCast(-factor.decimals),
+    };
     try self.units.append(
-      self.ctx.global(), .{.suffix = suffix, .factor = actual});
+      self.ctx.global(), .{.suffix = suffix, .factor = f.canonical()});
     try self.positions.append(self.private, pos);
   }
 
@@ -318,13 +297,14 @@ pub const DimensionBuilder = struct {
   }
 };
 
-pub const IntNumBuilder = struct {
+pub const NumericBuilder = struct {
   const Self = @This();
 
-  ctx      : nyarna.Context,
-  ret      : *model.Type.IntNum,
-  pos      : model.Position,
-  failed   : bool = false,
+  ctx         : nyarna.Context,
+  ret         : *model.Type.Numeric,
+  pos         : model.Position,
+  failed      : bool = false,
+  rounding_pos: ?model.Position = null,
 
   pub fn init(
     ctx      : nyarna.Context,
@@ -335,60 +315,55 @@ pub const IntNumBuilder = struct {
     named.* = .{
       .at   = pos,
       .name = null,
-      .data = .{.int = .{
-        .dimension = dimension,
-        .min       = std.math.minInt(i64),
-        .max       = std.math.maxInt(i64),
-      }},
+      .data = .{.numeric = .{.dimension = dimension}},
     };
-    return Self{.ctx = ctx, .ret = &named.data.int, .pos = pos};
+    return Self{.ctx = ctx, .ret = &named.data.numeric, .pos = pos};
   }
 
-  fn setNum(
-    self  : *Self,
-    input : LiteralNumber,
-    pos   : model.Position,
-    target: *i64,
-  ) bool {
-    const units = self.ret.dimension.suffixes;
-    if (input.suffix.len > 0) {
-      for (units) |item| {
-        if (std.mem.eql(u8, item.suffix, input.suffix)) {
-          return self.ctx.applyIntUnit(item, input, pos, target);
-        }
-      } else {
-        self.ctx.logger.MustHaveDefinedSuffix(pos, input.repr);
-        return false;
-      }
-    } else if (units.len > 0) {
-      self.ctx.logger.MustHaveDefinedSuffix(pos, input.repr);
-      return false;
-    } else if (input.decimals > 0) {
-      self.ctx.logger.InvalidDecimals(pos, input.repr);
-      return false;
-    } else {
-      target.* = input.value;
-      return true;
-    }
+  fn bound(self: *Self, input: LiteralNumber, pos: model.Position) ?model.Num {
+    const lit = self.ctx.literalNum(
+      pos, input, self.ret.dimension, self.ret.typedef()) orelse return null;
+    return lit.num;
   }
 
   pub fn min(self: *Self, num: LiteralNumber, pos: model.Position) void {
-    if (!self.setNum(num, pos, &self.ret.min)) {
-      self.ret.min = std.math.minInt(i64);
-    }
+    self.ret.min = self.bound(num, pos);
   }
 
   pub fn max(self: *Self, num: LiteralNumber, pos: model.Position) void {
-    if (!self.setNum(num, pos ,&self.ret.max)) {
-      self.ret.max = std.math.maxInt(i64);
-    }
+    self.ret.max = self.bound(num, pos);
   }
 
-  pub fn finish(self: *Self) ?*model.Type.IntNum {
-    if (self.ret.min > self.ret.max) {
-      self.ctx.logger.IllegalNumericInterval(self.pos);
+  pub fn exp(self: *Self, num: LiteralNumber, pos: model.Position) void {
+    if (
+      num.decimals != 0 or num.suffix.len > 0 or
+      num.value < std.math.minInt(i8) or num.value > std.math.maxInt(i8)
+    ) {
+      self.ctx.logger.InvalidExponent(pos, num.repr);
       self.failed = true;
-    }
+    } else self.ret.exp = @intCast(num.value);
+  }
+
+  pub fn rounding(
+    self  : *Self,
+    policy: model.RoundingPolicy,
+    pos   : model.Position,
+  ) void {
+    self.ret.rounding = policy;
+    self.rounding_pos = pos;
+  }
+
+  pub fn finish(self: *Self) ?*model.Type.Numeric {
+    if (self.rounding_pos) |pos| if (self.ret.exp == null) {
+      self.ctx.logger.RoundingWithoutExp(pos);
+      self.failed = true;
+    };
+    if (self.ret.min) |lower| if (self.ret.max) |upper| {
+      if (lower.order(upper) == .gt) {
+        self.ctx.logger.IllegalNumericInterval(self.pos);
+        self.failed = true;
+      }
+    };
     if (self.failed) {
       self.abort();
       return null;
@@ -520,7 +495,7 @@ pub const SequenceBuilder = struct {
           if (res != .success) return res;
           break :blk self.types.system.identifier.at(spec.pos);
         },
-        .dimension, .int => blk: {
+        .dimension, .numeric => blk: {
           const res = self.errorIfForced(force_direct);
           if (res != .success) return res;
           break :blk self.types.text().at(spec.pos);

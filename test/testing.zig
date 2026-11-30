@@ -550,6 +550,14 @@ const AstEmitter = struct {
           try self.emitLine(">MAX", .{});
           try self.process(max);
         }
+        if (gn.exp) |exp| {
+          try self.emitLine(">EXP", .{});
+          try self.process(exp);
+        }
+        if (gn.rounding) |r| {
+          try self.emitLine(">ROUNDING", .{});
+          try self.process(r);
+        }
         try gen.pop();
       },
       .gen_optional => |go| {
@@ -961,7 +969,7 @@ const AstEmitter = struct {
           const tc = try self.pushWithKey("TYPE", @tagName(i.data), null);
           switch (i.data) {
             .textual => unreachable,
-            .int       => unreachable,
+            .numeric   => unreachable,
             .dimension => unreachable,
             .@"enum" => |en| {
               for (en.values.entries.items(.key)) |key| {
@@ -1017,9 +1025,9 @@ const AstEmitter = struct {
       .funcref => |fr| try self.emitLine("=FUNCREF {s}.{s}",
         .{fr.func.defined_at.source.locator.repr, if (fr.func.name) |sym|
           sym.name else "<anonymous>"}),
-      .int => |int| {
-        const t_fmt = int.typedef().formatter();
-        try self.emitLine("=INT {f} {f}", .{t_fmt, int.formatter()});
+      .num => |num| {
+        const t_fmt = num.typedef().formatter();
+        try self.emitLine("=NUM {f} {f}", .{t_fmt, num.formatter()});
       },
       .list => |lst| {
         const l = try self.push("LIST");

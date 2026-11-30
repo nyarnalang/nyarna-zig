@@ -23,7 +23,7 @@ pub const GenericParserError = enum {
   MissingInitialValue, IllegalNumericInterval, EntityCannotBeNamed,
   SurplusFlags, TypeInMagic, NyFuncInMagic, BuiltinMustBeNamed, NoBlockToEnd,
   ConstructorUnavailable, NoBuiltinProvider, IllegalContentInProtosyms,
-  BuiltinTypeOutsideProtosyms,
+  BuiltinTypeOutsideProtosyms, RoundingWithoutExp,
   BlockNameAtTopLevel, KeywordMustBeCalled, NotAllowedForOption,
   CannotCallLibraryImport, UnexpectedBlockNameExpr, NotABackend, EmptyBackend,
   BackendOutsideSchemaDef, InvalidCollector, UnexpectedCaptureVars,
@@ -99,9 +99,8 @@ pub const ScalarError = enum {
   UnknownFlag, UnknownSyntax, UnknownParameter, UnknownSymbol, UnknownField,
   UnknownResolver, UnknownUnique, UnknownPrototype, UnknownBuiltin,
   UnknownMemberType, DoesntHaveConstructor, InvalidNumber, NumberTooLarge,
-  TooManyDecimals, FactorMustntBeNegative, MustHaveDefinedSuffix,
-  InvalidDecimals, UnknownBackend, UnknownMergeTarget, UnknownSyntaxToken,
-  MissingTokenHandler,
+  TooManyDecimals, FactorMustBePositive, InvalidExponent, UnknownBackend,
+  UnknownMergeTarget, UnknownSyntaxToken, MissingTokenHandler,
 };
 
 pub const WrongIdError = enum {
@@ -114,7 +113,7 @@ pub const PreviousOccurenceError = enum {
   DuplicateParameterArgument, MissingParameterArgument, DuplicateSymbolName,
   MissingEndCommand, CannotAssignToConst, DuplicateEnumValue,
   MultipleModuleKinds, DuplicateMappingKey, DuplicateSuffix,
-  FactorsTooFarApart, DuplicateBlockVar, DuplicateMatchType,
+  DuplicateBlockVar, DuplicateMatchType,
   MergeSubjectsIncompatible, DuplicateProtosyms,
 };
 
@@ -188,6 +187,7 @@ pub const ConstructionError = enum {
 
 pub const RuntimeError = enum {
   IndexError, NodePrematurelyProcessed, MismatchedListLengths, InvalidEmptyArg,
+  RoundingNecessary,
 };
 
 pub const SystemNyError = enum {

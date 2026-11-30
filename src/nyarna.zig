@@ -117,44 +117,106 @@ pub const Context = struct {
     return try self.values.@"enum"(pos, t, index);
   }
 
-  pub fn applyIntUnit(
+  /// a literal number converted into a value of a dimension.
+  pub const LiteralNum = struct {
+    num    : model.Num,
+    /// precision has been lost when applying the suffix's factor.
+    inexact: bool,
+    /// index of the suffix used in the literal.
+    unit   : usize,
+  };
+
+  /// converts the parsed literal into a value of the given dimension, using
+  /// its suffixes. `t` is the target type shown in error messages.
+  pub fn literalNum(
     self  : Context,
-    unit  : model.Type.Dimension.Unit,
-    input : Parser.LiteralNumber,
     pos   : model.Position,
-    target: *i64,
-  ) bool {
-    var divisor = std.math.pow(i64, 10, input.decimals);
-    var factor = unit.factor;
-    const x = gcd(divisor, factor);
-    divisor = @divExact(divisor, x);
-    factor = @divExact(factor, x);
-    if (@mod(input.value, divisor) != 0) {
-      self.logger.InvalidDecimals(pos, input.repr);
-      return false;
+    parsed: Parser.LiteralNumber,
+    dim   : *const model.Type.Dimension,
+    t     : model.Type,
+  ) ?LiteralNum {
+    if (parsed.decimals > -@as(i64, std.math.minInt(i8))) {
+      self.logger.NumberTooLarge(pos, parsed.repr);
+      return null;
     }
-    if (
-      mulOverflow(@divExact(input.value, divisor), factor, target)
-    ) {
-      self.logger.NumberTooLarge(pos, input.repr);
-      return false;
-    } else return true;
+    const base = model.Num{
+      .numerator = parsed.value, .exponent = @intCast(-parsed.decimals),
+    };
+    if (parsed.suffix.len == 0) {
+      if (dim.suffixes.len > 0) {
+        self.logger.MissingSuffix(pos, t, parsed.repr);
+        return null;
+      }
+      return .{.num = base, .inexact = false, .unit = 0};
+    }
+    for (dim.suffixes, 0..) |unit, index| {
+      if (!std.mem.eql(u8, unit.suffix, parsed.suffix)) continue;
+      var prod = model.Num.Product.init(base);
+      prod.mul(unit.factor);
+      const res = prod.finish() orelse {
+        self.logger.NumberTooLarge(pos, parsed.repr);
+        return null;
+      };
+      return .{.num = res.num, .inexact = res.inexact, .unit = index};
+    }
+    self.logger.UnknownSuffix(pos, t, parsed.suffix);
+    return null;
   }
 
-  /// parses a value of the given dimension from the given text. If `num` is
-  /// given, the value is to be of that Numeric type, which must be based on
+  /// fits the value to the given Numeric type: rounds it if the type is
+  /// decimal and checks min and max. Errors are logged, showing `repr` as the
+  /// value. Returns false on error.
+  pub fn fitNumeric(
+    self   : Context,
+    pos    : model.Position,
+    num    : *model.Num,
+    inexact: bool,
+    t      : *const model.Type.Numeric,
+    repr   : []const u8,
+  ) bool {
+    const tt = t.typedef();
+    if (t.exp) |exp| {
+      // precision loss is forbidden for decimal types with rounding policy
+      // `error`.
+      if (inexact and t.rounding == .@"error") {
+        self.logger.TooManyDecimalsForType(pos, tt, repr);
+        return false;
+      }
+      switch (num.fitDecimal(exp, t.rounding)) {
+        .ok       => {},
+        .inexact  => {
+          self.logger.TooManyDecimalsForType(pos, tt, repr);
+          return false;
+        },
+        .overflow => {
+          self.logger.NumberTooLarge(pos, repr);
+          return false;
+        },
+      }
+    }
+    if (t.min) |min| if (num.order(min) == .lt) {
+      self.logger.OutOfRange(pos, tt, repr);
+      return false;
+    };
+    if (t.max) |max| if (num.order(max) == .gt) {
+      self.logger.OutOfRange(pos, tt, repr);
+      return false;
+    };
+    return true;
+  }
+
+  /// parses a value of the given dimension from the given text. If `numeric`
+  /// is given, the value is to be of that Numeric type, which must be based on
   /// `dim`, and its constraints are checked.
   fn numFromText(
-    self: Context,
-    pos : model.Position,
-    text: []const u8,
-    dim : *const model.Type.Dimension,
-    num : ?*const model.Type.IntNum,
-  ) !?*model.Value.IntNum {
-    const t = if (num) |n| n.typedef() else dim.typedef();
-    var val: i64 = undefined;
-    var unit_index: usize = 0;
-    switch (Parser.LiteralNumber.from(text)) {
+    self   : Context,
+    pos    : model.Position,
+    text   : []const u8,
+    dim    : *const model.Type.Dimension,
+    numeric: ?*const model.Type.Numeric,
+  ) !?*model.Value.NumScalar {
+    const t = if (numeric) |n| n.typedef() else dim.typedef();
+    const parsed = switch (Parser.LiteralNumber.from(text)) {
       .invalid => {
         self.logger.InvalidNumber(pos, text);
         return null;
@@ -163,44 +225,21 @@ pub const Context = struct {
         self.logger.NumberTooLarge(pos, text);
         return null;
       },
-      .success => |parsed| if (parsed.suffix.len == 0) {
-        if (dim.suffixes.len > 0) {
-          self.logger.MissingSuffix(pos, t, parsed.repr);
-          return null;
-        }
-        if (parsed.decimals > 0) {
-          self.logger.TooManyDecimalsForType(pos, t, parsed.repr);
-          return null;
-        }
-        val = parsed.value;
-      } else {
-        for (dim.suffixes, 0..) |unit, index| {
-          if (std.mem.eql(u8, unit.suffix, parsed.suffix)) {
-            if (!self.applyIntUnit(unit, parsed, pos, &val)) return null;
-            unit_index = index;
-            break;
-          }
-        } else {
-          self.logger.UnknownSuffix(pos, t, parsed.suffix);
-          return null;
-        }
-      }
+      .success => |parsed| parsed,
+    };
+    var lit = self.literalNum(pos, parsed, dim, t) orelse return null;
+    if (numeric) |n| {
+      if (!self.fitNumeric(pos, &lit.num, lit.inexact, n, text)) return null;
     }
-    if (num) |n| {
-      if (val < n.min or val > n.max) {
-        self.logger.OutOfRange(pos, t, text);
-        return null;
-      }
-      return try self.values.int(pos, n, val, unit_index);
-    } else return try self.values.dimNum(pos, dim, val, unit_index);
+    return try self.values.numScalar(pos, dim, numeric, lit.num, lit.unit);
   }
 
-  pub fn intFromText(
+  pub fn numericFromText(
     self: Context,
     pos : model.Position,
     text: []const u8,
-    t   : *const model.Type.IntNum,
-  ) !?*model.Value.IntNum {
+    t   : *const model.Type.Numeric,
+  ) !?*model.Value.NumScalar {
     return self.numFromText(pos, text, t.dimension, t);
   }
 
@@ -209,39 +248,71 @@ pub const Context = struct {
     pos : model.Position,
     text: []const u8,
     t   : *const model.Type.Dimension,
-  ) !?*model.Value.IntNum {
+  ) !?*model.Value.NumScalar {
     return self.numFromText(pos, text, t, null);
   }
 
-  pub fn intAsValue(
+  /// creates a value of the given Numeric type from an integer, which must
+  /// adhere to the type's constraints.
+  pub fn intValue(
     self : Context,
     pos  : model.Position,
+    t    : *const model.Type.Numeric,
     value: i64,
-    unit : usize,
-    t    : *const model.Type.IntNum,
-  ) !*model.Value {
-    if (value < t.min or value > t.max) {
-      const str = try self.global().print("{}", .{value});
-      self.logger.OutOfRange(pos, t.typedef(), str);
-      return try self.values.poison(pos);
-    } else return (try self.values.int(pos, t, value, unit)).value();
+  ) !*model.Value.NumScalar {
+    return try self.values.numScalar(
+      pos, t.dimension, t, model.Num.fromInt(value), 0);
   }
 
-  /// creates a value of the given Dimension or Numeric type. For Numeric types,
-  /// the constraints are checked.
-  pub fn numAsValue(
-    self : Context,
-    pos  : model.Position,
-    value: i64,
-    unit : usize,
-    t    : model.Type,
-  ) !*model.Value {
-    return switch (t.named.data) {
-      .int       => |*int| try self.intAsValue(pos, value, unit, int),
-      .dimension => |*dim|
-        (try self.values.dimNum(pos, dim, value, unit)).value(),
-      else => unreachable,
+  /// renders the value in the given unit of the dimension, for error messages.
+  fn numRepr(
+    self: Context,
+    num : model.Num,
+    dim : *const model.Type.Dimension,
+    unit: usize,
+  ) ![]const u8 {
+    const u: model.Num.Unit = if (dim.suffixes.len == 0) .none else .{
+      .factor  = dim.suffixes[unit].factor,
+      .suffix  = dim.suffixes[unit].suffix,
+      .inverse = false,
     };
+    return switch (model.Num.Rendered.init(num, u, .{})) {
+      .ok => |r| try self.global().print("{f}", .{r}),
+      .inexact, .overflow => unreachable,
+    };
+  }
+
+  /// creates a value of the given Dimension or Numeric type from the result of
+  /// an operation. For Numeric types, the value is fit to the type. Reports an
+  /// error and returns poison if the operation overflowed or the value
+  /// violates the type's constraints.
+  pub fn numAsValue(
+    self  : Context,
+    pos   : model.Position,
+    result: ?model.Num.Result,
+    unit  : usize,
+    t     : model.Type,
+  ) !*model.Value {
+    const res = result orelse {
+      self.logger.OutOfRange(pos, t, "<overflow>");
+      return try self.values.poison(pos);
+    };
+    var num = res.num;
+    switch (t.named.data) {
+      .numeric => |*n| {
+        const repr = try self.numRepr(num, n.dimension, unit);
+        if (!self.fitNumeric(pos, &num, res.inexact, n, repr)) {
+          return try self.values.poison(pos);
+        }
+        return (
+          try self.values.numScalar(pos, n.dimension, n, num, unit)
+        ).value();
+      },
+      .dimension => |*d| return (
+        try self.values.numScalar(pos, d, null, num, unit)
+      ).value(),
+      else => unreachable,
+    }
   }
 
   pub fn textFromString(

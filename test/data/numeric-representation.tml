@@ -1,0 +1,28 @@
+=== Numeric representation
+--- input
+\declare:
+  Beauty = \Dimension(H=1, mH=0.001, kH=1000)
+  Money = \Numeric(\Number, exp=-2, rounding=half_even)
+  X = \Dimension(H=1, X=1.5)
+  E = \Enum(a, b)
+  f = \func:
+    s: \Optional(\E)
+    t: \Optional(\Integer)
+  :body:
+    \s \t
+  \end(func)
+\end(declare)
+\Number(1.50) \Number(1.5)::scale(3) \Money(1.005) \Money(2)
+\X(1X)::gt(1H) \X(2X)::eq(3H)
+\Beauty(7.246kH)::fmt(H) \Beauty(1.5H)::fmt(mH) \Beauty(7.246kH)::fmt(exp=-1)
+\Number(2.5)::value(exp=0) \Number(3.5)::value(exp=0) \Number(1.234)::value(exp=-2, rounding=ceil)
+\Number(1500)::fmt(exp=-2, forceDecimals=true) \Number(1.50)::fmt() \Number(1.50)::fmt(forceDecimals=true)
+\f(a, 3)
+--- output
+
+1.50 4.5 1.00 2
+true true
+7246H 1500mH 7.2kH
+2 4 1.24
+1500.00 1.5 1.50
+a 3

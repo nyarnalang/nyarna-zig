@@ -449,6 +449,8 @@ pub fn IndentingFormatter(comptime T: type) type {
           try lvl.child("base", gn.base);
           if (gn.min) |min| try lvl.child("min", min);
           if (gn.max) |max| try lvl.child("max", max);
+          if (gn.exp) |exp| try lvl.child("exp", exp);
+          if (gn.rounding) |r| try lvl.child("rounding", r);
         },
         .gen_optional => |go| {
           try lvl.child(null, go.inner);
@@ -726,9 +728,9 @@ pub fn IndentingFormatter(comptime T: type) type {
           fr.func.defined_at.source.locator.repr,
           if (fr.func.name) |sym| sym.name else "<anon>"
         }),
-        .int => |int| {
-          try lvl.arg(null, "{f}", .{int.typedef().formatter()});
-          try lvl.arg(null, "{f}", .{int.formatter()});
+        .num => |num| {
+          try lvl.arg(null, "{f}", .{num.typedef().formatter()});
+          try lvl.arg(null, "{f}", .{num.formatter()});
         },
         .list => |lst| for (lst.content.items) |item| try lvl.child(null, item),
         .location => |loc| {

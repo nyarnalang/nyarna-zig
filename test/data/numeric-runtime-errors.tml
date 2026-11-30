@@ -1,0 +1,14 @@
+=== Numeric runtime errors
+--- input
+\Integer(1.5)
+\Natural::add(1, 0.5)
+\Number(1.5)::value(exp=0, rounding=error)
+--- errors:document
+3:10 - 3:13 TooManyDecimalsForType
+  t = Integer
+  repr = 1.5
+4:1 - 4:22 TooManyDecimalsForType
+  t = Natural
+  repr = 1.5
+5:1 - 5:43 RoundingNecessary
+  msg = 1.5

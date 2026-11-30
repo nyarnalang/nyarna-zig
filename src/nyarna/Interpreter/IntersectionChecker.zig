@@ -42,7 +42,7 @@ pub fn push(
     },
     .named => |named| switch (named.data) {
       .textual, .space, .literal => Result{.scalar = t.*},
-      .int, .dimension, .@"enum" => if (self.unique) {
+      .numeric, .dimension, .@"enum" => if (self.unique) {
         self.intpr.ctx.logger.InvalidMatchType(&.{t.at(pos)});
         return false;
       } else Result{.scalar = self.intpr.ctx.types().text()},

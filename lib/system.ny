@@ -91,9 +91,12 @@
     input: \Literal {primary}
   \end(prototype)
 
+  # `exp` is the minimal exponent of a decimal type, whose values are rounded
+  # to it via `rounding`. Without `exp`, values may be arbitrary fractions.
   Numeric = \prototype:
-    base    : \Ast
-    min, max: \Optional(\Ast)
+    base         : \Ast
+    min, max     : \Optional(\Ast)
+    exp, rounding: \Optional(\Ast)
   :constructor:
     input: \Literal {primary}
   \end(prototype)
@@ -242,9 +245,11 @@
   )
   # the dimension of dimensionless numbers. It has no suffixes.
   Number = \Dimension()
-  Integer = \Numeric(\Number)
-  Natural = \Numeric(\Number, min=0)
-  Positive = \Numeric(\Number, min=1)
+  Integer = \Numeric(\Number, exp=0)
+  Natural = \Numeric(\Number, min=0, exp=0)
+  Positive = \Numeric(\Number, min=1, exp=0)
+  # type of decimal exponents.
+  Exp = \Numeric(\Number, min=-128, max=127, exp=0)
   UnicodeCategory = \Enum(
     Lu, Ll, Lt, Lm, Lo, Lut, LC, L, Mn, Mc, Me, Nd, Nl, No, M,
     Pc, Pd, Ps, Pe, Pi, Pf, Po, P, Sm, Sc, Sk, So, S, MPS,
@@ -321,6 +326,25 @@
   neq = \builtin(return=\Bool):
     left, right: \This
   \end(builtin)
+  # the value in units of factor 1 as Number. If `exp` is given, the value is
+  # rounded to it. If `forceDecimals` is true, the result has exactly that
+  # exponent; else, the largest exponent possible without losing precision.
+  value = \builtin(return=\Number):
+    value          : \This
+    exp            : \Optional(\Exp)
+    rounding       = \RoundingPolicy(half_even)
+    forceDecimals  = \Bool(false)
+  \end(builtin)
+  # renders the value with the given suffix, or with the value's current
+  # unit. `exp` and `rounding` work like for `value`. If `forceDecimals` is
+  # false, trailing zeros after the decimal point are removed.
+  fmt = \builtin(return=\Text):
+    value          : \This
+    suffix         : \Optional(\Suffix)
+    exp            : \Optional(\Exp)
+    rounding       = \RoundingPolicy(half_even)
+    forceDecimals  = \Bool(false)
+  \end(builtin)
 \end(protosyms)
 
 # \Base is the dimension of the Numeric type. The functions take values of
@@ -355,6 +379,25 @@
   \end(builtin)
   neq = \builtin(return=\Bool):
     left, right: \Base
+  \end(builtin)
+  # the value in units of factor 1 as Number. If `exp` is given, the value is
+  # rounded to it. If `forceDecimals` is true, the result has exactly that
+  # exponent; else, the largest exponent possible without losing precision.
+  value = \builtin(return=\Number):
+    value          : \This
+    exp            : \Optional(\Exp)
+    rounding       = \RoundingPolicy(half_even)
+    forceDecimals  = \Bool(false)
+  \end(builtin)
+  # renders the value with the given suffix, or with the value's current
+  # unit. `exp` and `rounding` work like for `value`. If `forceDecimals` is
+  # false, trailing zeros after the decimal point are removed.
+  fmt = \builtin(return=\Text):
+    value          : \This
+    suffix         : \Optional(\Suffix)
+    exp            : \Optional(\Exp)
+    rounding       = \RoundingPolicy(half_even)
+    forceDecimals  = \Bool(false)
   \end(builtin)
 \end(protosyms)
 

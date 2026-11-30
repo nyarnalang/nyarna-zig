@@ -956,7 +956,7 @@ pub fn resolve(
     .gen_dimension    => {},
     .gen_numeric      => |gn| {
       try self.resolve(gn.base);
-      for ([_]?*model.Node{gn.min, gn.max}) |item| {
+      for ([_]?*model.Node{gn.min, gn.max, gn.exp, gn.rounding}) |item| {
         if (item) |n| try self.resolve(n);
       }
     },

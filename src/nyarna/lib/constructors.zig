@@ -139,9 +139,9 @@ pub const Types = lib.Provider.Wrapper(struct {
     pos  : model.Position,
     input: *model.Value.TextScalar,
   ) nyarna.Error!*model.Value {
-    const int = &eval.target_type.named.data.int;
+    const numeric = &eval.target_type.named.data.numeric;
     return if (
-      try eval.ctx.intFromText(input.value().origin, input.content, int)
+      try eval.ctx.numericFromText(input.value().origin, input.content, numeric)
     ) |nv| nv.value() else try eval.ctx.values.poison(pos);
   }
 
@@ -349,13 +349,17 @@ pub const Prototypes = lib.Provider.Wrapper(struct {
   }
 
   pub fn @"Numeric"(
-    intpr: *Interpreter,
-    pos  : model.Position,
-    base : *model.Node,
-    min  : ?*model.Node,
-    max  : ?*model.Node,
+    intpr   : *Interpreter,
+    pos     : model.Position,
+    base    : *model.Node,
+    min     : ?*model.Node,
+    max     : ?*model.Node,
+    exp     : ?*model.Node,
+    rounding: ?*model.Node,
   ) nyarna.Error!*model.Node {
-    return (try intpr.node_gen.tgNumeric(pos, base, min, max)).node();
+    return (
+      try intpr.node_gen.tgNumeric(pos, base, min, max, exp, rounding)
+    ).node();
   }
 
   pub fn @"Optional"(

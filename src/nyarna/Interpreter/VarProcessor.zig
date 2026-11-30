@@ -203,15 +203,21 @@ fn defaultValue(
       .textual, .space, .literal => (
         try self.ip.node_gen.literal(vpos, .space, "")
       ).node(),
-      .int => |*int| {
-        const val: i64 = if (int.min <= 0)
-          if (int.max >= 0) 0 else int.max
-        else int.min;
-        const ival = try self.ip.ctx.values.int(vpos, int, val, 0);
-        return try self.ip.genValueNode(ival.value());
+      .numeric => |*numeric| {
+        // zero, or the bound closest to zero if zero is out of range.
+        const zero = model.Num.fromInt(0);
+        const val = if (
+          numeric.min != null and numeric.min.?.order(zero) == .gt
+        ) numeric.min.? else if (
+          numeric.max != null and numeric.max.?.order(zero) == .lt
+        ) numeric.max.? else zero;
+        const nval = try self.ip.ctx.values.numScalar(
+          vpos, numeric.dimension, numeric, val, 0);
+        return try self.ip.genValueNode(nval.value());
       },
       .dimension => |*dim| {
-        const dval = try self.ip.ctx.values.dimNum(vpos, dim, 0, 0);
+        const dval = try self.ip.ctx.values.numScalar(
+          vpos, dim, null, model.Num.fromInt(0), 0);
         return try self.ip.genValueNode(dval.value());
       },
       .@"enum" => |*en| {

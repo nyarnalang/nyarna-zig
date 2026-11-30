@@ -383,7 +383,9 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
     .gen_numeric => |*tgn| (
       try self.tgNumeric(node.pos, try self.copy(tgn.base),
         if (tgn.min) |min| try self.copy(min) else null,
-        if (tgn.max) |max| try self.copy(max) else null)
+        if (tgn.max) |max| try self.copy(max) else null,
+        if (tgn.exp) |exp| try self.copy(exp) else null,
+        if (tgn.rounding) |r| try self.copy(r) else null)
     ).node(),
     .gen_optional => |*tgo| (
       try self.tgOptional(node.pos, try self.copy(tgo.inner))
@@ -812,15 +814,17 @@ pub fn tgDimension(
 }
 
 pub fn tgNumeric(
-  self: Self,
-  pos : Position,
-  base: *Node,
-  min : ?*Node,
-  max : ?*Node,
+  self    : Self,
+  pos     : Position,
+  base    : *Node,
+  min     : ?*Node,
+  max     : ?*Node,
+  exp     : ?*Node,
+  rounding: ?*Node,
 ) !*Node.tg.Numeric {
-  return &(try self.newNode(
-    pos, .{.gen_numeric = .{.base = base, .min = min, .max = max}},
-  )).data.gen_numeric;
+  return &(try self.newNode(pos, .{.gen_numeric = .{
+    .base = base, .min = min, .max = max, .exp = exp, .rounding = rounding,
+  }})).data.gen_numeric;
 }
 
 pub fn tgOptional(

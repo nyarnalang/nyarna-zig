@@ -24,13 +24,13 @@
       =TYPE record .doc.input.TwoNumbers
       >ARG first
       +CALL
-        =TYPE int .doc.input.OneToTen
+        =TYPE numeric .doc.input.OneToTen
         >ARG input
         =TEXT Literal "1"
       -CALL
       >ARG second
       +CALL
-        =TYPE int .doc.input.OneToTen
+        =TYPE numeric .doc.input.OneToTen
         >ARG input
         =TEXT Literal "10"
       -CALL

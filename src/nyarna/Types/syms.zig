@@ -323,7 +323,7 @@ pub const InstanceSyms = struct {
           ret[1] = try memberTypeArg(ctx, self, "Suffix");
           return ret;
         },
-        .int => |*num| {
+        .numeric => |*num| {
           const base = (
             try ctx.types().instanceSymsOf(num.dimension.typedef())
           ).?;

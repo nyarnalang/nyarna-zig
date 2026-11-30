@@ -69,19 +69,59 @@ pub fn memberTypeImpl(name: []const u8) ?MemberTypeImpl {
   return null;
 }
 
+/// the integer value of an argument of an integral Numeric type like Positive.
+fn intArg(v: *const model.Value.NumScalar) i64 {
+  return v.content.toInt().?;
+}
+
+fn naturalValue(
+  eval : *nyarna.Evaluator,
+  pos  : model.Position,
+  value: usize,
+) !*model.Value {
+  return (try eval.ctx.intValue(
+    pos, &eval.ctx.types().system.natural.named.data.numeric,
+    @intCast(value))).value();
+}
+
 /// compares two values of the same dimension.
 const Comparer = struct {
-  left : i64,
-  right: i64,
+  order: std.math.Order,
 
   fn init(left: *model.Value, right: *model.Value) Comparer {
-    return .{.left = left.data.int.content, .right = right.data.int.content};
+    return .{.order = left.data.num.content.order(right.data.num.content)};
   }
 
   fn compare(self: Comparer, op: std.math.CompareOperator) bool {
-    return std.math.compare(self.left, op, self.right);
+    return self.order.compare(op);
   }
 };
+
+/// the unit with the given suffix, which is a suffix of the dimension or of its
+/// inverse (the dimension's Suffix enum contains both).
+fn suffixUnit(
+  dim   : *const model.Type.Dimension,
+  suffix: []const u8,
+) model.Num.Unit {
+  for (dim.suffixes) |u| if (std.mem.eql(u8, u.suffix, suffix)) {
+    return .{.factor = u.factor, .suffix = u.suffix, .inverse = false};
+  };
+  if (dim.inverse) |inv| for (inv.suffixes) |u| {
+    if (std.mem.eql(u8, u.suffix, suffix)) {
+      return .{.factor = u.factor, .suffix = u.suffix, .inverse = true};
+    }
+  };
+  unreachable;
+}
+
+fn roundingPolicy(v: *const model.Value.Enum) model.RoundingPolicy {
+  return std.meta.stringToEnum(
+    model.RoundingPolicy, v.t.values.entries.items(.key)[v.index]).?;
+}
+
+fn boolArg(v: *const model.Value.Enum) bool {
+  return v.index == 1;
+}
 
 pub fn createMatchCases(
   intpr: *Interpreter,
@@ -526,10 +566,10 @@ pub const Impl = lib.Provider.Wrapper(struct {
         try cctx.entries.put(body.capture[0].name, try intpr.genValueNode(val));
       }
       if (body.capture.len > 1) {
-        const int_val = try intpr.ctx.intAsValue(
-          value.origin, i, 0, &intpr.ctx.types().system.integer.named.data.int);
+        const int_val = try intpr.ctx.intValue(value.origin,
+          &intpr.ctx.types().system.integer.named.data.numeric, i);
         try cctx.entries.put(
-          body.capture[1].name, try intpr.genValueNode(int_val));
+          body.capture[1].name, try intpr.genValueNode(int_val.value()));
       }
       const root = try intpr.node_gen.copy(body.root);
       try resolver.resolve(root);
@@ -573,9 +613,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
     pos : model.Position,
     self: *model.Value.TextScalar,
   ) nyarna.Error!*model.Value {
-    return (try eval.ctx.values.int(
-      pos, &eval.ctx.types().system.natural.named.data.int,
-      @as(i64, @intCast(self.content.len)), 0)).value();
+    return try naturalValue(eval, pos, self.content.len);
   }
 
   pub fn @"Textual::eq"(
@@ -596,13 +634,13 @@ pub const Impl = lib.Provider.Wrapper(struct {
     eval : *nyarna.Evaluator,
     pos  : model.Position,
     self : *model.Value.TextScalar,
-    start: ?*model.Value.IntNum,
-    end  : ?*model.Value.IntNum,
+    start: ?*model.Value.NumScalar,
+    end  : ?*model.Value.NumScalar,
   ) nyarna.Error!*model.Value {
     const from: usize =
-      if (start) |num| @as(usize, @intCast(num.content - 1)) else 0;
+      if (start) |num| @as(usize, @intCast(intArg(num) - 1)) else 0;
     const to: usize =
-      if (end) |num| @intCast(num.content - 1) else self.content.len;
+      if (end) |num| @intCast(intArg(num) - 1) else self.content.len;
     if (from > to) {
       const msg = try eval.ctx.global().print(
         "invalid slice: {}..{}", .{from + 1, to + 1});
@@ -678,61 +716,117 @@ pub const Impl = lib.Provider.Wrapper(struct {
   // eval.target_type is the type the function is called on, which is the
   // result type. Arguments are values of the dimension.
 
-  pub fn @"Numeric::add"(
+  pub fn @"Dimension::add"(
     eval: *nyarna.Evaluator,
     pos : model.Position,
     list: *model.Value.List,
   ) nyarna.Error!*model.Value {
-    var ret: i64 = 0;
+    var res: ?model.Num.Result = .{.num = .fromInt(0), .inexact = false};
     for (list.content.items) |item| {
-      if (addOverflow(ret, item.data.int.content, &ret)) {
-        eval.ctx.logger.OutOfRange(pos, eval.target_type, "<overflow>");
-        return try eval.ctx.values.poison(pos);
-      }
+      const cur = res orelse break;
+      res = if (cur.num.add(item.data.num.content)) |sum| .{
+        .num = sum.num, .inexact = cur.inexact or sum.inexact,
+      } else null;
     }
     const unit = if (list.content.items.len == 0) 0
-    else list.content.items[0].data.int.cur_unit;
-    return try eval.ctx.numAsValue(pos, ret, unit, eval.target_type);
+    else list.content.items[0].data.num.cur_unit;
+    return try eval.ctx.numAsValue(pos, res, unit, eval.target_type);
   }
-  pub const @"Dimension::add" = @"Numeric::add";
+  pub const @"Numeric::add" = @"Dimension::add";
 
-  pub fn @"Numeric::sub"(
+  pub fn @"Dimension::sub"(
     eval      : *nyarna.Evaluator,
     pos       : model.Position,
     minuend   : *model.Value,
     subtrahend: *model.Value,
   ) nyarna.Error!*model.Value {
-    var ret: i64 = undefined;
-    if (
-      subOverflow(minuend.data.int.content, subtrahend.data.int.content, &ret)
-    ) {
-      eval.ctx.logger.OutOfRange(pos, eval.target_type, "<overflow>");
-      return try eval.ctx.values.poison(pos);
-    }
-    return try eval.ctx.numAsValue(
-      pos, ret, minuend.data.int.cur_unit, eval.target_type);
+    return try eval.ctx.numAsValue(pos,
+      minuend.data.num.content.sub(subtrahend.data.num.content),
+      minuend.data.num.cur_unit, eval.target_type);
   }
-  pub const @"Dimension::sub" = @"Numeric::sub";
+  pub const @"Numeric::sub" = @"Dimension::sub";
 
-  pub fn @"Numeric::scale"(
+  pub fn @"Dimension::scale"(
     eval   : *nyarna.Evaluator,
     pos    : model.Position,
     base   : *model.Value,
     factors: *model.Value.List,
   ) nyarna.Error!*model.Value {
-    var ret = base.data.int.content;
-    for (factors.content.items) |item| {
-      if (mulOverflow(ret, item.data.int.content, &ret)) {
-        eval.ctx.logger.OutOfRange(pos, eval.target_type, "<overflow>");
-        return try eval.ctx.values.poison(pos);
-      }
-    }
+    var prod = model.Num.Product.init(base.data.num.content);
+    for (factors.content.items) |item| prod.mul(item.data.num.content);
     return try eval.ctx.numAsValue(
-      pos, ret, base.data.int.cur_unit, eval.target_type);
+      pos, prod.finish(), base.data.num.cur_unit, eval.target_type);
   }
-  pub const @"Dimension::scale" = @"Numeric::scale";
+  pub const @"Numeric::scale" = @"Dimension::scale";
 
-  pub fn @"Numeric::lt"(
+  /// the value as Number, optionally rounded.
+  pub fn @"Dimension::value"(
+    eval          : *nyarna.Evaluator,
+    pos           : model.Position,
+    value         : *model.Value.NumScalar,
+    exp           : ?*model.Value.NumScalar,
+    rounding      : *model.Value.Enum,
+    forceDecimals : *model.Value.Enum,
+  ) nyarna.Error!*model.Value {
+    var num = value.content;
+    if (exp) |e| switch (
+      num.roundTo(
+        @intCast(intArg(e)), roundingPolicy(rounding), boolArg(forceDecimals))
+    ) {
+      .ok       => {},
+      .inexact  => {
+        eval.ctx.logger.RoundingNecessary(
+          pos, try eval.ctx.global().print("{f}", .{value.formatter()}));
+        return try eval.ctx.values.poison(pos);
+      },
+      .overflow => {
+        eval.ctx.logger.OutOfRange(pos, value.typedef(), "<overflow>");
+        return try eval.ctx.values.poison(pos);
+      },
+    };
+    const number = &eval.ctx.types().system.number.named.data.dimension;
+    return (try eval.ctx.values.numScalar(pos, number, null, num, 0)).value();
+  }
+  pub const @"Numeric::value" = @"Dimension::value";
+
+  /// renders the value as Text.
+  pub fn @"Dimension::fmt"(
+    eval          : *nyarna.Evaluator,
+    pos           : model.Position,
+    value         : *model.Value.NumScalar,
+    suffix        : ?*model.Value.Enum,
+    exp           : ?*model.Value.NumScalar,
+    rounding      : *model.Value.Enum,
+    forceDecimals : *model.Value.Enum,
+  ) nyarna.Error!*model.Value {
+    const unit = if (suffix) |sv| suffixUnit(
+      value.dim, sv.t.values.entries.items(.key)[sv.index]
+    ) else value.unit();
+    const opts = model.Num.RenderOptions{
+      .exp            = if (exp) |e| @intCast(intArg(e)) else null,
+      .rounding       = roundingPolicy(rounding),
+      .force_decimals = boolArg(forceDecimals),
+    };
+    switch (model.Num.Rendered.init(value.content, unit, opts)) {
+      .ok => |r| return (
+        try eval.ctx.values.textScalar(pos, eval.ctx.types().text(),
+          try eval.ctx.global().print("{f}", .{r}))
+      ).value(),
+      .inexact  => {
+        eval.ctx.logger.RoundingNecessary(
+          pos, try eval.ctx.global().print("{f}", .{value.formatter()}));
+        return try eval.ctx.values.poison(pos);
+      },
+      .overflow => {
+        eval.ctx.logger.OutOfRange(pos, value.typedef(), "<overflow>");
+        return try eval.ctx.values.poison(pos);
+      },
+    }
+  }
+  pub const @"Numeric::fmt" = @"Dimension::fmt";
+
+
+  pub fn @"Dimension::lt"(
     eval : *nyarna.Evaluator,
     pos  : model.Position,
     left : *model.Value,
@@ -745,9 +839,9 @@ pub const Impl = lib.Provider.Wrapper(struct {
         if (comp.compare(.lt)) 1 else 0)
     ).value();
   }
-  pub const @"Dimension::lt" = @"Numeric::lt";
+  pub const @"Numeric::lt" = @"Dimension::lt";
 
-  pub fn @"Numeric::lte"(
+  pub fn @"Dimension::lte"(
     eval : *nyarna.Evaluator,
     pos  : model.Position,
     left : *model.Value,
@@ -760,9 +854,9 @@ pub const Impl = lib.Provider.Wrapper(struct {
         if (comp.compare(.lte)) 1 else 0)
     ).value();
   }
-  pub const @"Dimension::lte" = @"Numeric::lte";
+  pub const @"Numeric::lte" = @"Dimension::lte";
 
-  pub fn @"Numeric::eq"(
+  pub fn @"Dimension::eq"(
     eval : *nyarna.Evaluator,
     pos  : model.Position,
     left : *model.Value,
@@ -775,9 +869,9 @@ pub const Impl = lib.Provider.Wrapper(struct {
         if (comp.compare(.eq)) 1 else 0)
     ).value();
   }
-  pub const @"Dimension::eq" = @"Numeric::eq";
+  pub const @"Numeric::eq" = @"Dimension::eq";
 
-  pub fn @"Numeric::gt"(
+  pub fn @"Dimension::gt"(
     eval : *nyarna.Evaluator,
     pos  : model.Position,
     left : *model.Value,
@@ -790,9 +884,9 @@ pub const Impl = lib.Provider.Wrapper(struct {
         if (comp.compare(.gt)) 1 else 0)
     ).value();
   }
-  pub const @"Dimension::gt" = @"Numeric::gt";
+  pub const @"Numeric::gt" = @"Dimension::gt";
 
-  pub fn @"Numeric::gte"(
+  pub fn @"Dimension::gte"(
     eval : *nyarna.Evaluator,
     pos  : model.Position,
     left : *model.Value,
@@ -805,9 +899,9 @@ pub const Impl = lib.Provider.Wrapper(struct {
         if (comp.compare(.gte)) 1 else 0)
     ).value();
   }
-  pub const @"Dimension::gte" = @"Numeric::gte";
+  pub const @"Numeric::gte" = @"Dimension::gte";
 
-  pub fn @"Numeric::neq"(
+  pub fn @"Dimension::neq"(
     eval : *nyarna.Evaluator,
     pos  : model.Position,
     left : *model.Value,
@@ -820,35 +914,34 @@ pub const Impl = lib.Provider.Wrapper(struct {
         if (comp.compare(.neq)) 1 else 0)
     ).value();
   }
-  pub const @"Dimension::neq" = @"Numeric::neq";
+  pub const @"Numeric::neq" = @"Dimension::neq";
 
   pub fn @"List::len"(
     eval: *nyarna.Evaluator,
     pos : model.Position,
     list: *model.Value.List,
   ) nyarna.Error!*model.Value {
-    return (try eval.ctx.values.int(
-      pos, &eval.ctx.types().system.natural.named.data.int,
-      @as(i64, @intCast(list.content.items.len)), 0)).value();
+    return try naturalValue(eval, pos, list.content.items.len);
   }
 
   pub fn @"List::item"(
     eval : *nyarna.Evaluator,
     pos  : model.Position,
     list : *model.Value.List,
-    index: *model.Value.IntNum,
+    index: *model.Value.NumScalar,
   ) nyarna.Error!*model.Value {
-    if (index.content > list.content.items.len) {
+    const i = intArg(index);
+    if (i > list.content.items.len) {
       const msg = try eval.ctx.global().print(
         "<List with {} items>: {}", .{
-          list.content.items.len, index.content
+          list.content.items.len, i
         }
       );
       defer eval.ctx.global().free(msg);
       eval.ctx.logger.IndexError(pos, msg);
       return eval.ctx.values.poison(pos);
     }
-    return list.content.items[@as(usize, @intCast(index.content - 1))];
+    return list.content.items[@as(usize, @intCast(i - 1))];
   }
 
   pub fn @"Concat::len"(
@@ -856,28 +949,27 @@ pub const Impl = lib.Provider.Wrapper(struct {
     pos   : model.Position,
     concat: *model.Value.Concat,
   ) nyarna.Error!*model.Value {
-    return (try eval.ctx.values.int(
-      pos, &eval.ctx.types().system.natural.named.data.int,
-      @as(i64, @intCast(concat.content.items.len)), 0)).value();
+    return try naturalValue(eval, pos, concat.content.items.len);
   }
 
   pub fn @"Concat::item"(
     eval  : *nyarna.Evaluator,
     pos   : model.Position,
     concat: *model.Value.Concat,
-    index : *model.Value.IntNum,
+    index : *model.Value.NumScalar,
   ) nyarna.Error!*model.Value {
-    if (index.content > concat.content.items.len) {
+    const i = intArg(index);
+    if (i > concat.content.items.len) {
       const msg = try eval.ctx.global().print(
         "<Concat with {} items>: {}", .{
-          concat.content.items.len, index.content
+          concat.content.items.len, i
         }
       );
       defer eval.ctx.global().free(msg);
       eval.ctx.logger.IndexError(pos, msg);
       return eval.ctx.values.poison(pos);
     }
-    return concat.content.items[@as(usize, @intCast(index.content - 1))];
+    return concat.content.items[@as(usize, @intCast(i - 1))];
   }
 
   //----------------------
@@ -992,21 +1084,22 @@ pub const Checker = struct {
     .{"Definition",      .definition},
     .{"Dimension",       .prototype},
     .{"Enum",            .prototype},
+    .{"Exp",             .numeric},
     .{"HashMap",         .prototype},
     .{"Identifier",      .textual, .identifier},
-    .{"Integer",         .int, .integer},
+    .{"Integer",         .numeric, .integer},
     .{"Intersection",    .prototype},
     .{"List",            .prototype},
     .{"Location",        .location},
     .{"Location::name",  .builtin},
     .{"Location::type",  .builtin},
-    .{"Natural",         .int, .natural},
+    .{"Natural",         .numeric, .natural},
     .{"Number",          .dimension, .number},
     .{"Numeric",         .prototype},
     .{"Optional",        .prototype},
     .{"Output",          .output},
     .{"OutputName",      .textual, .output_name},
-    .{"Positive",        .int, .positive},
+    .{"Positive",        .numeric, .positive},
     .{"Record",          .prototype},
     .{"RoundingPolicy",  .@"enum", .rounding_policy},
     .{"Schema",          .schema},

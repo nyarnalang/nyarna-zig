@@ -165,11 +165,11 @@ fn evalExtFuncCall(
   if (ef.ns_dependent) {
     ns_val = .{
       .data = .{
-        .int = .{
-          .dim = undefined, // not accessed, since the wrapper assumes
-          .num = undefined, // that the value adheres to the target
-                            // type's constraints
-          .content = ns,
+        .num = .{
+          .dim      = undefined, // not accessed, since the wrapper assumes
+          .numeric  = undefined, // that the value adheres to the target
+                                 // type's constraints
+          .content  = .{.numerator = ns},
           .cur_unit = undefined,
         },
       },
@@ -358,20 +358,21 @@ pub fn evaluateKeywordCall(
   }
 }
 
+/// returns the zero-based index into subject given by the one-based index
+/// value, or null if it is out of range.
 fn checkRange(
   self   : *Evaluator,
   value  : *model.Value,
   subject: anytype,
-) !bool {
-  if (
-    value.data.int.content <= 0 or
-    value.data.int.content > subject.content.items.len
-  ) {
-    const str = try self.ctx.global().print("{}", .{value.data.int.content});
+) !?usize {
+  // the index is a Positive, which is integral.
+  const index = value.data.num.content.toInt().?;
+  if (index <= 0 or index > subject.content.items.len) {
+    const str = try self.ctx.global().print("{}", .{index});
     self.ctx.logger.OutOfRange(
       value.origin, subject.t.typedef(), str);
-    return false;
-  } else return true;
+    return null;
+  } else return @intCast(index - 1);
 }
 
 fn walkPath(
@@ -395,17 +396,14 @@ fn walkPath(
       const value = try self.evaluate(expr);
       if (value.data == .poison) return null;
       switch (cur.*.data) {
-        .concat => |*con| if (try self.checkRange(value, con)) {
-          const index: usize = @intCast(value.data.int.content);
-          cur = &con.content.items[index - 1];
+        .concat => |*con| if (try self.checkRange(value, con)) |index| {
+          cur = &con.content.items[index];
         } else return null,
-        .list => |*lst| if (try self.checkRange(value, lst)) {
-          const index: usize = @intCast(value.data.int.content);
-          cur = &lst.content.items[index - 1];
+        .list => |*lst| if (try self.checkRange(value, lst)) |index| {
+          cur = &lst.content.items[index];
         } else return null,
-        .seq => |*seq| if (try self.checkRange(value, seq)) {
-          cur = &seq.content.items[
-            @as(usize, @intCast(value.data.int.content)) - 1].content;
+        .seq => |*seq| if (try self.checkRange(value, seq)) |index| {
+          cur = &seq.content.items[index].content;
         } else return null,
         else => unreachable,
       }
@@ -468,7 +466,7 @@ fn convertIntoConcat(
     .concat => |*vcon| {
       for (vcon.content.items) |item| try self.convertIntoConcat(item, into);
     },
-    .text, .int, .@"enum", .void => {
+    .text, .num, .@"enum", .void => {
       if (into.scalar_type) |stype| {
         try into.push(try self.doConvert(value, stype));
       } else {
@@ -616,7 +614,7 @@ fn doConvert(
             }
             break :blk builder.items;
           },
-          .int   => |*int_val| try self.toString(int_val),
+          .num   => |*num_val| try self.toString(num_val),
           else   => unreachable,
         };
         return if (
@@ -625,10 +623,11 @@ fn doConvert(
       },
       // conversion from a value of the same dimension. Since all Numeric
       // types of a dimension share its units, the unit is kept.
-      .int => |*int| {
-        const num = &value.data.int;
-        return try self.ctx.intAsValue(
-          value.origin, num.content, num.cur_unit, int);
+      .numeric => {
+        const num = &value.data.num;
+        return try self.ctx.numAsValue(
+          value.origin, .{.num = num.content, .inexact = false},
+          num.cur_unit, to);
       },
       else => std.debug.panic("{f}: invalid target type for conversion: {f}", .{
         value.origin, to
@@ -840,10 +839,10 @@ const Caller = struct {
     if (self.call_expr) |expr| {
       var args: [2]*model.Expression = .{input, undefined};
       expr.exprs = if (self.takes_index) blk: {
-        const index_val = try self.eval.ctx.intAsValue(
-          input.pos, @as(i64, @intCast(index + 1)), undefined,
-          &self.eval.ctx.types().system.positive.named.data.int);
-        args[1] = try self.eval.ctx.createValueExpr(index_val);
+        const index_val = try self.eval.ctx.intValue(
+          input.pos, &self.eval.ctx.types().system.positive.named.data.numeric,
+          @as(i64, @intCast(index + 1)));
+        args[1] = try self.eval.ctx.createValueExpr(index_val.value());
         break :blk args[0..2];
       } else args[0..1];
       return try self.eval.evalCall(self.eval, expr);
@@ -1098,8 +1097,8 @@ fn pushIntoMap(
     var buffer: [64]u8 = undefined;
     const repr = switch (key.data) {
       .text => |*txt| txt.content,
-      .int  => |*int| blk: {
-        const fmt = int.formatter();
+      .num  => |*num| blk: {
+        const fmt = num.formatter();
         break :blk std.mem.print(&buffer, "{f}", .{fmt}) catch unreachable;
       },
       .@"enum" => |*en| en.t.values.entries.items(.key)[en.index],
@@ -1424,7 +1423,7 @@ fn coerce(
       .literal, .textual => {
         const content = switch (value.data) {
           .text    => |*text_val|  text_val.content,
-          .int     => |*int_val|   try self.toString(int_val),
+          .num     => |*num_val|   try self.toString(num_val),
           .@"enum" => |ev|         ev.t.values.entries.items(.key)[ev.index],
           .void    => "",
           // type checking ensures this never happens
@@ -1450,18 +1449,19 @@ fn coerce(
       // if coercion to a numeric type has been generated, it is guaranteed that
       // the target type contains all values of the input type, and has the
       // same dimension.
-      .int => |*int| {
-        const num = &value.data.int;
+      .numeric => |*numeric| {
+        const num = &value.data.num;
         return (
-          try self.ctx.values.int(value.origin, int, num.content, num.cur_unit)
+          try self.ctx.values.numScalar(value.origin, numeric.dimension,
+            numeric, num.content, num.cur_unit)
         ).value();
       },
       // coercion from a Numeric type to its dimension.
       .dimension => |*dim| {
-        const num = &value.data.int;
+        const num = &value.data.num;
         return (
-          try self.ctx.values.dimNum(
-            value.origin, dim, num.content, num.cur_unit)
+          try self.ctx.values.numScalar(
+            value.origin, dim, null, num.content, num.cur_unit)
         ).value();
       },
       // other coercions can never happen.
@@ -1628,7 +1628,7 @@ const ConcatBuilder = struct {
         std.debug.assert(txt.t.isNamed(.space));
         return;
       },
-      .int, .@"enum" =>
+      .num, .@"enum" =>
         try eval.coerce(item, self.scalar_type.?),
       .concat => |*inner| {
         for (inner.content.items) |inner_item| try self.push(inner_item);

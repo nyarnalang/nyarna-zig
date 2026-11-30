@@ -520,9 +520,11 @@ pub const tg = struct {
   };
   pub const Numeric = struct {
     /// the dimension the Numeric type is based on.
-    base: *Node,
-    min : ?*Node,
-    max : ?*Node,
+    base    : *Node,
+    min     : ?*Node,
+    max     : ?*Node,
+    exp     : ?*Node,
+    rounding: ?*Node,
     pub fn node(self: *@This()) *Node {return Node.parent(self);}
   };
   pub const Optional = struct {
