@@ -32,13 +32,19 @@ fn extFuncSymbol(
   const ret = try ctx.global().create(model.Symbol);
   ret.defined_at = model.Position.intrinsic();
   ret.name = name;
-  if (try lib.extFunc(ctx, name, bres, ns_dependent, p)) |func| {
-    func.name = ret;
-    ret.data = .{.func = func};
-    return ret;
-  } else {
-    ctx.global().destroy(ret);
-    return null;
+  switch (
+    try lib.extFunc(
+      ctx, name, bres, ns_dependent, p, model.Position.intrinsic())
+  ) {
+    .found => |func| {
+      func.name = ret;
+      ret.data = .{.func = func};
+      return ret;
+    },
+    .unknown, .mismatch => {
+      ctx.global().destroy(ret);
+      return null;
+    },
   }
 }
 
@@ -222,12 +228,17 @@ const Impl = lib.Provider.Wrapper(struct {
         .builtingen => |*bg| if (
           try intpr.tryInterpretBuiltin(bg, .{.kind = .intermediate})
         ) {
-          const impl_index = (
+          const impl_index = switch (
             try lib.registerExtImpl(
-              intpr.ctx, intpr.builtin_provider.?, impl_name, false)
-          ) orelse {
-            intpr.ctx.logger.UnknownBuiltin(name_pos, impl_name);
-            continue;
+              intpr.ctx, intpr.builtin_provider.?, impl_name, false,
+              bg.params.resolved.locations.len, name_pos)
+          ) {
+            .found    => |index| index,
+            .unknown  => {
+              intpr.ctx.logger.UnknownBuiltin(name_pos, impl_name);
+              continue;
+            },
+            .mismatch => continue,
           };
           try funcs.append(intpr.ctx.global(), .{
             .name       = try symbolName(intpr, name, name_pos),
@@ -350,8 +361,15 @@ fn prototypeConstructor(
   const prototypes = constructors.Prototypes.init();
   return Types.Constructor{
     .callable = try bres.createCallable(ctx.global(), .prototype),
-    .impl_index = (try lib.registerExtImpl(
-      ctx, &prototypes.provider, name, bres.sig.isKeyword())).?,
+    .impl_index = switch (
+      try lib.registerExtImpl(
+        ctx, &prototypes.provider, name, bres.sig.isKeyword(),
+        bres.sig.parameters.len, model.Position.intrinsic())
+    ) {
+      .found => |index| index,
+      // signature is built natively and matches the implementation.
+      .unknown, .mismatch => unreachable,
+    },
   };
 }
 

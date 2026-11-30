@@ -1,0 +1,15 @@
+=== Location constructor
+--- input
+\declare:
+  f = \func:
+    l: \Location
+  :body:
+    name \l::name()
+  \end(func)
+\end(declare)
+\f(\Location(name=a, type=\Text))
+\f(\Location(b, \List(\Integer), varargs=true))
+--- output
+
+name a
+name b

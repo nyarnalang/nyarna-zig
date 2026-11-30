@@ -376,14 +376,19 @@ fn genConstructor(
     for (params.resolved.locations) |loc| try builder.push(loc.value);
     const builder_res = builder.finish();
 
-    const index = (
+    const index = switch (
       try lib.registerExtImpl(
         self.intpr.ctx, provider, def.name.content,
-        builder_res.sig.isKeyword())
-    ) orelse {
-      self.intpr.ctx.logger.DoesntHaveConstructor(
-        def.name.node().pos, def.name.content);
-      return null;
+        builder_res.sig.isKeyword(), builder_res.sig.parameters.len,
+        def.name.node().pos)
+    ) {
+      .found    => |i| i,
+      .unknown  => {
+        self.intpr.ctx.logger.DoesntHaveConstructor(
+          def.name.node().pos, def.name.content);
+        return null;
+      },
+      .mismatch => return null,
     };
     return nyarna.Types.Constructor{
       .impl_index = index,
@@ -473,17 +478,21 @@ fn definePrototype(
     defer self.intpr.resetSyms(mark);
     try registerPrototypeVars(self.intpr, ns_data, pt, prototype);
 
-    const impl_index = (
-      try lib.registerExtImpl(self.intpr.ctx,
-        &lib.constructors.types.provider, def.name.content, false)
-    ) orelse {
-      self.intpr.ctx.logger.DoesntHaveConstructor(
-        constr.pos, def.name.content);
-      return true;
-    };
-
     var list: model.locations.List(void) = .{.unresolved = constr};
     if (try self.intpr.tryInterpretLocationsList(&list, .{.kind = .final})) {
+      const impl_index = switch (
+        try lib.registerExtImpl(self.intpr.ctx,
+          &lib.constructors.types.provider, def.name.content, false,
+          list.resolved.locations.len, constr.pos)
+      ) {
+        .found    => |i| i,
+        .unknown  => {
+          self.intpr.ctx.logger.DoesntHaveConstructor(
+            constr.pos, def.name.content);
+          return true;
+        },
+        .mismatch => return true,
+      };
       pt.constructor = .{
         .impl_index = impl_index,
         .params = try genParams(self.intpr, list.resolved.locations),
@@ -862,16 +871,21 @@ pub fn execute(self: *CycleResolution) !void {
               defer if (self.in == .t) self.intpr.allocator().free(impl_name);
 
               const sym = try self.genSym(def.name, undefined, def.public);
-              sym.data = if (
+              sym.data = switch (
                 try lib.extFunc(
-                  self.intpr.ctx, impl_name, builder_res, false, provider)
-              ) |func| fblk: {
-                func.name = sym;
-                break :fblk .{.func = func};
-              } else ublk: {
-                self.intpr.ctx.logger.UnknownBuiltin(
-                  def.content.pos, def.name.content);
-                break :ublk .poison;
+                  self.intpr.ctx, impl_name, builder_res, false, provider,
+                  def.content.pos)
+              ) {
+                .found => |func| fblk: {
+                  func.name = sym;
+                  break :fblk .{.func = func};
+                },
+                .unknown => ublk: {
+                  self.intpr.ctx.logger.UnknownBuiltin(
+                    def.content.pos, def.name.content);
+                  break :ublk .poison;
+                },
+                .mismatch => .poison,
               };
               _ = try ns_data.tryRegister(self.intpr, sym);
               continue;

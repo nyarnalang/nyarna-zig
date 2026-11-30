@@ -108,6 +108,7 @@
     varargs = \Bool(false)
     varmap  = \Bool(false)
     borrow  = \Bool(false)
+    header  : \Optional(\BlockHeader)
     default : \Optional(\Ast) {primary}
   \end(unique)
 

@@ -195,6 +195,7 @@ pub const SystemNyError = enum {
   ShouldBeType, ShouldBePrototype, ShouldBeKeyword, ShouldBeBuiltin,
   WrongType, UnknownSystemSymbol, MissingConstructor, WrongNumberOfEnumValues,
   CannotFindSystemNy, UnknownPredefinedSymbol, InvalidPredefineArg,
+  ImplSignatureMismatch,
 };
 
 pub const FileError = enum {

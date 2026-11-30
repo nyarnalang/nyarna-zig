@@ -30,6 +30,10 @@ pub const Provider = struct {
 
   getKeyword: *const fn(name: []const u8) ?KeywordWrapper,
   getBuiltin: *const fn(name: []const u8) ?BuiltinWrapper,
+  /// number of parameters the implementation with the given name takes from
+  /// the stack frame, i.e. without the leading Interpreter / Evaluator and
+  /// Position parameters. null if there is no such implementation.
+  getParamCount: *const fn(name: []const u8, keyword: bool) ?usize,
 
   fn Params(comptime fn_decl: std.lang.Type.Fn) type {
     var types: [fn_decl.param_types.len]type = undefined;
@@ -153,7 +157,24 @@ pub const Provider = struct {
             }
             return null;
           }
+
+          fn getParamCount(name: []const u8) ?usize {
+            inline for (decls) |decl| {
+              const item = @typeInfo(@TypeOf(@field(impls, decl)));
+              if (
+                item.@"fn".param_types[0].? == FirstArg and
+                std.hash_map.eqlString(name, decl)
+              ) return item.@"fn".param_types.len - 2;
+            }
+            return null;
+          }
         };
+      }
+
+      fn getParamCount(name: []const u8, keyword: bool) ?usize {
+        return if (keyword)
+          ImplWrapper(true, KeywordWrapper).getParamCount(name)
+        else ImplWrapper(false, BuiltinWrapper).getParamCount(name);
       }
 
       fn getKeyword(name: []const u8) ?KeywordWrapper {
@@ -167,8 +188,9 @@ pub const Provider = struct {
       pub fn init() Self {
         return .{
           .provider = .{
-            .getKeyword = getKeyword,
-            .getBuiltin = getBuiltin,
+            .getKeyword    = getKeyword,
+            .getBuiltin    = getBuiltin,
+            .getParamCount = getParamCount,
           },
         };
       }
@@ -176,21 +198,44 @@ pub const Provider = struct {
   }
 };
 
-pub fn registerExtImpl(
-  ctx : Context,
-  p   : *const Provider,
-  name: []const u8,
-  is_keyword: bool,
-) !?usize {
-  return if (is_keyword) blk: {
-    const impl = p.getKeyword(name) orelse return null;
-    try ctx.data.keyword_registry.append(ctx.global(), impl);
-    break :blk ctx.data.keyword_registry.items.len - 1;
-  } else blk: {
-    const impl = p.getBuiltin(name) orelse return null;
-    try ctx.data.builtin_registry.append(ctx.global(), impl);
-    break :blk ctx.data.builtin_registry.items.len - 1;
+/// result of binding a declaration to its native implementation.
+pub fn BindResult(comptime T: type) type {
+  return union(enum) {
+    found: T,
+    /// there is no implementation with the given name.
+    unknown,
+    /// the implementation's parameters do not match the declaration. This has
+    /// already been reported.
+    mismatch,
   };
+}
+
+/// registers the native implementation with the given name. `num_params` is
+/// the number of parameters the declaration puts on the stack frame,
+/// including the namespace for namespace-dependent functions.
+pub fn registerExtImpl(
+  ctx       : Context,
+  p         : *const Provider,
+  name      : []const u8,
+  is_keyword: bool,
+  num_params: usize,
+  pos       : model.Position,
+) !BindResult(usize) {
+  const actual = p.getParamCount(name, is_keyword) orelse return .unknown;
+  if (actual != num_params) {
+    // the implementation would read the wrong stack items.
+    ctx.logger.ImplSignatureMismatch(pos, try ctx.global().print(
+      "implementation of '{s}' takes {} arguments, declaration gives {}",
+      .{name, actual, num_params}));
+    return .mismatch;
+  }
+  if (is_keyword) {
+    try ctx.data.keyword_registry.append(ctx.global(), p.getKeyword(name).?);
+    return .{.found = ctx.data.keyword_registry.items.len - 1};
+  } else {
+    try ctx.data.builtin_registry.append(ctx.global(), p.getBuiltin(name).?);
+    return .{.found = ctx.data.builtin_registry.items.len - 1};
+  }
 }
 
 fn registerGenericImpl(
@@ -211,10 +256,18 @@ pub fn extFunc(
   bres        : nyarna.Types.SigBuilderResult,
   ns_dependent: bool,
   p           : *const Provider,
-) !?*model.Function {
-  const index = (
-    try registerExtImpl(ctx, p, impl_name, bres.sig.isKeyword())
-  ) orelse return null;
+  pos         : model.Position,
+) !BindResult(*model.Function) {
+  const num_params =
+    bres.sig.parameters.len + @as(usize, if (ns_dependent) 1 else 0);
+  const index = switch (
+    try registerExtImpl(
+      ctx, p, impl_name, bres.sig.isKeyword(), num_params, pos)
+  ) {
+    .found    => |i| i,
+    .unknown  => return .unknown,
+    .mismatch => return .mismatch,
+  };
   const container = try ctx.global().create(model.VariableContainer);
   container.* = .{
     .num_values = @as(u15, @intCast(bres.sig.parameters.len)),
@@ -230,7 +283,7 @@ pub fn extFunc(
     .name      = null,
     .variables = container,
   };
-  return ret;
+  return .{.found = ret};
 }
 
 pub fn reportCaptures(
