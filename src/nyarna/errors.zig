@@ -225,6 +225,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .DuplicateBlockVar   => " has been given previously",
         .DuplicateMatchType  => " has been given previously",
         .MergeSubjectsIncompatible => " is not the same kind as the merge target",
+        .DuplicateProtosyms  => " already has its symbols declared",
       };
 
       const entity_name: []const u8 = switch (id) {
@@ -244,6 +245,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .DuplicateBlockVar   => "name for variable",
         .DuplicateMatchType  => "type",
         .MergeSubjectsIncompatible => "merge input",
+        .DuplicateProtosyms  => "prototype",
       };
 
       const prev_kind: []const u8 = switch (id) {
@@ -262,6 +264,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .DuplicateBlockVar   => "previous definition",
         .DuplicateMatchType  => "here",
         .MergeSubjectsIncompatible => "merge target",
+        .DuplicateProtosyms  => "previous declaration",
       };
 
       self.renderError("{s} '{s}'{s}", .{entity_name, repr, msg});
@@ -405,6 +408,9 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         },
         .NotCallable => {
           self.renderError("expression of type {f} is not callable", .{main});
+        },
+        .NotADimension => {
+          self.renderError("not a dimension: {f}", .{main});
         },
         .UnfitForMapFunction => {
           self.renderError(

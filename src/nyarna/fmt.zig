@@ -304,6 +304,7 @@ pub fn IndentingFormatter(comptime T: type) type {
           }
           try formatLocations("params", &bg.params, lvl);
         },
+        .builtin_type => |bt| try lvl.arg(null, "{s}", .{bt.proto.name()}),
         .capture => |c| {
           for (c.vars) |v| try lvl.arg(null, "[{}]{s}", .{v.ns, v.name});
           try lvl.child(null, c.content);
@@ -441,11 +442,13 @@ pub fn IndentingFormatter(comptime T: type) type {
           try lvl.child("key", gm.key);
           try lvl.child("value", gm.value);
         },
+        .gen_dimension => {
+          // TODO: suffixes
+        },
         .gen_numeric => |gn| {
-          try lvl.child("backend", gn.backend);
+          try lvl.child("base", gn.base);
           if (gn.min) |min| try lvl.child("min", min);
           if (gn.max) |max| try lvl.child("max", max);
-          // TODO: suffixes
         },
         .gen_optional => |go| {
           try lvl.child(null, go.inner);
@@ -719,16 +722,12 @@ pub fn IndentingFormatter(comptime T: type) type {
           try lvl.arg(
             null, "{s}", .{ev.t.values.entries.items(.key)[ev.index]});
         },
-        .float => |fl| {
-          try lvl.arg(null, "{f}", .{fl.t.typedef().formatter()});
-          try lvl.arg(null, "{f}", .{fl.formatter()});
-        },
         .funcref => |fr| try lvl.arg(null, "{s}.{s}", .{
           fr.func.defined_at.source.locator.repr,
           if (fr.func.name) |sym| sym.name else "<anon>"
         }),
         .int => |int| {
-          try lvl.arg(null, "{f}", .{int.t.typedef().formatter()});
+          try lvl.arg(null, "{f}", .{int.typedef().formatter()});
           try lvl.arg(null, "{f}", .{int.formatter()});
         },
         .list => |lst| for (lst.content.items) |item| try lvl.child(null, item),

@@ -85,55 +85,6 @@ pub const Enum = struct {
   }
 };
 
-/// a float Numeric value
-pub const FloatNum = struct {
-  t       : *const Type.FloatNum,
-  content : f64,
-  cur_unit: usize,
-
-  pub fn value(self: *@This()) *Value {
-    return Value.parent(self);
-  }
-
-  pub fn formatWithUnit(
-    self        : @This(),
-    unit_index  : usize,
-    max_decimals: usize,
-    decimal_sep : u8,
-    writer      : *std.Io.Writer,
-  ) std.Io.Writer.Error!void {
-    const unit = self.t.suffixes[unit_index];
-    var out = self.content * unit.factor;
-    try writer.print("{}", .{std.math.trunc(out)});
-    out = @mod(@abs(out), 1);
-    if (max_decimals > 0 and out > 0) {
-      try writer.writeByte(decimal_sep);
-      var rem_decimals = max_decimals;
-      while (rem_decimals > 0 and out > 0) : (rem_decimals -= 1) {
-        out *= 10;
-        try writer.print("{}", .{std.math.trunc(out)});
-        out = @mod(out, 1);
-      }
-    }
-    try writer.writeAll(unit.suffix);
-  }
-
-  fn format(
-    self  : @This(),
-    writer: *std.Io.Writer,
-  ) std.Io.Writer.Error!void {
-    if (self.t.suffixes.len > 0) {
-      try self.formatWithUnit(self.cur_unit, 2, '.', writer);
-    } else {
-      try writer.print("{}", .{self.content});
-    }
-  }
-
-  pub fn formatter(self: @This()) std.fmt.Alt(@This(), format) {
-    return .{.data = self};
-  }
-};
-
 pub const FuncRef = struct {
   func: *model.Function,
 
@@ -153,14 +104,24 @@ pub const HashMap = struct {
   }
 };
 
-/// an integer Numeric value
+/// a value of a Dimension or Numeric type. Its content is an integral multiple
+/// of the dimension's unit with factor 1.
 pub const IntNum = struct {
-  t       : *const Type.IntNum,
+  /// the dimension of the value.
+  dim     : *const Type.Dimension,
+  /// the Numeric type of the value. null if the value's type is the dimension.
+  num     : ?*const Type.IntNum,
   content : i64,
+  /// index of the suffix of `dim` with which the value is rendered.
   cur_unit: usize,
 
   pub fn value(self: *@This()) *Value {
     return Value.parent(self);
+  }
+
+  /// the type of the value, which is either the Numeric type or the dimension.
+  pub fn typedef(self: *const @This()) Type {
+    return if (self.num) |num| num.typedef() else self.dim.typedef();
   }
 
   pub fn formatWithUnit(
@@ -170,7 +131,7 @@ pub const IntNum = struct {
     decimal_sep : u8,
     writer      : *std.Io.Writer,
   ) std.Io.Writer.Error!void {
-    const unit = self.t.suffixes[unit_index];
+    const unit = self.dim.suffixes[unit_index];
     var trunc = @divTrunc(self.content, unit.factor);
     try writer.print("{}", .{trunc});
     var rem = @rem(self.content, unit.factor);
@@ -191,7 +152,7 @@ pub const IntNum = struct {
     self  : *const @This(),
     writer: *std.Io.Writer,
   ) std.Io.Writer.Error!void {
-    if (self.t.suffixes.len > 0) {
+    if (self.dim.suffixes.len > 0) {
       try self.formatWithUnit(self.cur_unit, 2, '.', writer);
     } else {
       try writer.print("{}", .{self.content});
@@ -362,7 +323,6 @@ pub const Data = union(enum) {
   concat      : Concat,
   definition  : Definition,
   @"enum"     : Enum,
-  float       : FloatNum,
   funcref     : FuncRef,
   hashmap     : HashMap,
   int         : IntNum,
@@ -385,7 +345,6 @@ const HashContext = struct {
     return switch (v.data) {
       .text    => |ts|  std.hash_map.hashString(ts.content),
       .int     => |int| @as(u64, @bitCast(int.content)),
-      .float   => |fl|  @as(u64, @bitCast(fl.content)),
       .@"enum" => |ev|  @as(u64, @intCast(ev.index)),
       .@"type" => |tv|  model.Type.HashContext.hash(undefined, tv.t),
       else => unreachable,
@@ -396,7 +355,6 @@ const HashContext = struct {
     return switch (a.data) {
       .text    => |ts|  std.hash_map.eqlString(ts.content, b.data.text.content),
       .int     => |int| int.content == b.data.int.content,
-      .float   => |fl|  fl.content  == b.data.float.content,
       .@"enum" => |ev|  ev.index    == b.data.@"enum".index,
       .@"type" => |tv|
         model.Type.HashContext.eql(undefined, tv.t, b.data.@"type".t),
@@ -416,7 +374,6 @@ fn parent(it: anytype) *Value {
     Concat       => @alignCast(@fieldParentPtr("concat", it)),
     Definition   => @alignCast(@fieldParentPtr("definition", it)),
     Enum         => @alignCast(@fieldParentPtr("enum", it)),
-    FloatNum     => @alignCast(@fieldParentPtr("float", it)),
     FuncRef      => @alignCast(@fieldParentPtr("funcref", it)),
     HashMap      => @alignCast(@fieldParentPtr("hashmap", it)),
     IntNum       => @alignCast(@fieldParentPtr("int", it)),

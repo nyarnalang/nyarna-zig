@@ -166,9 +166,9 @@ fn evalExtFuncCall(
     ns_val = .{
       .data = .{
         .int = .{
-          .t = undefined, // not accessed, since the wrapper assumes
-                          // that the value adheres to the target
-                          // type's constraints
+          .dim = undefined, // not accessed, since the wrapper assumes
+          .num = undefined, // that the value adheres to the target
+                            // type's constraints
           .content = ns,
           .cur_unit = undefined,
         },
@@ -468,7 +468,7 @@ fn convertIntoConcat(
     .concat => |*vcon| {
       for (vcon.content.items) |item| try self.convertIntoConcat(item, into);
     },
-    .text, .int, .float, .@"enum", .void => {
+    .text, .int, .@"enum", .void => {
       if (into.scalar_type) |stype| {
         try into.push(try self.doConvert(value, stype));
       } else {
@@ -617,24 +617,18 @@ fn doConvert(
             break :blk builder.items;
           },
           .int   => |*int_val| try self.toString(int_val),
-          .float => |*float_val| try self.toString(float_val),
           else   => unreachable,
         };
         return if (
           try self.ctx.textFromString(value.origin, input, txt)
         ) |nv| nv.value() else try self.ctx.values.poison(value.origin);
       },
+      // conversion from a value of the same dimension. Since all Numeric
+      // types of a dimension share its units, the unit is kept.
       .int => |*int| {
-        return
-          try self.ctx.intAsValue(value.origin, value.data.int.content, 0, int);
-      },
-      .float => |*flt| {
-        const fval = switch (value.data) {
-          .int   => |int| @as(f64, @floatFromInt(int.content)),
-          .float => |float| float.content,
-          else   => unreachable,
-        };
-        return try self.ctx.floatAsValue(value.origin, fval, 0, flt);
+        const num = &value.data.int;
+        return try self.ctx.intAsValue(
+          value.origin, num.content, num.cur_unit, int);
       },
       else => std.debug.panic("{f}: invalid target type for conversion: {f}", .{
         value.origin, to
@@ -1108,10 +1102,6 @@ fn pushIntoMap(
         const fmt = int.formatter();
         break :blk std.mem.print(&buffer, "{f}", .{fmt}) catch unreachable;
       },
-      .float => |*fl| blk: {
-        const fmt = fl.formatter();
-        break :blk std.mem.print(&buffer, "{f}", .{fmt}) catch unreachable;
-      },
       .@"enum" => |*en| en.t.values.entries.items(.key)[en.index],
       else => unreachable,
     };
@@ -1435,7 +1425,6 @@ fn coerce(
         const content = switch (value.data) {
           .text    => |*text_val|  text_val.content,
           .int     => |*int_val|   try self.toString(int_val),
-          .float   => |*float_val| try self.toString(float_val),
           .@"enum" => |ev|         ev.t.values.entries.items(.key)[ev.index],
           .void    => "",
           // type checking ensures this never happens
@@ -1459,14 +1448,22 @@ fn coerce(
         return value;
       },
       // if coercion to a numeric type has been generated, it is guaranteed that
-      // the target type contains all values of the input type, and has no unit.
-      .int => |*int| return (
-        try self.ctx.values.int(value.origin, int, value.data.int.content, 0)
-      ).value(),
-      .float => |*float| return (
-        try self.ctx.values.float(
-          value.origin, float, value.data.float.content, 0)
-      ).value(),
+      // the target type contains all values of the input type, and has the
+      // same dimension.
+      .int => |*int| {
+        const num = &value.data.int;
+        return (
+          try self.ctx.values.int(value.origin, int, num.content, num.cur_unit)
+        ).value();
+      },
+      // coercion from a Numeric type to its dimension.
+      .dimension => |*dim| {
+        const num = &value.data.int;
+        return (
+          try self.ctx.values.dimNum(
+            value.origin, dim, num.content, num.cur_unit)
+        ).value();
+      },
       // other coercions can never happen.
       else => {
         const p = value.origin.formatter();
@@ -1631,7 +1628,7 @@ const ConcatBuilder = struct {
         std.debug.assert(txt.t.isNamed(.space));
         return;
       },
-      .int, .float, .@"enum" =>
+      .int, .@"enum" =>
         try eval.coerce(item, self.scalar_type.?),
       .concat => |*inner| {
         for (inner.content.items) |inner_item| try self.push(inner_item);

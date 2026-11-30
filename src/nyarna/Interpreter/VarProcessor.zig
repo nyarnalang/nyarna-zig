@@ -210,12 +210,9 @@ fn defaultValue(
         const ival = try self.ip.ctx.values.int(vpos, int, val, 0);
         return try self.ip.genValueNode(ival.value());
       },
-      .float => |*fl| {
-        const val: f64 = if (fl.min <= 0)
-          if (fl.max >= 0) 0 else fl.max
-        else fl.min;
-        const fval = try self.ip.ctx.values.float(vpos, fl, val, 0);
-        return try self.ip.genValueNode(fval.value());
+      .dimension => |*dim| {
+        const dval = try self.ip.ctx.values.dimNum(vpos, dim, 0, 0);
+        return try self.ip.genValueNode(dval.value());
       },
       .@"enum" => |*en| {
         const eval = try self.ip.ctx.values.@"enum"(vpos, en, 0);

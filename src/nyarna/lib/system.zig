@@ -42,43 +42,17 @@ pub fn memberTypeImpl(name: []const u8) ?MemberTypeImpl {
   return null;
 }
 
-const Comparer = union(enum) {
-  floats: struct {left: f64, right: f64},
-  ints  : struct {left: i64, right: i64},
+/// compares two values of the same dimension.
+const Comparer = struct {
+  left : i64,
+  right: i64,
 
   fn init(left: *model.Value, right: *model.Value) Comparer {
-    switch (left.data) {
-      .float => |lf| switch (right.data) {
-        .float => |rf|
-          return .{.floats = .{.left = lf.content, .right = rf.content}},
-        .int => |ri|
-          return .{.floats = .{
-            .left  = lf.content,
-            .right = @as(f64, @floatFromInt(ri.content)) /
-                     @as(f64, @floatFromInt(ri.t.suffixes[ri.cur_unit].factor)),
-          }},
-        else => unreachable,
-      },
-      .int => |li| switch (right.data) {
-        .float => |rf|
-          return .{.floats = .{
-            .left  = @as(f64, @floatFromInt(li.content)) /
-                     @as(f64, @floatFromInt(li.t.suffixes[li.cur_unit].factor)),
-            .right = rf.content,
-          }},
-        .int => |ri|
-          return .{.ints = .{.left = li.content, .right = ri.content}},
-        else => unreachable,
-      },
-      else => unreachable,
-    }
+    return .{.left = left.data.int.content, .right = right.data.int.content};
   }
 
   fn compare(self: Comparer, op: std.math.CompareOperator) bool {
-    return switch (self) {
-      .ints   => |ints|   std.math.compare(ints.left, op, ints.right),
-      .floats => |floats| std.math.compare(floats.left, op, floats.right),
-    };
+    return std.math.compare(self.left, op, self.right);
   }
 };
 
@@ -673,34 +647,27 @@ pub const Impl = lib.Provider.Wrapper(struct {
     )).value();
   }
 
+  // the following functions are available on Dimension and Numeric types.
+  // eval.target_type is the type the function is called on, which is the
+  // result type. Arguments are values of the dimension.
+
   pub fn @"Numeric::add"(
     eval: *nyarna.Evaluator,
     pos : model.Position,
     list: *model.Value.List,
   ) nyarna.Error!*model.Value {
-    switch (eval.target_type.named.data) {
-      .int => |*int| {
-        var ret: i64 = 0;
-        for (list.content.items) |item| {
-          if (addOverflow(ret, item.data.int.content, &ret)) {
-            eval.ctx.logger.OutOfRange(pos, eval.target_type, "<overflow>");
-            return try eval.ctx.values.poison(pos);
-          }
-        }
-        const unit = if (list.content.items.len == 0) 0
-        else list.content.items[0].data.int.cur_unit;
-        return try eval.ctx.intAsValue(pos, ret, unit, int);
-      },
-      .float => |*fl| {
-        var ret: f64 = 0;
-        for (list.content.items) |item| ret += item.data.float.content;
-        const unit = if (list.content.items.len == 0) 0
-        else list.content.items[0].data.float.cur_unit;
-        return try eval.ctx.floatAsValue(pos, ret, unit, fl);
-      },
-      else => unreachable,
+    var ret: i64 = 0;
+    for (list.content.items) |item| {
+      if (addOverflow(ret, item.data.int.content, &ret)) {
+        eval.ctx.logger.OutOfRange(pos, eval.target_type, "<overflow>");
+        return try eval.ctx.values.poison(pos);
+      }
     }
+    const unit = if (list.content.items.len == 0) 0
+    else list.content.items[0].data.int.cur_unit;
+    return try eval.ctx.numAsValue(pos, ret, unit, eval.target_type);
   }
+  pub const @"Dimension::add" = @"Numeric::add";
 
   pub fn @"Numeric::sub"(
     eval      : *nyarna.Evaluator,
@@ -708,56 +675,35 @@ pub const Impl = lib.Provider.Wrapper(struct {
     minuend   : *model.Value,
     subtrahend: *model.Value,
   ) nyarna.Error!*model.Value {
-    switch (eval.target_type.named.data) {
-      .int => |*int| {
-        var ret: i64 = undefined;
-        if (
-          subOverflow(
-            minuend.data.int.content, subtrahend.data.int.content, &ret)
-        ) {
-          eval.ctx.logger.OutOfRange(pos, eval.target_type, "<overflow>");
-          return try eval.ctx.values.poison(pos);
-        }
-        return try eval.ctx.intAsValue(
-          pos, ret, minuend.data.int.cur_unit, int);
-      },
-      .float => |*fl| {
-        return try eval.ctx.floatAsValue(
-          pos, minuend.data.float.content - subtrahend.data.float.content,
-          minuend.data.float.cur_unit, fl);
-      },
-      else => unreachable,
+    var ret: i64 = undefined;
+    if (
+      subOverflow(minuend.data.int.content, subtrahend.data.int.content, &ret)
+    ) {
+      eval.ctx.logger.OutOfRange(pos, eval.target_type, "<overflow>");
+      return try eval.ctx.values.poison(pos);
     }
+    return try eval.ctx.numAsValue(
+      pos, ret, minuend.data.int.cur_unit, eval.target_type);
   }
+  pub const @"Dimension::sub" = @"Numeric::sub";
 
-  pub fn @"Numeric::mult"(
-    eval: *nyarna.Evaluator,
-    pos : model.Position,
-    list: *model.Value.List,
+  pub fn @"Numeric::scale"(
+    eval   : *nyarna.Evaluator,
+    pos    : model.Position,
+    base   : *model.Value,
+    factors: *model.Value.List,
   ) nyarna.Error!*model.Value {
-    switch (eval.target_type.named.data) {
-      .int => |*int| {
-        var ret: i64 = 1;
-        for (list.content.items) |item| {
-          if (mulOverflow(ret, item.data.int.content, &ret)) {
-            eval.ctx.logger.OutOfRange(pos, eval.target_type, "<overflow>");
-            return try eval.ctx.values.poison(pos);
-          }
-        }
-        const unit = if (list.content.items.len == 0) 0
-        else list.content.items[0].data.int.cur_unit;
-        return try eval.ctx.intAsValue(pos, ret, unit, int);
-      },
-      .float => |*fl| {
-        var ret: f64 = 1;
-        for (list.content.items) |item| ret *= item.data.float.content;
-        const unit = if (list.content.items.len == 0) 0
-        else list.content.items[0].data.float.cur_unit;
-        return try eval.ctx.floatAsValue(pos, ret, unit, fl);
-      },
-      else => unreachable,
+    var ret = base.data.int.content;
+    for (factors.content.items) |item| {
+      if (mulOverflow(ret, item.data.int.content, &ret)) {
+        eval.ctx.logger.OutOfRange(pos, eval.target_type, "<overflow>");
+        return try eval.ctx.values.poison(pos);
+      }
     }
+    return try eval.ctx.numAsValue(
+      pos, ret, base.data.int.cur_unit, eval.target_type);
   }
+  pub const @"Dimension::scale" = @"Numeric::scale";
 
   pub fn @"Numeric::lt"(
     eval : *nyarna.Evaluator,
@@ -772,6 +718,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
         if (comp.compare(.lt)) 1 else 0)
     ).value();
   }
+  pub const @"Dimension::lt" = @"Numeric::lt";
 
   pub fn @"Numeric::lte"(
     eval : *nyarna.Evaluator,
@@ -786,6 +733,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
         if (comp.compare(.lte)) 1 else 0)
     ).value();
   }
+  pub const @"Dimension::lte" = @"Numeric::lte";
 
   pub fn @"Numeric::eq"(
     eval : *nyarna.Evaluator,
@@ -800,6 +748,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
         if (comp.compare(.eq)) 1 else 0)
     ).value();
   }
+  pub const @"Dimension::eq" = @"Numeric::eq";
 
   pub fn @"Numeric::gt"(
     eval : *nyarna.Evaluator,
@@ -814,6 +763,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
         if (comp.compare(.gt)) 1 else 0)
     ).value();
   }
+  pub const @"Dimension::gt" = @"Numeric::gt";
 
   pub fn @"Numeric::gte"(
     eval : *nyarna.Evaluator,
@@ -828,6 +778,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
         if (comp.compare(.gte)) 1 else 0)
     ).value();
   }
+  pub const @"Dimension::gte" = @"Numeric::gte";
 
   pub fn @"Numeric::neq"(
     eval : *nyarna.Evaluator,
@@ -842,6 +793,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
         if (comp.compare(.neq)) 1 else 0)
     ).value();
   }
+  pub const @"Dimension::neq" = @"Numeric::neq";
 
   pub fn @"List::len"(
     eval: *nyarna.Evaluator,
@@ -1011,6 +963,7 @@ pub const Checker = struct {
     .{"Bool",            .@"enum", .boolean},
     .{"Concat",          .prototype},
     .{"Definition",      .definition},
+    .{"Dimension",       .prototype},
     .{"Enum",            .prototype},
     .{"HashMap",         .prototype},
     .{"Identifier",      .textual, .identifier},
@@ -1021,8 +974,8 @@ pub const Checker = struct {
     .{"Location::name",  .builtin},
     .{"Location::type",  .builtin},
     .{"Natural",         .int, .natural},
+    .{"Number",          .dimension},
     .{"Numeric",         .prototype},
-    .{"NumericImpl",     .@"enum", .numeric_impl},
     .{"Optional",        .prototype},
     .{"Output",          .output},
     .{"OutputName",      .textual, .output_name},
@@ -1146,7 +1099,7 @@ pub const Checker = struct {
         .builtin   => self.logger.MissingBuiltin(pos, cur.name),
       };
     }
-    inline for (.{.@"enum", .numeric, .textual}) |f| {
+    inline for (.{.dimension, .@"enum", .numeric, .textual}) |f| {
       if (@field(types.prototype_syms, @tagName(f)).constructor == null) {
         self.logger.MissingConstructor(pos, @tagName(f));
       }

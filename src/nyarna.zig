@@ -119,7 +119,7 @@ pub const Context = struct {
 
   pub fn applyIntUnit(
     self  : Context,
-    unit  : model.Type.IntNum.Unit,
+    unit  : model.Type.Dimension.Unit,
     input : Parser.LiteralNumber,
     pos   : model.Position,
     target: *i64,
@@ -141,45 +141,76 @@ pub const Context = struct {
     } else return true;
   }
 
+  /// parses a value of the given dimension from the given text. If `num` is
+  /// given, the value is to be of that Numeric type, which must be based on
+  /// `dim`, and its constraints are checked.
+  fn numFromText(
+    self: Context,
+    pos : model.Position,
+    text: []const u8,
+    dim : *const model.Type.Dimension,
+    num : ?*const model.Type.IntNum,
+  ) !?*model.Value.IntNum {
+    const t = if (num) |n| n.typedef() else dim.typedef();
+    var val: i64 = undefined;
+    var unit_index: usize = 0;
+    switch (Parser.LiteralNumber.from(text)) {
+      .invalid => {
+        self.logger.InvalidNumber(pos, text);
+        return null;
+      },
+      .too_large => {
+        self.logger.NumberTooLarge(pos, text);
+        return null;
+      },
+      .success => |parsed| if (parsed.suffix.len == 0) {
+        if (dim.suffixes.len > 0) {
+          self.logger.MissingSuffix(pos, t, parsed.repr);
+          return null;
+        }
+        if (parsed.decimals > 0) {
+          self.logger.TooManyDecimalsForType(pos, t, parsed.repr);
+          return null;
+        }
+        val = parsed.value;
+      } else {
+        for (dim.suffixes, 0..) |unit, index| {
+          if (std.mem.eql(u8, unit.suffix, parsed.suffix)) {
+            if (!self.applyIntUnit(unit, parsed, pos, &val)) return null;
+            unit_index = index;
+            break;
+          }
+        } else {
+          self.logger.UnknownSuffix(pos, t, parsed.suffix);
+          return null;
+        }
+      }
+    }
+    if (num) |n| {
+      if (val < n.min or val > n.max) {
+        self.logger.OutOfRange(pos, t, text);
+        return null;
+      }
+      return try self.values.int(pos, n, val, unit_index);
+    } else return try self.values.dimNum(pos, dim, val, unit_index);
+  }
+
   pub fn intFromText(
     self: Context,
     pos : model.Position,
     text: []const u8,
     t   : *const model.Type.IntNum,
   ) !?*model.Value.IntNum {
-    switch (Parser.LiteralNumber.from(text)) {
-      .invalid => self.logger.InvalidNumber(pos, text),
-      .too_large => self.logger.NumberTooLarge(pos, text),
-      .success => |parsed| if (parsed.suffix.len == 0) {
-        if (t.suffixes.len > 0) {
-          self.logger.MissingSuffix(pos, t.typedef(), parsed.repr);
-          return null;
-        }
-        if (parsed.decimals > 0) {
-          self.logger.TooManyDecimalsForType(pos, t.typedef(), parsed.repr);
-          return null;
-        }
-        if (parsed.value < t.min or parsed.value > t.max) {
-          self.logger.OutOfRange(pos, t.typedef(), text);
-          return null;
-        }
-        return try self.values.int(pos, t, parsed.value, 0);
-      } else {
-        for (t.suffixes, 0..) |unit, index| {
-          if (std.mem.eql(u8, unit.suffix, parsed.suffix)) {
-            var val: i64 = undefined;
-            if (!self.applyIntUnit(unit, parsed, pos, &val)) return null;
-            if (val < t.min or val > t.max) {
-              self.logger.OutOfRange(pos, t.typedef(), text);
-              return null;
-            }
-            return try self.values.int(pos, t, val, index);
-          }
-        }
-        self.logger.UnknownSuffix(pos, t.typedef(), parsed.suffix);
-      }
-    }
-    return null;
+    return self.numFromText(pos, text, t.dimension, t);
+  }
+
+  pub fn dimFromText(
+    self: Context,
+    pos : model.Position,
+    text: []const u8,
+    t   : *const model.Type.Dimension,
+  ) !?*model.Value.IntNum {
+    return self.numFromText(pos, text, t, null);
   }
 
   pub fn intAsValue(
@@ -196,28 +227,21 @@ pub const Context = struct {
     } else return (try self.values.int(pos, t, value, unit)).value();
   }
 
-  pub fn applyFloatUnit(
-    unit  : model.Type.FloatNum.Unit,
-    input : Parser.LiteralNumber,
-  ) f64 {
-    const divisor =
-      std.math.pow(f64, 10, @as(f64, @floatFromInt(input.decimals)));
-    const factor = unit.factor;
-    return @as(f64, @floatFromInt(input.value)) * (factor / divisor);
-  }
-
-  pub fn floatAsValue(
+  /// creates a value of the given Dimension or Numeric type. For Numeric types,
+  /// the constraints are checked.
+  pub fn numAsValue(
     self : Context,
     pos  : model.Position,
-    value: f64,
+    value: i64,
     unit : usize,
-    t    : *const model.Type.FloatNum,
+    t    : model.Type,
   ) !*model.Value {
-    if (value < t.min or value > t.max) {
-      const str = try self.global().print("{}", .{value});
-      self.logger.OutOfRange(pos, t.typedef(), str);
-      return try self.values.poison(pos);
-    } else return (try self.values.float(pos, t, value, unit)).value();
+    return switch (t.named.data) {
+      .int       => |*int| try self.intAsValue(pos, value, unit, int),
+      .dimension => |*dim|
+        (try self.values.dimNum(pos, dim, value, unit)).value(),
+      else => unreachable,
+    };
   }
 
   pub fn textFromString(
@@ -240,43 +264,6 @@ pub const Context = struct {
     }
     return if (seen_error) null
     else try self.values.textScalar(pos, t.typedef(), input);
-  }
-
-  pub fn floatFromText(
-    self: Context,
-    pos : model.Position,
-    text: []const u8,
-    t   : *const model.Type.FloatNum,
-  ) !?*model.Value.FloatNum {
-    switch (Parser.LiteralNumber.from(text)) {
-      .invalid => self.logger.InvalidNumber(pos, text),
-      .too_large => self.logger.NumberTooLarge(pos, text),
-      .success => |parsed| if (parsed.suffix.len == 0) {
-        if (t.suffixes.len > 0) {
-          self.logger.MissingSuffix(pos, t.typedef(), parsed.repr);
-          return null;
-        }
-        const val: f64 = @floatFromInt(parsed.value);
-        if (val < t.min or val > t.max) {
-          self.logger.OutOfRange(pos, t.typedef(), text);
-          return null;
-        }
-        return try self.values.float(pos, t, val, 0);
-      } else {
-        for (t.suffixes, 0..) |unit, index| {
-          if (std.mem.eql(u8, unit.suffix, parsed.suffix)) {
-            const val = applyFloatUnit(unit, parsed);
-            if (val < t.min or val > t.max) {
-              self.logger.OutOfRange(pos, t.typedef(), text);
-              return null;
-            }
-            return try self.values.float(pos, t, val, index);
-          }
-        }
-        self.logger.UnknownSuffix(pos, t.typedef(), parsed.suffix);
-      }
-    }
-    return null;
   }
 
   pub fn unaryTypeVal(

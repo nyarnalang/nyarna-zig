@@ -75,16 +75,16 @@ pub const Enum = struct {
   }
 };
 
-/// A Numeric type with float backend.
-/// has a minimum value and a maximum value.
-pub const FloatNum = struct {
+/// A Dimension is the base of Numeric types and a type of its own. It defines
+/// the suffixes (units) with which its values can be written.
+pub const Dimension = struct {
   pub const Unit = struct {
     suffix: []const u8,
-    factor: f64,
+    factor: i64,
   };
 
-  min: f64,
-  max: f64,
+  /// values are stored as integral multiples of the unit with factor 1, which
+  /// is the unit with the smallest factor.
   suffixes: []Unit,
 
   pub fn pos(self: *@This()) Position {
@@ -115,17 +115,12 @@ pub const Intersection = struct {
   }
 };
 
-/// A Numeric type with integer backend.
+/// A Numeric type, based on a Dimension.
 /// has a minimum value and a maximum value.
 pub const IntNum = struct {
-  pub const Unit = struct {
-    suffix: []const u8,
-    factor: i64,
-  };
-
-  min: i64,
-  max: i64,
-  suffixes: []Unit,
+  dimension: *const Dimension,
+  min      : i64,
+  max      : i64,
 
   pub fn pos(self: *@This()) Position {
     return Named.pos(self);
@@ -278,9 +273,9 @@ pub const Textual = struct {
 pub const Named = struct {
   pub const Data = union(enum) {
     textual: Textual,
-    @"enum": Enum,
-    float  : FloatNum,
-    int    : IntNum,
+    @"enum"  : Enum,
+    dimension: Dimension,
+    int      : IntNum,
     record : Record,
     // what follows are unique intrinsic types.
     ast, block_header, definition, every, frame_root, literal, location, output,
@@ -296,11 +291,11 @@ pub const Named = struct {
   fn parent(it: anytype) *Named {
     const t = @typeInfo(@TypeOf(it)).pointer.child;
     const data: *Data = switch (t) {
-      Textual  => @alignCast(@fieldParentPtr("textual", @constCast(it))),
-      Enum     => @alignCast(@fieldParentPtr("enum", @constCast(it))),
-      FloatNum => @alignCast(@fieldParentPtr("float", @constCast(it))),
-      IntNum   => @alignCast(@fieldParentPtr("int", @constCast(it))),
-      Record   => @alignCast(@fieldParentPtr("record", @constCast(it))),
+      Textual   => @alignCast(@fieldParentPtr("textual", @constCast(it))),
+      Enum      => @alignCast(@fieldParentPtr("enum", @constCast(it))),
+      Dimension => @alignCast(@fieldParentPtr("dimension", @constCast(it))),
+      IntNum    => @alignCast(@fieldParentPtr("int", @constCast(it))),
+      Record    => @alignCast(@fieldParentPtr("record", @constCast(it))),
       else => unreachable
     };
     return @fieldParentPtr("data", data);
@@ -370,9 +365,9 @@ pub const Type = union(enum) {
   pub const Sequence     = local.Sequence;
   pub const Structural   = local.Structural;
 
-  pub const Enum     = local.Enum;
-  pub const FloatNum = local.FloatNum;
-  pub const IntNum   = local.IntNum;
+  pub const Enum      = local.Enum;
+  pub const Dimension = local.Dimension;
+  pub const IntNum    = local.IntNum;
   pub const Record   = local.Record;
   pub const Textual  = local.Textual;
   pub const Named    = local.Named;
@@ -399,7 +394,7 @@ pub const Type = union(enum) {
     return switch (t) {
       .structural => false,
       .named => |it| switch (it.data) {
-        .textual, .int, .float, .@"enum", .space, .literal => true,
+        .textual, .int, .dimension, .@"enum", .space, .literal => true,
         else => false,
       },
     };

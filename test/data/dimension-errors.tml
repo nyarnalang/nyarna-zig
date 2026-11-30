@@ -1,0 +1,19 @@
+=== Dimension errors
+--- input
+\declare:
+  Length = \Dimension(m=1)
+  Duration = \Dimension(s=1)
+  f = \func:
+    x: \Length
+  :body:
+    \x
+  \end(func)
+\end(declare)
+\f(\Duration(3s))
+\Numeric(\Integer)
+--- errors:expr
+12:4 - 12:17 ExpectedExprOfTypeXGotY
+  main = Duration
+  other = input(7:8) Length
+13:10 - 13:18 NotADimension
+  main = Integer

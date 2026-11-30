@@ -2,7 +2,7 @@
 --- input
 \declare(\Integer):
   double = \func:
-    \this::mult(2)
+    \this::scale(2)
   \end(func)
 \end(declare)
 

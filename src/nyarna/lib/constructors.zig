@@ -123,20 +123,26 @@ pub const Types = lib.Provider.Wrapper(struct {
     return try intpr.node_gen.expression(expr);
   }
 
+  pub fn @"Dimension"(
+    eval : *Evaluator,
+    pos  : model.Position,
+    input: *model.Value.TextScalar,
+  ) nyarna.Error!*model.Value {
+    const dim = &eval.target_type.named.data.dimension;
+    return if (
+      try eval.ctx.dimFromText(input.value().origin, input.content, dim)
+    ) |nv| nv.value() else try eval.ctx.values.poison(pos);
+  }
+
   pub fn @"Numeric"(
     eval : *Evaluator,
     pos  : model.Position,
     input: *model.Value.TextScalar,
   ) nyarna.Error!*model.Value {
-    return switch (eval.target_type.named.data) {
-      .int => |*int| if (
-        try eval.ctx.intFromText(input.value().origin, input.content, int)
-      ) |nv| nv.value() else try eval.ctx.values.poison(pos),
-      .float => |*fl| if (
-        try eval.ctx.floatFromText(input.value().origin, input.content, fl)
-      ) |nv| nv.value() else try eval.ctx.values.poison(pos),
-      else => unreachable,
-    };
+    const int = &eval.target_type.named.data.int;
+    return if (
+      try eval.ctx.intFromText(input.value().origin, input.content, int)
+    ) |nv| nv.value() else try eval.ctx.values.poison(pos);
   }
 
   pub fn @"Output"(
@@ -326,25 +332,30 @@ pub const Prototypes = lib.Provider.Wrapper(struct {
     else (try intpr.node_gen.tgHashMap(pos, key,value)).node();
   }
 
-  pub fn @"Numeric"(
+  pub fn @"Dimension"(
     intpr   : *Interpreter,
     pos     : model.Position,
-    backend : *model.Node,
-    min     : ?*model.Node,
-    max     : ?*model.Node,
     suffixes: *model.Node,
   ) nyarna.Error!*model.Node {
     const expr = try intpr.interpret(suffixes);
     const value = try intpr.ctx.evaluate(expr);
     switch (value.data) {
       .hashmap => |*m| {
-        return (
-          try intpr.node_gen.tgNumeric(pos, backend, min, max, m)
-        ).node();
+        return (try intpr.node_gen.tgDimension(pos, m)).node();
       },
       .poison => return try intpr.node_gen.poison(pos),
       else => unreachable,
     }
+  }
+
+  pub fn @"Numeric"(
+    intpr: *Interpreter,
+    pos  : model.Position,
+    base : *model.Node,
+    min  : ?*model.Node,
+    max  : ?*model.Node,
+  ) nyarna.Error!*model.Node {
+    return (try intpr.node_gen.tgNumeric(pos, base, min, max)).node();
   }
 
   pub fn @"Optional"(

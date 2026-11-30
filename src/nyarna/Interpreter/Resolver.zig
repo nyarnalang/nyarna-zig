@@ -905,6 +905,7 @@ pub fn resolve(
       if (ifn.@"else") |en| try self.resolve(en);
     },
     .concat     => |con| for (con.items) |item| try self.resolve(item),
+    .builtin_type => {},
     .builtingen => |bgen| {
       switch (bgen.params) {
         .unresolved => |unode| try self.resolve(unode),
@@ -952,14 +953,11 @@ pub fn resolve(
       try self.resolve(gm.key);
       try self.resolve(gm.value);
     },
-    .gen_numeric      => |gn| if (self.stage.resolve_ctx) |ctx| {
-      // bootstrapping for system.ny
-      if (std.mem.eql(u8, ".std.system", node.pos.source.locator.repr)) {
-        _ = try ctx.establishLink(self.intpr, "NumericImpl");
-        try self.resolve(gn.backend);
-        for ([_]?*model.Node{gn.min, gn.max}) |item| {
-          if (item) |n| try self.resolve(n);
-        }
+    .gen_dimension    => {},
+    .gen_numeric      => |gn| {
+      try self.resolve(gn.base);
+      for ([_]?*model.Node{gn.min, gn.max}) |item| {
+        if (item) |n| try self.resolve(n);
       }
     },
     .gen_optional  => |go| try self.resolve(go.inner),
@@ -980,9 +978,7 @@ pub fn resolve(
         },
         .pregen => {},
       }
-      for ([_]?*model.Node{gp.constructor, gp.funcs, gp.types}) |cur| {
-        if (cur) |n| try self.resolve(n);
-      }
+      if (gp.constructor) |n| try self.resolve(n);
     },
     .gen_record => |gr| {
       switch (gr.fields) {

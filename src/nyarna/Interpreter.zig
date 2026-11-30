@@ -2662,15 +2662,16 @@ fn tryGenMap(
   return try self.ctx.createValueExpr(ret);
 }
 
-fn doGenNumeric(
-  self   : *Interpreter,
-  builder: anytype,
-  gn     : *model.Node.tg.Numeric,
-  stage  : Stage,
+fn tryGenDimension(
+  self : *Interpreter,
+  gd   : *model.Node.tg.Dimension,
+  stage: Stage,
 ) nyarna.Error!?*model.Expression {
+  var builder = try Types.DimensionBuilder.init(
+    self.ctx, self.allocator(), gd.node().pos);
   var seen_poison = false;
   var seen_unfinished = false;
-  var iter = gn.suffixes.items.iterator();
+  var iter = gd.suffixes.items.iterator();
   while (iter.next()) |entry| {
     const value = switch (entry.value_ptr.*.data) {
       .ast => |*ast| blk: {
@@ -2707,6 +2708,48 @@ fn doGenNumeric(
       else => unreachable,
     }
   }
+  if (seen_unfinished) {
+    builder.abort();
+    return null;
+  }
+  if (seen_poison) {
+    builder.abort();
+    return try self.ctx.createValueExpr(
+      try self.ctx.values.poison(gd.node().pos));
+  }
+  return try self.ctx.createValueExpr((try self.ctx.values.@"type"(
+    gd.node().pos, builder.finish().typedef())).value());
+}
+
+fn tryGenNumeric(
+  self : *Interpreter,
+  gn   : *model.Node.tg.Numeric,
+  stage: Stage,
+) nyarna.Error!?*model.Expression {
+  const base_expr = (
+    try self.associate(gn.base, self.ctx.types().@"type"().predef(), stage)
+  ) orelse return null;
+  const dimension = switch ((try self.ctx.evaluate(base_expr)).data) {
+    .@"type" => |tv| switch (tv.t) {
+      .named => |named| switch (named.data) {
+        .dimension => |*d| d,
+        else => null,
+      },
+      .structural => null,
+    } orelse {
+      self.ctx.logger.NotADimension(&.{tv.t.at(base_expr.pos)});
+      return try self.ctx.createValueExpr(
+        try self.ctx.values.poison(gn.node().pos));
+    },
+    .poison => return try self.ctx.createValueExpr(
+      try self.ctx.values.poison(gn.node().pos)),
+    else => unreachable,
+  };
+
+  var builder = try Types.IntNumBuilder.init(
+    self.ctx, gn.node().pos, dimension);
+  var seen_poison = false;
+  var seen_unfinished = false;
   for ([_]?*model.Node{gn.min, gn.max}, 0..) |e, index| if (e) |item| {
     if (
       try self.associate(
@@ -2740,7 +2783,7 @@ fn doGenNumeric(
     builder.abort();
     return null;
   }
-  const ret: ?@TypeOf(builder.ret) = if (seen_poison) blk: {
+  const ret = if (seen_poison) blk: {
     builder.abort();
     break :blk null;
   } else builder.finish();
@@ -2749,55 +2792,6 @@ fn doGenNumeric(
       gn.node().pos, numeric.typedef())).value());
   } else return try self.ctx.createValueExpr(
     try self.ctx.values.poison(gn.node().pos));
-}
-
-fn tryGenNumeric(
-  self : *Interpreter,
-  gn   : *model.Node.tg.Numeric,
-  stage: Stage,
-) nyarna.Error!?*model.Expression {
-  // bootstrapping for system.ny
-  const needs_local_impl_enum =
-    std.mem.eql(u8, ".std.system", gn.node().pos.source.locator.repr);
-
-  const is_int = if (needs_local_impl_enum) blk: {
-    const val = try self.ctx.evaluate(
-      try self.interpret(gn.backend));
-    switch (val.data) {
-      .text => |*txt| {
-        if (std.mem.eql(u8, txt.content, "int")) break :blk true;
-        if (std.mem.eql(u8, txt.content, "float")) break :blk false;
-        self.ctx.logger.UnknownSymbol(val.origin, txt.content);
-        return try self.ctx.createValueExpr(
-          try self.ctx.values.poison(gn.node().pos));
-      },
-      .poison => return try self.ctx.createValueExpr(
-        try self.ctx.values.poison(gn.node().pos)),
-      else => unreachable,
-    }
-  } else if (
-    try self.associate(
-      gn.backend, self.ctx.types().system.numeric_impl.predef(), stage)
-  ) |backend| switch ((try self.ctx.evaluate(backend)).data) {
-    .@"enum" => |*backend_val| switch (backend_val.index) {
-      0 => true,
-      1 => false,
-      else => unreachable,
-    },
-    .poison => return try self.ctx.createValueExpr(
-      try self.ctx.values.poison(gn.node().pos)),
-    else => unreachable,
-  } else return null;
-
-  if (is_int) {
-    var ib = try Types.IntNumBuilder.init(
-      self.ctx, self.allocator(), gn.node().pos);
-    return try self.doGenNumeric(&ib, gn, stage);
-  } else {
-    var fb = try Types.FloatNumBuilder.init(
-      self.ctx, self.allocator(), gn.node().pos);
-    return try self.doGenNumeric(&fb, gn, stage);
-  }
 }
 
 fn tryGenOptional(
@@ -3406,6 +3400,16 @@ pub fn tryInterpret(
       _ = try self.tryInterpretBuiltin(bg, stage);
       return null;
     },
+    // only valid as definition inside \protosyms, which processes it. It is
+    // an error if it must be interpreted to an expression.
+    .builtin_type => switch (stage.kind) {
+      .intermediate => return null,
+      else => {
+        self.ctx.logger.BuiltinTypeOutsideProtosyms(input.pos);
+        return try self.ctx.createValueExpr(
+          try self.ctx.values.poison(input.pos));
+      },
+    },
     .capture => |*cpt|    self.tryInterpretCapture(cpt),
     .concat  => self.tryProbeAndInterpret(input, stage),
     .definition => |*def| self.tryInterpretDef(def, stage),
@@ -3450,6 +3454,7 @@ pub fn tryInterpret(
     .gen_intersection  => |*gi| self.tryGenIntersection(gi, stage),
     .gen_list          => |*gl| self.tryGenList(gl, stage),
     .gen_map           => |*gm| self.tryGenMap(gm, stage),
+    .gen_dimension     => |*gd| self.tryGenDimension(gd, stage),
     .gen_numeric       => |*gn| self.tryGenNumeric(gn, stage),
     .gen_optional      => |*go| self.tryGenOptional(go, stage),
     .gen_sequence      => |*gp| self.tryGenSequence(gp, stage),
@@ -3721,18 +3726,19 @@ pub fn probeType(
 ) nyarna.Error!?model.Type {
   switch (node.data) {
     .gen_concat, .gen_enum, .gen_intersection, .gen_list, .gen_map,
-    .gen_numeric, .gen_optional, .gen_sequence, .gen_record, .gen_textual,
-    .gen_unique => if (sloppy) (
+    .gen_dimension, .gen_numeric, .gen_optional, .gen_sequence, .gen_record,
+    .gen_textual, .gen_unique => if (sloppy) (
       return self.ctx.types().@"type"()
     ) else if (try self.tryInterpret(node, stage)) |expr| {
       node.data = .{.expression = expr};
       return expr.expected_type;
     } else return null,
-    .assign, .builtingen, .@"for", .funcgen, .highlighter, .import, .matcher,
-    .root_def, .vt_setter => if (try self.tryInterpret(node, stage)) |expr| {
-      node.data = .{.expression = expr};
-      return expr.expected_type;
-    } else return null,
+    .assign, .builtingen, .builtin_type, .@"for", .funcgen, .highlighter,
+    .import, .matcher, .root_def, .vt_setter =>
+      if (try self.tryInterpret(node, stage)) |expr| {
+        node.data = .{.expression = expr};
+        return expr.expected_type;
+      } else return null,
     .backend => return null,
     .capture => |cpt| return try self.probeType(cpt.content, stage, sloppy),
     .concat  => |con| {
@@ -4036,9 +4042,12 @@ fn createTextLiteral(
         ) |nv| nv.value()
         else try self.ctx.values.poison(l.node().pos);
       },
-      .float => |*fl| return if (
-        try self.ctx.floatFromText(l.node().pos, l.content, fl)
-      ) |float| float.value() else try self.ctx.values.poison(l.node().pos),
+      .dimension => |*d| {
+        return if (
+          try self.ctx.dimFromText(l.node().pos, l.content, d)
+        ) |nv| nv.value()
+        else try self.ctx.values.poison(l.node().pos);
+      },
       .@"enum" => |*e| {
         return if (try self.ctx.enumFrom(l.node().pos, l.content, e)) |ev|
           ev.value() else try self.ctx.values.poison(l.node().pos);
@@ -4174,19 +4183,20 @@ pub fn interpretWithTargetScalar(
   std.debug.assert(switch (spec.t) {
     .structural => false,
     .named => |named| switch (named.data) {
-      .textual, .int, .float, .@"enum", .literal, .space, .every, .void,
+      .textual, .int, .dimension, .@"enum", .literal, .space, .every, .void,
       .poison => true,
       else => false,
     },
   });
   switch (input.data) {
-    .assign, .backend, .builtingen, .capture, .definition, .funcgen, .import,
-    .location, .map, .match, .matcher, .output, .resolved_access,
-    .resolved_symref, .resolved_call, .gen_concat, .gen_enum, .gen_intersection,
-    .gen_list, .gen_map, .gen_numeric, .gen_optional, .gen_sequence,
-    .gen_prototype, .gen_record, .gen_textual, .gen_unique, .highlighter,
-    .root_def, .unresolved_access, .unresolved_call, .unresolved_symref,
-    .varargs, .varmap => {
+    .assign, .backend, .builtingen, .builtin_type, .capture, .definition,
+    .funcgen, .import, .location, .map, .match, .matcher, .output,
+    .resolved_access, .resolved_symref, .resolved_call, .gen_concat, .gen_enum,
+    .gen_intersection,
+    .gen_list, .gen_map, .gen_dimension, .gen_numeric, .gen_optional,
+    .gen_sequence, .gen_prototype, .gen_record, .gen_textual, .gen_unique,
+    .highlighter, .root_def, .unresolved_access, .unresolved_call,
+    .unresolved_symref, .varargs, .varmap => {
       if (try self.tryInterpret(input, stage)) |expr| {
         if (Types.containedScalar(expr.expected_type)) |scalar_type| {
           if (self.ctx.types().lesserEqual(scalar_type, spec.t)) return expr;
@@ -4221,7 +4231,8 @@ pub fn interpretWithTargetScalar(
       // force non-concatenable scalars to coerce to Raw
       const inner_scalar = switch (spec.t) {
         .named => |named| switch (named.data) {
-          .@"enum", .int, .float => self.ctx.types().text().at(spec.pos),
+          .@"enum", .int, .dimension =>
+            self.ctx.types().text().at(spec.pos),
           else => spec,
         },
         .structural => unreachable,

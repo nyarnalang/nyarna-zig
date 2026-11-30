@@ -1,7 +1,7 @@
 === Record fields with default values
 --- input
 \declare:
-  OneToTen = \Numeric(int, min=1, max=10)
+  OneToTen = \Numeric(\Number, min=1, max=10)
   TwoNumbers = \Record:
     first = \OneToTen(1)
     second = \OneToTen(10)

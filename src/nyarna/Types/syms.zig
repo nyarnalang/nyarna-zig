@@ -29,8 +29,10 @@ pub const PrototypeSyms = struct {
   pub const TypeItem = struct {
     /// name as declared, its position is used as declaration position of the
     /// type symbol in each instance's namespace.
-    name: *model.Value.TextScalar,
-    impl: nyarna.lib.system.MemberTypeImpl,
+    name : *model.Value.TextScalar,
+    /// the prototype of which the type must be an instance.
+    proto: model.Prototype,
+    impl : nyarna.lib.system.MemberTypeImpl,
   };
   constructor: ?struct {
     params    : []*model.Expression,
@@ -38,10 +40,26 @@ pub const PrototypeSyms = struct {
   } = null,
   funcs: []FuncItem = &.{},
   types: []TypeItem = &.{},
+  /// position of the \protosyms block that declared funcs and types, if any.
+  /// each prototype can have at most one such block.
+  declared_at: ?model.Position = null,
   /// used by the variables referencing an instance's arguments. Must be filled
   /// when instantiating a prototype func. the first variable will be \This, the
   /// reference to the named type.
   var_container: *model.VariableContainer = undefined,
+
+  /// names of the variables available in the constructor parameters and in the
+  /// symbols of the given prototype. The first one, \This, references the
+  /// instance type, the others reference the arguments of the instantiation.
+  pub fn varNames(prototype: model.Prototype) []const []const u8 {
+    return switch (prototype) {
+      .dimension, .@"enum", .intersection, .sequence, .record, .textual =>
+        &.{"This"},
+      .concat, .list, .optional => &.{"This", "Inner"},
+      .numeric => &.{"This", "Base"},
+      .hashmap => &.{"This", "Key", "Value"},
+    };
+  }
 
   fn lessThan(
     context: u0,
@@ -109,6 +127,21 @@ pub const InstanceSyms = struct {
     return ret;
   }
 
+  /// the funcs and types of the prototype may have been declared after this
+  /// instance has been created. If so, extend the symbol lists accordingly.
+  fn ensureSymLists(self: *InstanceSyms, allocator: std.mem.Allocator) !void {
+    inline for (.{.{"func_syms", "funcs"}, .{"type_syms", "types"}}) |f| {
+      const cur = @field(self, f.@"0");
+      const len = @field(self.pt, f.@"1").len;
+      if (cur.len < len) {
+        const new = try allocator.alloc(?*model.Symbol, len);
+        @memcpy(new[0..cur.len], cur);
+        @memset(new[cur.len..], null);
+        @field(self, f.@"0") = new;
+      }
+    }
+  }
+
   fn buildCallableRes(comptime ret_t: type) type {
     return if (ret_t == *model.Expression) ?SigBuilderResult
     else SigBuilderResult;
@@ -168,6 +201,7 @@ pub const InstanceSyms = struct {
     name: []const u8,
   ) !?*model.Symbol {
     const index = self.pt.findFunc(name) orelse return null;
+    try self.ensureSymLists(ctx.global());
     if (self.func_syms[index]) |sym| return sym;
     const def = self.pt.funcs[index];
 
@@ -215,15 +249,22 @@ pub const InstanceSyms = struct {
   ) !?*model.Symbol {
     for (self.pt.types, 0..) |item, index| {
       if (!std.mem.eql(u8, item.name.content, name)) continue;
+      try self.ensureSymLists(ctx.global());
       if (self.type_syms[index]) |sym| return sym;
 
       const instance = self.arguments[0].t;
       const t = try item.impl(ctx, instance);
+      const data: model.Symbol.Data = if (t.isNamed(.poison)) .poison
+      else if (Types.prototypeOf(t) != item.proto) blk: {
+        // the implementation doesn't match the declaration in system.ny.
+        ctx.logger.WrongType(item.name.value().origin, item.name.content);
+        break :blk .poison;
+      } else .{.@"type" = t};
       const sym = try ctx.global().create(model.Symbol);
       sym.* = .{
         .defined_at  = item.name.value().origin,
         .name        = item.name.content,
-        .data        = if (t.isNamed(.poison)) .poison else .{.@"type" = t},
+        .data        = data,
         .parent_type = instance,
       };
       self.type_syms[index] = sym;

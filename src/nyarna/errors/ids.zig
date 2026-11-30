@@ -22,7 +22,8 @@ pub const GenericParserError = enum {
   MethodOutsideDeclare, CannotResolveLocator, ErrorInHighlighter,
   MissingInitialValue, IllegalNumericInterval, EntityCannotBeNamed,
   SurplusFlags, TypeInMagic, NyFuncInMagic, BuiltinMustBeNamed, NoBlockToEnd,
-  ConstructorUnavailable, NoBuiltinProvider, IllegalContentInPrototypeFuncs,
+  ConstructorUnavailable, NoBuiltinProvider, IllegalContentInProtosyms,
+  BuiltinTypeOutsideProtosyms,
   BlockNameAtTopLevel, KeywordMustBeCalled, NotAllowedForOption,
   CannotCallLibraryImport, UnexpectedBlockNameExpr, NotABackend, EmptyBackend,
   BackendOutsideSchemaDef, InvalidCollector, UnexpectedCaptureVars,
@@ -114,7 +115,7 @@ pub const PreviousOccurenceError = enum {
   MissingEndCommand, CannotAssignToConst, DuplicateEnumValue,
   MultipleModuleKinds, DuplicateMappingKey, DuplicateSuffix,
   FactorsTooFarApart, DuplicateBlockVar, DuplicateMatchType,
-  MergeSubjectsIncompatible,
+  MergeSubjectsIncompatible, DuplicateProtosyms,
 };
 
 pub const PositionChainError = enum {
@@ -176,6 +177,8 @@ pub const TypeError = enum {
    InvalidEmbed,
    /// gives one type.
    HasNoParameters,
+   /// gives one type.
+   NotADimension,
 };
 
 pub const ConstructionError = enum {

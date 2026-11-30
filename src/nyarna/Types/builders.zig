@@ -228,16 +228,14 @@ pub const IntersectionBuilder = struct {
   }
 };
 
-pub const IntNumBuilder = struct {
+pub const DimensionBuilder = struct {
   const Self = @This();
 
   ctx      : nyarna.Context,
   private  : std.mem.Allocator,
-  ret      : *model.Type.IntNum,
-  pos      : model.Position,
-  failed   : bool = false,
+  ret      : *model.Type.Dimension,
   positions: std.ArrayList(model.Position) = .empty,
-  units    : std.ArrayList(model.Type.IntNum.Unit) = .empty,
+  units    : std.ArrayList(model.Type.Dimension.Unit) = .empty,
   /// factor with which each given unit's factor is multiplied so that the
   /// smallest unit has factor `1`.
   cur_factor: i64 = 1,
@@ -253,14 +251,10 @@ pub const IntNumBuilder = struct {
     named.* = .{
       .at   = pos,
       .name = null,
-      .data = .{.int = .{
-        .min      = std.math.minInt(i64),
-        .max      = std.math.maxInt(i64),
-        .suffixes = undefined,
-      }},
+      .data = .{.dimension = .{.suffixes = undefined}},
     };
     return Self{
-      .ctx = ctx, .private = private, .ret = &named.data.int, .pos = pos,
+      .ctx = ctx, .private = private, .ret = &named.data.dimension,
     };
   }
 
@@ -313,14 +307,52 @@ pub const IntNumBuilder = struct {
     try self.positions.append(self.private, pos);
   }
 
+  pub fn finish(self: *Self) *model.Type.Dimension {
+    self.ret.suffixes = self.units.items;
+    self.positions.deinit(self.private);
+    return self.ret;
+  }
+
+  pub fn abort(self: *Self) void {
+    self.ctx.global().destroy(self.ret.named());
+  }
+};
+
+pub const IntNumBuilder = struct {
+  const Self = @This();
+
+  ctx      : nyarna.Context,
+  ret      : *model.Type.IntNum,
+  pos      : model.Position,
+  failed   : bool = false,
+
+  pub fn init(
+    ctx      : nyarna.Context,
+    pos      : model.Position,
+    dimension: *const model.Type.Dimension,
+  ) !Self {
+    const named = try ctx.global().create(model.Type.Named);
+    named.* = .{
+      .at   = pos,
+      .name = null,
+      .data = .{.int = .{
+        .dimension = dimension,
+        .min       = std.math.minInt(i64),
+        .max       = std.math.maxInt(i64),
+      }},
+    };
+    return Self{.ctx = ctx, .ret = &named.data.int, .pos = pos};
+  }
+
   fn setNum(
     self  : *Self,
     input : LiteralNumber,
     pos   : model.Position,
     target: *i64,
   ) bool {
+    const units = self.ret.dimension.suffixes;
     if (input.suffix.len > 0) {
-      for (self.units.items) |item| {
+      for (units) |item| {
         if (std.mem.eql(u8, item.suffix, input.suffix)) {
           return self.ctx.applyIntUnit(item, input, pos, target);
         }
@@ -328,7 +360,7 @@ pub const IntNumBuilder = struct {
         self.ctx.logger.MustHaveDefinedSuffix(pos, input.repr);
         return false;
       }
-    } else if (self.units.items.len > 0) {
+    } else if (units.len > 0) {
       self.ctx.logger.MustHaveDefinedSuffix(pos, input.repr);
       return false;
     } else if (input.decimals > 0) {
@@ -361,122 +393,6 @@ pub const IntNumBuilder = struct {
       self.abort();
       return null;
     }
-    self.ret.suffixes = self.units.items;
-    self.positions.deinit(self.private);
-    return self.ret;
-  }
-
-  pub fn abort(self: *Self) void {
-    self.ctx.global().destroy(self.ret.named());
-  }
-};
-
-pub const FloatNumBuilder = struct {
-  const Self = @This();
-
-  ctx      : nyarna.Context,
-  private  : std.mem.Allocator,
-  ret      : *model.Type.FloatNum,
-  pos      : model.Position,
-  failed   : bool = false,
-  positions: std.ArrayList(model.Position) = .empty,
-  units    : std.ArrayList(model.Type.FloatNum.Unit) = .empty,
-
-  pub fn init(
-    ctx    : nyarna.Context,
-    private: std.mem.Allocator,
-    pos    : model.Position,
-  ) !Self {
-    const named = try ctx.global().create(model.Type.Named);
-    named.* = .{
-      .at   = pos,
-      .name = null,
-      .data = .{.float = .{
-        .min      = -std.math.inf(f64),
-        .max      = std.math.inf(f64),
-        .suffixes = undefined,
-      }},
-    };
-    return Self{
-      .ctx = ctx, .private = private, .ret = &named.data.float, .pos = pos,
-    };
-  }
-
-  pub fn unit(
-    self  : *Self,
-    pos   : model.Position,
-    factor: LiteralNumber,
-    suffix: []const u8,
-  ) !void {
-    if (factor.value < 0) {
-      self.ctx.logger.FactorMustntBeNegative(pos, factor.repr);
-      return;
-    }
-    for (self.units.items, 0..) |item, index| {
-      if (std.mem.eql(u8, item.suffix, suffix)) {
-        self.ctx.logger.DuplicateSuffix(
-          suffix, pos, self.positions.items[index]);
-        return;
-      }
-    }
-    const divisor =
-      std.math.pow(f64, 10, @as(f64, @floatFromInt(factor.decimals)));
-    try self.units.append(self.ctx.global(), .{
-      .suffix = suffix,
-      .factor = @as(f64, @floatFromInt(factor.value)) / divisor,
-    });
-    try self.positions.append(self.private, pos);
-  }
-
-  fn setNum(
-    self  : *Self,
-    input : LiteralNumber,
-    pos   : model.Position,
-    target: *f64,
-  ) bool {
-    if (input.suffix.len > 0) {
-      for (self.units.items) |item| {
-        if (std.mem.eql(u8, item.suffix, input.suffix)) {
-          target.* = nyarna.Context.applyFloatUnit(item, input);
-          return true;
-        }
-      } else {
-        self.ctx.logger.MustHaveDefinedSuffix(pos, input.repr);
-        return false;
-      }
-    } else if (self.units.items.len > 0) {
-      self.ctx.logger.MustHaveDefinedSuffix(pos, input.repr);
-      return false;
-    } else {
-      target.* = @as(f64, @floatFromInt(input.value)) /
-        std.math.pow(f64, 10, @as(f64, @floatFromInt(input.decimals)));
-      return true;
-    }
-  }
-
-  pub fn min(self: *Self, num: LiteralNumber, pos: model.Position) void {
-    if (!self.setNum(num, pos, &self.ret.min)) {
-      self.ret.min = -std.math.inf(f64);
-    }
-  }
-
-  pub fn max(self: *Self, num: LiteralNumber, pos: model.Position) void {
-    if (!self.setNum(num, pos, &self.ret.max)) {
-      self.ret.max = std.math.inf(f64);
-    }
-  }
-
-  pub fn finish(self: *Self) ?*model.Type.FloatNum {
-    if (self.ret.min > self.ret.max) {
-      self.ctx.logger.IllegalNumericInterval(self.pos);
-      self.failed = true;
-    }
-    if (self.failed) {
-      self.abort();
-      return null;
-    }
-    self.ret.suffixes = self.units.items;
-    self.positions.deinit(self.private);
     return self.ret;
   }
 
@@ -604,7 +520,7 @@ pub const SequenceBuilder = struct {
           if (res != .success) return res;
           break :blk self.types.system.identifier.at(spec.pos);
         },
-        .float, .int => blk: {
+        .dimension, .int => blk: {
           const res = self.errorIfForced(force_direct);
           if (res != .success) return res;
           break :blk self.types.text().at(spec.pos);

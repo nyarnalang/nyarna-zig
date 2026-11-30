@@ -437,8 +437,25 @@ pub const Signature = struct {
 
 
 pub const Prototype = enum {
-  textual, numeric, @"enum", optional, concat, list, sequence, hashmap, record,
-  intersection,
+  textual, dimension, numeric, @"enum", optional, concat, list, sequence,
+  hashmap, record, intersection,
+
+  /// the name of the prototype as declared in system.ny.
+  pub fn name(self: Prototype) []const u8 {
+    return switch (self) {
+      .textual      => "Textual",
+      .dimension    => "Dimension",
+      .numeric      => "Numeric",
+      .@"enum"      => "Enum",
+      .optional     => "Optional",
+      .concat       => "Concat",
+      .list         => "List",
+      .sequence     => "Sequence",
+      .hashmap      => "HashMap",
+      .record       => "Record",
+      .intersection => "Intersection",
+    };
+  }
 };
 
 pub const Expression = @import("model/Expression.zig");

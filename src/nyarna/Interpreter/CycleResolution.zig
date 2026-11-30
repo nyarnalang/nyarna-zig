@@ -120,8 +120,8 @@ const TypeResolver = struct {
   fn process(self: *TypeResolver, def: *model.Node.Definition) !void {
     switch (def.content.data) {
       .expression, .poison, .gen_record, .gen_unique, .funcgen => return,
-      .gen_concat, .gen_intersection, .gen_list, .gen_map, .gen_optional,
-      .gen_sequence, .gen_prototype => {},
+      .gen_concat, .gen_intersection, .gen_list, .gen_map, .gen_numeric,
+      .gen_optional, .gen_sequence, .gen_prototype => {},
       else => std.debug.panic(
         "{f}: unexpected definition content: {s}", .{
           def.content.pos.formatter(), @tagName(def.content.data)
@@ -393,19 +393,21 @@ fn genConstructor(
   } else return null;
 }
 
-fn genParams(
-  self: *CycleResolution,
-  refs: []model.locations.Ref,
+/// generates the expressions for the given locations, which can be evaluated
+/// later to location values. Locations that have errors are skipped.
+pub fn genParams(
+  intpr: *Interpreter,
+  refs : []model.locations.Ref,
 ) ![]*model.Expression {
   const params =
-    try self.intpr.ctx.global().alloc(*model.Expression, refs.len);
+    try intpr.ctx.global().alloc(*model.Expression, refs.len);
 
   var next: usize = 0;
   for (refs) |input| {
     switch (input) {
       .node => |node| {
         const expr = (
-          try self.intpr.tryInterpret(node.node(), .{.kind = .final})
+          try intpr.tryInterpret(node.node(), .{.kind = .final})
         ) orelse continue;
         params[next] = expr;
         next += 1;
@@ -415,7 +417,7 @@ fn genParams(
         next += 1;
       },
       .value => |value| {
-        params[next] = try self.intpr.ctx.createValueExpr(value.value());
+        params[next] = try intpr.ctx.createValueExpr(value.value());
         next += 1;
       },
       .poison => {},
@@ -439,6 +441,7 @@ fn definePrototype(
   const prototype: model.Prototype =
     switch (std.hash.Adler32.hash(def.name.content)) {
     std.hash.Adler32.hash("Concat")       => .concat,
+    std.hash.Adler32.hash("Dimension")    => .dimension,
     std.hash.Adler32.hash("Enum")         => .@"enum",
     std.hash.Adler32.hash("Intersection") => .intersection,
     std.hash.Adler32.hash("List")         => .list,
@@ -454,206 +457,22 @@ fn definePrototype(
     try self.genSym(def.name, .{.prototype = prototype}, def.public);
   _ = try ns_data.tryRegister(self.intpr, sym);
 
-  // define symbols with which the instance type (via \This) and its arguments
-  // to the prototype (via their names) can be referenced.
-  const mark = self.intpr.markSyms();
-  defer self.intpr.resetSyms(mark);
-  const container =
-    try self.intpr.ctx.global().create(model.VariableContainer);
-  container.* = .{.num_values = switch (prototype) {
-    .@"enum", .intersection, .numeric, .sequence, .record, .textual => 1,
-    .concat, .list, .optional => 2,
-    .hashmap => 3,
-  }};
-  const var_names: []const []const u8 = switch (prototype) {
-    .@"enum", .intersection, .numeric, .sequence, .record, .textual =>
-      &.{"This"},
-    .concat, .list, .optional => &.{"This", "Inner"},
-    .hashmap => &.{"This", "Key", "Value"},
-  };
-  for (var_names, 0..) |var_name, i| {
-    const vsym = try self.intpr.ctx.global().create(model.Symbol);
-    vsym.* = .{
-      .defined_at = model.Position.intrinsic(),
-      .name       = var_name,
-      .data       = .{.variable = .{
-        .spec       = types.type().predef(),
-        .container  = container,
-        .offset     = @as(u15, @intCast(i)),
-        .kind       = .given,
-      }},
-    };
-    const success = try ns_data.tryRegister(self.intpr, vsym);
-    std.debug.assert(success);
+  const pt = types.prototypeSyms(prototype);
+  pt.var_container = try self.intpr.ctx.global().create(
+    model.VariableContainer);
+  pt.var_container.* = .{.num_values = @intCast(
+    nyarna.Types.PrototypeSyms.varNames(prototype).len)};
+  switch (prototype) {
+    inline else => |tag|
+      @field(types.constructors.prototypes, @tagName(tag)) = constructor,
   }
 
-  const pt: *nyarna.Types.PrototypeSyms = switch (prototype) {
-    .concat   => blk: {
-      types.constructors.prototypes.concat       = constructor;
-      break :blk &types.prototype_syms.concat;
-    },
-    .@"enum"  => blk: {
-      types.constructors.prototypes.@"enum"      = constructor;
-      break :blk &types.prototype_syms.@"enum";
-    },
-    .hashmap  => blk: {
-      types.constructors.prototypes.hashmap      = constructor;
-      break :blk &types.prototype_syms.hashmap;
-    },
-    .intersection => blk: {
-      types.constructors.prototypes.intersection = constructor;
-      break :blk &types.prototype_syms.intersection;
-    },
-    .list     => blk: {
-      types.constructors.prototypes.list         = constructor;
-      break :blk &types.prototype_syms.list;
-    },
-    .numeric  => blk: {
-      types.constructors.prototypes.numeric      = constructor;
-      break :blk &types.prototype_syms.numeric;
-    },
-    .optional => blk: {
-      types.constructors.prototypes.optional     = constructor;
-      break :blk &types.prototype_syms.optional;
-    },
-    .sequence => blk: {
-      types.constructors.prototypes.sequence     = constructor;
-      break :blk &types.prototype_syms.sequence;
-    },
-    .record   => blk: {
-      types.constructors.prototypes.record       = constructor;
-      break :blk &types.prototype_syms.record;
-    },
-    .textual  => blk: {
-      types.constructors.prototypes.textual      = constructor;
-      break :blk &types.prototype_syms.textual;
-    },
-  };
-  pt.var_container = container;
-  if (gp.funcs) |funcs| {
-    var collector = DefCollector{.dt = types.definition()};
-    try collector.collect(funcs, self.intpr);
-    try collector.allocate(self.intpr.allocator());
-    try collector.append(funcs, self.intpr, false, self.intpr.node_gen);
-    const func_defs = collector.finish();
-    const def_items = try self.intpr.ctx.global().alloc(
-      nyarna.Types.PrototypeSyms.FuncItem, func_defs.len);
-    var next: usize = 0;
-    for (func_defs) |fdef| switch (fdef.content.data) {
-      .unresolved_call, .unresolved_symref => {
-        if (
-          try self.intpr.tryInterpret(fdef.content, .{.kind = .intermediate})
-        ) |expr| {
-          def.content.data = .{.expression = expr};
-        } else switch (def.content.data) {
-          .unresolved_call, .unresolved_symref => {
-            // still unresolved => cannot be resolved.
-            // force error generation.
-            const res = try self.intpr.interpret(def.content);
-            def.content.data = .{.expression = res};
-          },
-          else => {},
-        }
-      },
-      else => {}
-    };
-
-    for (func_defs) |fdef| {
-      switch (fdef.content.data) {
-        .builtingen => |*bg| if (
-          try self.intpr.tryInterpretBuiltin(bg, .{.kind = .intermediate})
-        ) {
-          const impl_name = try self.intpr.allocator().alloc(
-            u8, def.name.content.len + 2 + fdef.name.content.len
-          );
-          @memcpy(impl_name[0..def.name.content.len], def.name.content);
-          @memcpy(impl_name[def.name.content.len..][0..2], "::");
-          @memcpy(
-            impl_name[def.name.content.len + 2..][0..fdef.name.content.len],
-            fdef.name.content);
-          const impl_index = (
-            try lib.registerExtImpl(self.intpr.ctx,
-              self.intpr.builtin_provider.?, impl_name, false)
-          ) orelse {
-            self.intpr.ctx.logger.UnknownBuiltin(
-              fdef.name.node().pos, impl_name);
-            self.intpr.allocator().free(impl_name);
-            continue;
-          };
-
-          def_items[next] = .{
-            .name = try self.intpr.ctx.values.textScalar(
-              fdef.node().pos, types.literal(),
-              try self.intpr.ctx.global().dupe(u8, fdef.name.content)),
-            .params     = try self.genParams(bg.params.resolved.locations),
-            .returns    = bg.returns.expr,
-            .impl_index = impl_index,
-          };
-          next += 1;
-        } else {
-          _ = try self.intpr.tryInterpretBuiltin(bg, .{.kind = .final});
-        },
-        .expression => |expr| {
-          if (!expr.expected_type.isNamed(.poison)) {
-            self.intpr.ctx.logger.IllegalContentInPrototypeFuncs(
-              fdef.node().pos);
-          }
-        },
-        else => self.intpr.ctx.logger.IllegalContentInPrototypeFuncs(
-          fdef.node().pos),
-      }
-    }
-    pt.setFuncs(def_items[0..next]);
-  }
-  if (gp.types) |tnode| {
-    var list: model.locations.List(void) = .{.unresolved = tnode};
-    if (try self.intpr.tryInterpretLocationsList(&list, .{.kind = .final})) {
-      const exprs = try self.genParams(list.resolved.locations);
-      const items = try self.intpr.ctx.global().alloc(
-        nyarna.Types.PrototypeSyms.TypeItem, exprs.len);
-      var next: usize = 0;
-      items: for (exprs) |expr| {
-        const loc = switch ((try self.intpr.ctx.evaluate(expr)).data) {
-          .location => |*loc| loc,
-          .poison   => continue :items,
-          else      => unreachable,
-        };
-        const name = loc.name.content;
-        const name_pos = loc.name.value().origin;
-        if (!loc.spec.t.eql(types.@"type"())) {
-          self.intpr.ctx.logger.ExpectedExprOfTypeXGotY(
-            &.{loc.spec, types.@"type"().predef()});
-          continue :items;
-        }
-        if (pt.findFunc(name)) |index| {
-          self.intpr.ctx.logger.DuplicateSymbolName(
-            name, name_pos, pt.funcs[index].name.value().origin);
-          continue :items;
-        }
-        for (items[0..next]) |prev| {
-          if (std.mem.eql(u8, prev.name.content, name)) {
-            self.intpr.ctx.logger.DuplicateSymbolName(
-              name, name_pos, prev.name.value().origin);
-            continue :items;
-          }
-        }
-        const impl_name = try self.intpr.allocator().alloc(
-          u8, def.name.content.len + 2 + name.len);
-        defer self.intpr.allocator().free(impl_name);
-        @memcpy(impl_name[0..def.name.content.len], def.name.content);
-        @memcpy(impl_name[def.name.content.len..][0..2], "::");
-        @memcpy(impl_name[def.name.content.len + 2..], name);
-        const impl = lib.system.memberTypeImpl(impl_name) orelse {
-          self.intpr.ctx.logger.UnknownMemberType(name_pos, impl_name);
-          continue :items;
-        };
-        items[next] = .{.name = loc.name, .impl = impl};
-        next += 1;
-      }
-      pt.types = items[0..next];
-    }
-  }
   if (gp.constructor) |constr| {
+    // the constructor's parameters may reference the prototype's variables.
+    const mark = self.intpr.markSyms();
+    defer self.intpr.resetSyms(mark);
+    try registerPrototypeVars(self.intpr, ns_data, pt, prototype);
+
     const impl_index = (
       try lib.registerExtImpl(self.intpr.ctx,
         &lib.constructors.types.provider, def.name.content, false)
@@ -667,11 +486,38 @@ fn definePrototype(
     if (try self.intpr.tryInterpretLocationsList(&list, .{.kind = .final})) {
       pt.constructor = .{
         .impl_index = impl_index,
-        .params = try self.genParams(list.resolved.locations),
+        .params = try genParams(self.intpr, list.resolved.locations),
       };
     }
   }
   return true;
+}
+
+/// registers the symbols with which the instance type (via \This) and the
+/// arguments of the instantiation can be referenced in the constructor and the
+/// symbols of a prototype. The caller is responsible for removing them again
+/// via markSyms() / resetSyms().
+pub fn registerPrototypeVars(
+  intpr    : *Interpreter,
+  ns_data  : *Interpreter.Namespace,
+  pt       : *nyarna.Types.PrototypeSyms,
+  prototype: model.Prototype,
+) !void {
+  for (nyarna.Types.PrototypeSyms.varNames(prototype), 0..) |var_name, i| {
+    const vsym = try intpr.ctx.global().create(model.Symbol);
+    vsym.* = .{
+      .defined_at = model.Position.intrinsic(),
+      .name       = var_name,
+      .data       = .{.variable = .{
+        .spec       = intpr.ctx.types().@"type"().predef(),
+        .container  = pt.var_container,
+        .offset     = @as(u15, @intCast(i)),
+        .kind       = .given,
+      }},
+    };
+    const success = try ns_data.tryRegister(intpr, vsym);
+    std.debug.assert(success);
+  }
 }
 
 pub fn execute(self: *CycleResolution) !void {
@@ -712,6 +558,13 @@ pub fn execute(self: *CycleResolution) !void {
           else => {},
         }
       },
+      // a Numeric type that could not be generated immediately refers to a
+      // dimension defined in this \declare. That dimension is in a previous
+      // component (dimensions have no dependencies), so it is available now.
+      .gen_numeric => {
+        const res = try self.intpr.interpret(def.content);
+        def.content.data = .{.expression = res};
+      },
       else => {},
     };
 
@@ -733,7 +586,7 @@ pub fn execute(self: *CycleResolution) !void {
         .gen_map => |*gm| {
           try self.createStructural(gm); continue :alloc_types;
         },
-        .gen_numeric => unreachable,
+        .gen_dimension, .gen_numeric => unreachable,
         .gen_optional => |*go| {
           try self.createStructural(go); continue :alloc_types;
         },

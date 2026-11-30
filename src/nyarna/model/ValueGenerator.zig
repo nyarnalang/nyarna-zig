@@ -89,18 +89,6 @@ pub fn @"enum"(
     pos, .{.@"enum" = .{.t = t, .index = index}})).data.@"enum";
 }
 
-pub fn float(
-  self   : *const Self,
-  pos    : Position,
-  t      : *const Type.FloatNum,
-  content: f64,
-  unit   : usize,
-) !*Value.FloatNum {
-  return &(try self.value(
-    pos, .{.float = .{.t = t, .content = content, .cur_unit = unit}}
-  )).data.float;
-}
-
 pub fn funcRef(
   self: *const Self,
   pos : Position,
@@ -120,6 +108,7 @@ pub fn hashMap(
   })).data.hashmap;
 }
 
+/// generates a value of the given Numeric type.
 pub fn int(
   self   : *const Self,
   pos    : Position,
@@ -127,8 +116,22 @@ pub fn int(
   content: i64,
   unit   : usize,
 ) !*Value.IntNum {
-  return &(try self.value(
-    pos, .{.int = .{.t = t, .content = content, .cur_unit = unit}})).data.int;
+  return &(try self.value(pos, .{.int = .{
+    .dim = t.dimension, .num = t, .content = content, .cur_unit = unit,
+  }})).data.int;
+}
+
+/// generates a value of the given Dimension type.
+pub fn dimNum(
+  self   : *const Self,
+  pos    : Position,
+  t      : *const Type.Dimension,
+  content: i64,
+  unit   : usize,
+) !*Value.IntNum {
+  return &(try self.value(pos, .{.int = .{
+    .dim = t, .num = null, .content = content, .cur_unit = unit,
+  }})).data.int;
 }
 
 /// Generates an intrinsic location (contained positions are <intrinsic>).

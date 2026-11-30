@@ -3,7 +3,7 @@
 \declare:
   # beauty in Helen, where 1H is the beauty to launch 1000 ships
   # smallest step is 1mH because you can't launch half a ship.
-  Beauty = \Numeric(int, H=1, mH=0.001, kH=1000)
+  Beauty = \Dimension(H=1, mH=0.001, kH=1000)
 \end(declare)
 
 \Beauty(12.5H)

@@ -14,13 +14,22 @@
 #   The argument defines the parameters of its constructor, if any.
 # \prototype
 #   declares a prototype. The primary argument is the prototype's parameter(s).
-#   an optional secondary argument 'funcs' may define functions that are
-#   available for every instance of the prototype. Inside 'funcs', the name of
-#   the prototype is available as symbol to denote the instance.
+#   an optional secondary argument 'constructor' defines the parameters of the
+#   constructor of the prototype's instances.
+# \protosyms
+#   declares the symbols available in the namespace of every instance of the
+#   given prototype: functions via \builtin and types via \builtinType.
+#   Each prototype can have at most one \protosyms block.
+# \builtinType
+#   declares a type inside \protosyms that is created by the implementation
+#   for each instance of the prototype. The argument is the prototype of which
+#   the created type is an instance.
 # \This
-#   Placeholder symbol for the instance type in a function declared on a
-#   prototype. For every instance of the prototype, that function will be
-#   available with \This being replaced by the instance type.
+#   Placeholder symbol for the instance type in a prototype's constructor and
+#   symbols. For every instance of the prototype, the symbols will be
+#   available with \This being replaced by the instance type. Some prototypes
+#   provide additional placeholders for the arguments of the instantiation,
+#   e.g. \Inner for \List.
 
 \predefine(Ast, FrameRoot, List, Optional, Type, keyword)
 
@@ -61,7 +70,7 @@
 \end(declare)
 
 \declare:
-  # the following two definitions must come first to make the implementation
+  # the following definitions must come first to make the implementation
   # happy. There are some circular references in our type definitions here and
   # the order of types tells the interpreter in which order to resolve them so
   # that everything works.
@@ -72,40 +81,19 @@
     input: \Literal {primary}
   \end(prototype)
 
-  Numeric = \prototype:
-    backend : \Ast
-    min, max: \Optional(\Ast)
+  # a dimension is the base of Numeric types and a type of its own. Its
+  # suffixes are the units with which its values can be written.
+  Dimension = \prototype:
     suffixes: \HashMap(\Literal, \Ast) {varmap}
   :constructor:
     input: \Literal {primary}
-  :funcs:
-    add = \builtin(return=\This):
-      values: \List(\This) {varargs}
-    \end(builtin)
-    sub = \builtin(return=\This):
-      minuend, subtrahend: \This
-    \end(builtin)
-    mult = \builtin(return=\This):
-      values: \List(\This) {varargs}
-    \end(builtin)
-    lt = \builtin(return=\Bool):
-      left, right: \This
-    \end(builtin)
-    gt = \builtin(return=\Bool):
-      left, right: \This
-    \end(builtin)
-    lte = \builtin(return=\Bool):
-      left, right: \This
-    \end(builtin)
-    gte = \builtin(return=\Bool):
-      left, right: \This
-    \end(builtin)
-    eq = \builtin(return=\Bool):
-      left, right: \This
-    \end(builtin)
-    neq = \builtin(return=\Bool):
-      left, right: \This
-    \end(builtin)
+  \end(prototype)
+
+  Numeric = \prototype:
+    base    : \Ast
+    min, max: \Optional(\Ast)
+  :constructor:
+    input: \Literal {primary}
   \end(prototype)
 
   Type = \unique()
@@ -158,14 +146,6 @@
 
   Concat = \prototype:
     inner: \Ast {primary}
-  :funcs:
-    len = \builtin(return=\Natural):
-      this: \This {borrow}
-    \end(builtin)
-    item = \builtin(return=\Inner):
-      this : \This     {borrow}
-      index: \Positive
-    \end(builtin)
   \end(prototype)
 
   Optional = \prototype:
@@ -176,14 +156,6 @@
     Inner: \Ast {primary}
   :constructor:
     items: \List(\Inner) {varargs}
-  :funcs:
-    len = \builtin(return=\Natural):
-      this: \This {borrow}
-    \end(builtin)
-    item = \builtin(return=\Inner):
-      this : \This     {borrow}
-      index: \Positive
-    \end(builtin)
   \end(prototype)
 
   Sequence = \prototype:
@@ -210,28 +182,6 @@
     include, exclude: \Optional(\Ast)
   :constructor:
     input: \Literal {primary}
-  :funcs:
-    len = \builtin(return=\Natural):
-      self: \This
-    \end(builtin)
-    eq = \builtin(return=\Bool):
-      self, other: \This
-    \end(builtin)
-    slice = \builtin(return=\This):
-      self: \This
-      start, end: \Optional(\Positive)
-    \end(builtin)
-    # replaces every occurrence of an item in `old` with the item at the same
-    # position in `new`. `old` is ordered by precedence, meaning that later
-    # items are only checked after earlier items failed to match. the value
-    # on which this is called is processed left-to-right. replacements will
-    # not be done on the result of other replacements.
-    replace = \builtin(return=\This):
-      self: \This
-      # these two lists must have the same size, and `old` must not contain
-      # empty values.
-      old, new: \List(\This) {varargs}
-    \end(builtin)
   \end(prototype)
 
   library    = \keyword:
@@ -284,13 +234,14 @@
   \end(keyword)
 
   Bool = \Enum(false, true)
-  NumericImpl = \Enum(int, float)
   RoundingPolicy = \Enum(
     floor, ceil, half_up, half_down, half_even, zero, error
   )
-  Integer = \Numeric(int)
-  Natural = \Numeric(int, min=0)
-  Positive = \Numeric(int, min=1)
+  # the dimension of dimensionless numbers. It has no suffixes.
+  Number = \Dimension()
+  Integer = \Numeric(\Number)
+  Natural = \Numeric(\Number, min=0)
+  Positive = \Numeric(\Number, min=1)
   UnicodeCategory = \Enum(
     Lu, Ll, Lt, Lm, Lo, Lut, LC, L, Mn, Mc, Me, Nd, Nl, No, M,
     Pc, Pd, Ps, Pe, Pi, Pf, Po, P, Sm, Sc, Sk, So, S, MPS,
@@ -327,6 +278,120 @@
   BlockHeader = \unique()
   Space       = \unique()
 \end(declare)
+
+# the symbols of the prototypes' instances are declared after all types exist,
+# so that they can reference each other freely.
+
+\protosyms(\Dimension):
+  add = \builtin(return=\This):
+    values: \List(\This) {varargs}
+  \end(builtin)
+  sub = \builtin(return=\This):
+    minuend, subtrahend: \This
+  \end(builtin)
+  # multiplies the base value with each of the factors.
+  scale = \builtin(return=\This):
+    base   : \This
+    factors: \List(\Number) {varargs}
+  \end(builtin)
+  lt = \builtin(return=\Bool):
+    left, right: \This
+  \end(builtin)
+  gt = \builtin(return=\Bool):
+    left, right: \This
+  \end(builtin)
+  lte = \builtin(return=\Bool):
+    left, right: \This
+  \end(builtin)
+  gte = \builtin(return=\Bool):
+    left, right: \This
+  \end(builtin)
+  eq = \builtin(return=\Bool):
+    left, right: \This
+  \end(builtin)
+  neq = \builtin(return=\Bool):
+    left, right: \This
+  \end(builtin)
+\end(protosyms)
+
+# \Base is the dimension of the Numeric type. The functions take values of
+# that dimension so that a Numeric type's constraints are only checked on the
+# result.
+\protosyms(\Numeric):
+  add = \builtin(return=\This):
+    values: \List(\Base) {varargs}
+  \end(builtin)
+  sub = \builtin(return=\This):
+    minuend, subtrahend: \Base
+  \end(builtin)
+  # multiplies the base value with each of the factors.
+  scale = \builtin(return=\This):
+    base   : \This
+    factors: \List(\Number) {varargs}
+  \end(builtin)
+  lt = \builtin(return=\Bool):
+    left, right: \Base
+  \end(builtin)
+  gt = \builtin(return=\Bool):
+    left, right: \Base
+  \end(builtin)
+  lte = \builtin(return=\Bool):
+    left, right: \Base
+  \end(builtin)
+  gte = \builtin(return=\Bool):
+    left, right: \Base
+  \end(builtin)
+  eq = \builtin(return=\Bool):
+    left, right: \Base
+  \end(builtin)
+  neq = \builtin(return=\Bool):
+    left, right: \Base
+  \end(builtin)
+\end(protosyms)
+
+\protosyms(\Concat):
+  len = \builtin(return=\Natural):
+    this: \This {borrow}
+  \end(builtin)
+  item = \builtin(return=\Inner):
+    this : \This     {borrow}
+    index: \Positive
+  \end(builtin)
+\end(protosyms)
+
+\protosyms(\List):
+  len = \builtin(return=\Natural):
+    this: \This {borrow}
+  \end(builtin)
+  item = \builtin(return=\Inner):
+    this : \This     {borrow}
+    index: \Positive
+  \end(builtin)
+\end(protosyms)
+
+\protosyms(\Textual):
+  len = \builtin(return=\Natural):
+    self: \This
+  \end(builtin)
+  eq = \builtin(return=\Bool):
+    self, other: \This
+  \end(builtin)
+  slice = \builtin(return=\This):
+    self: \This
+    start, end: \Optional(\Positive)
+  \end(builtin)
+  # replaces every occurrence of an item in `old` with the item at the same
+  # position in `new`. `old` is ordered by precedence, meaning that later
+  # items are only checked after earlier items failed to match. the value
+  # on which this is called is processed left-to-right. replacements will
+  # not be done on the result of other replacements.
+  replace = \builtin(return=\This):
+    self: \This
+    # these two lists must have the same size, and `old` must not contain
+    # empty values.
+    old, new: \List(\This) {varargs}
+  \end(builtin)
+\end(protosyms)
 
 \library()
 

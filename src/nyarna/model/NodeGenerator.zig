@@ -112,6 +112,7 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
           .expr => |e| .{.expr = e},
         })
     ).node(),
+    .builtin_type => |bt| (try self.builtinType(node.pos, bt.proto)).node(),
     .capture => |*cap| (
       try self.capture(
         node.pos, try self.copyVarDefs(cap.vars),
@@ -376,10 +377,13 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
       try self.tgHashMap(
         node.pos, try self.copy(tgm.key), try self.copy(tgm.value))
     ).node(),
+    .gen_dimension => |*tgd| (
+      try self.tgDimension(node.pos, tgd.suffixes)
+    ).node(),
     .gen_numeric => |*tgn| (
-      try self.tgNumeric(node.pos, try self.copy(tgn.backend),
+      try self.tgNumeric(node.pos, try self.copy(tgn.base),
         if (tgn.min) |min| try self.copy(min) else null,
-        if (tgn.max) |max| try self.copy(max) else null, tgn.suffixes)
+        if (tgn.max) |max| try self.copy(max) else null)
     ).node(),
     .gen_optional => |*tgo| (
       try self.tgOptional(node.pos, try self.copy(tgo.inner))
@@ -465,6 +469,15 @@ pub fn builtinGen(
     .params  = .{.unresolved = params},
     .returns = returns,
   }})).data.builtingen;
+}
+
+pub fn builtinType(
+  self : Self,
+  pos  : Position,
+  proto: model.Prototype,
+) !*Node.BuiltinType {
+  return &(try self.newNode(
+    pos, .{.builtin_type = .{.proto = proto}})).data.builtin_type;
 }
 
 pub fn capture(
@@ -788,21 +801,25 @@ pub fn tgList(
     pos, .{.gen_list = .{.inner = inner}})).data.gen_list;
 }
 
-pub fn tgNumeric(
+pub fn tgDimension(
   self    : Self,
   pos     : Position,
-  nbackend: *Node,
-  min     : ?*Node,
-  max     : ?*Node,
   suffixes: *Value.HashMap,
+) !*Node.tg.Dimension {
+  return &(try self.newNode(
+    pos, .{.gen_dimension = .{.suffixes = suffixes}},
+  )).data.gen_dimension;
+}
+
+pub fn tgNumeric(
+  self: Self,
+  pos : Position,
+  base: *Node,
+  min : ?*Node,
+  max : ?*Node,
 ) !*Node.tg.Numeric {
   return &(try self.newNode(
-    pos, .{.gen_numeric = .{
-      .backend  = nbackend,
-      .min      = min,
-      .max      = max,
-      .suffixes = suffixes,
-    }},
+    pos, .{.gen_numeric = .{.base = base, .min = min, .max = max}},
   )).data.gen_numeric;
 }
 
@@ -834,15 +851,11 @@ pub fn tgPrototype(
   pos        : Position,
   params     : *Node,
   constructor: ?*Node,
-  funcs      : ?*Node,
-  types      : ?*Node,
 ) !*Node.tg.Prototype {
   return &(try self.newNode(
     pos, .{.gen_prototype = .{
       .params      = .{.unresolved = params},
       .constructor = constructor,
-      .funcs       = funcs,
-      .types       = types,
     }}
   )).data.gen_prototype;
 }

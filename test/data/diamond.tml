@@ -3,7 +3,7 @@
 \library()
 
 \declare:
-  CompareResult = \Numeric(backend=int, min=-1, max=1)
+  CompareResult = \Numeric(base=\Number, min=-1, max=1)
   spaceship = \func:
     left, right: \Integer
   :body:

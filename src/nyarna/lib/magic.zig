@@ -1,8 +1,9 @@
 const std = @import("std");
 const lib = @import("../lib.zig");
 
-const constructors = @import("constructors.zig");
-const DefCollector = @import("../Interpreter/DefCollector.zig");
+const constructors    = @import("constructors.zig");
+const CycleResolution = @import("../Interpreter/CycleResolution.zig");
+const DefCollector    = @import("../Interpreter/DefCollector.zig");
 const nyarna       = @import("../../nyarna.zig");
 const system       = @import("system.zig");
 
@@ -58,9 +59,9 @@ const Impl = lib.Provider.Wrapper(struct {
     const namespace = intpr.namespace(ns);
     for (decls) |decl| {
       switch (decl.content.data) {
-        .gen_concat, .gen_enum, .gen_intersection, .gen_list, .gen_map,
-        .gen_numeric, .gen_optional, .gen_sequence, .gen_prototype, .gen_record,
-        .gen_textual, .gen_unique =>
+        .gen_concat, .gen_dimension, .gen_enum, .gen_intersection, .gen_list,
+        .gen_map, .gen_numeric, .gen_optional, .gen_sequence, .gen_prototype,
+        .gen_record, .gen_textual, .gen_unique =>
           intpr.ctx.logger.TypeInMagic(decl.node().pos),
         .funcgen => intpr.ctx.logger.NyFuncInMagic(decl.node().pos),
         .builtingen => |*bg| {
@@ -151,14 +152,156 @@ const Impl = lib.Provider.Wrapper(struct {
     _          : u15,
     params     : *model.Node,
     constructor: ?*model.Node,
-    funcs      : ?*model.Node,
-    types      : ?*model.Node,
   ) nyarna.Error!*model.Node {
-    return (
-      try intpr.node_gen.tgPrototype(pos, params, constructor, funcs, types)
-    ).node();
+    return (try intpr.node_gen.tgPrototype(pos, params, constructor)).node();
+  }
+
+  /// \protosyms declares the symbols that exist in the namespace of every
+  /// instance of the given prototype: functions via \builtin and types via
+  /// \builtinType.
+  pub fn protosyms(
+    intpr: *Interpreter,
+    pos  : model.Position,
+    ns   : u15,
+    proto: *model.Node,
+    defs : *model.Node,
+  ) nyarna.Error!*model.Node {
+    const kind = (
+      try prototypeArg(intpr, proto)
+    ) orelse return intpr.node_gen.void(pos);
+    const types = intpr.ctx.types();
+    const pt = types.prototypeSyms(kind);
+    if (pt.declared_at) |prev| {
+      intpr.ctx.logger.DuplicateProtosyms(kind.name(), pos, prev);
+      return intpr.node_gen.void(pos);
+    }
+    pt.declared_at = pos;
+
+    // the symbols may reference the prototype's variables.
+    const mark = intpr.markSyms();
+    defer intpr.resetSyms(mark);
+    try CycleResolution.registerPrototypeVars(
+      intpr, intpr.namespace(ns), pt, kind);
+
+    var collector = DefCollector{.dt = types.definition()};
+    try collector.collect(defs, intpr);
+    try collector.allocate(intpr.allocator());
+    try collector.append(defs, intpr, false, intpr.node_gen);
+    const decls = collector.finish();
+
+    for (decls) |decl| switch (decl.content.data) {
+      .unresolved_call, .unresolved_symref => {
+        if (
+          try intpr.tryInterpret(decl.content, .{.kind = .intermediate})
+        ) |expr| {
+          decl.content.data = .{.expression = expr};
+        } else {
+          // cannot be resolved, force error generation.
+          const res = try intpr.interpret(decl.content);
+          decl.content.data = .{.expression = res};
+        }
+      },
+      else => {},
+    };
+
+    var funcs: std.ArrayList(Types.PrototypeSyms.FuncItem) = .empty;
+    var mtypes: std.ArrayList(Types.PrototypeSyms.TypeItem) = .empty;
+    var names: std.StringHashMapUnmanaged(model.Position) = .empty;
+    for (decls) |decl| {
+      const name = decl.name.content;
+      const name_pos = decl.name.node().pos;
+      const res = try names.getOrPut(intpr.allocator(), name);
+      if (res.found_existing) {
+        intpr.ctx.logger.DuplicateSymbolName(name, name_pos, res.value_ptr.*);
+        continue;
+      }
+      res.value_ptr.* = name_pos;
+      const impl_name =
+        try intpr.allocator().print("{s}::{s}", .{kind.name(), name});
+      switch (decl.content.data) {
+        .builtingen => |*bg| if (
+          try intpr.tryInterpretBuiltin(bg, .{.kind = .intermediate})
+        ) {
+          const impl_index = (
+            try lib.registerExtImpl(
+              intpr.ctx, intpr.builtin_provider.?, impl_name, false)
+          ) orelse {
+            intpr.ctx.logger.UnknownBuiltin(name_pos, impl_name);
+            continue;
+          };
+          try funcs.append(intpr.ctx.global(), .{
+            .name       = try symbolName(intpr, name, name_pos),
+            .params     = try CycleResolution.genParams(
+              intpr, bg.params.resolved.locations),
+            .returns    = bg.returns.expr,
+            .impl_index = impl_index,
+          });
+        } else {
+          _ = try intpr.tryInterpretBuiltin(bg, .{.kind = .final});
+        },
+        .builtin_type => |*bt| {
+          const impl = lib.system.memberTypeImpl(impl_name) orelse {
+            intpr.ctx.logger.UnknownMemberType(name_pos, impl_name);
+            continue;
+          };
+          try mtypes.append(intpr.ctx.global(), .{
+            .name  = try symbolName(intpr, name, name_pos),
+            .proto = bt.proto,
+            .impl  = impl,
+          });
+        },
+        .expression => |expr| if (!expr.expected_type.isNamed(.poison)) {
+          intpr.ctx.logger.IllegalContentInProtosyms(decl.node().pos);
+        },
+        else => intpr.ctx.logger.IllegalContentInProtosyms(decl.node().pos),
+      }
+    }
+    pt.setFuncs(funcs.items);
+    pt.types = mtypes.items;
+    return intpr.node_gen.void(pos);
+  }
+
+  /// \builtinType declares a type in \protosyms that is created by the
+  /// implementation for each instance of the prototype. The given prototype is
+  /// the one the declared type is an instance of.
+  pub fn builtinType(
+    intpr: *Interpreter,
+    pos  : model.Position,
+    proto: *model.Node,
+  ) nyarna.Error!*model.Node {
+    const kind = (
+      try prototypeArg(intpr, proto)
+    ) orelse return intpr.node_gen.poison(pos);
+    return (try intpr.node_gen.builtinType(pos, kind)).node();
   }
 });
+
+/// the name of a symbol declared via \protosyms, as globally allocated value.
+fn symbolName(
+  intpr: *Interpreter,
+  name : []const u8,
+  pos  : model.Position,
+) !*model.Value.TextScalar {
+  return try intpr.ctx.values.textScalar(
+    pos, intpr.ctx.types().literal(), try intpr.ctx.global().dupe(u8, name));
+}
+
+/// interprets the given argument, which must reference a prototype.
+/// A reference to a prototype is typed by its constructor so that it can be
+/// called, therefore the parameter cannot simply be typed as Prototype.
+fn prototypeArg(intpr: *Interpreter, node: *model.Node) !?model.Prototype {
+  const expr = try intpr.interpret(node);
+  switch ((try intpr.ctx.evaluate(expr)).data) {
+    .prototype => |pv| return pv.pt,
+    .poison    => return null,
+    else => {
+      intpr.ctx.logger.ExpectedExprOfTypeXGotY(&.{
+        expr.expected_type.at(expr.pos), intpr.ctx.types().prototype().predef()
+      });
+      return null;
+    },
+  }
+}
 
 fn predefineArgName(node: *model.Node) ?[]const u8 {
   return switch (node.data) {
@@ -288,7 +431,7 @@ pub fn magicModule(ctx: Context) !*model.Module {
   const module = try ctx.global().create(model.Module);
   module.* = .{
     .root = null,
-    .symbols = try ctx.global().alloc(*model.Symbol, 4),
+    .symbols = try ctx.global().alloc(*model.Symbol, 6),
     .standalone = false,
     .schema = null,
   };
@@ -326,19 +469,30 @@ pub fn magicModule(ctx: Context) !*model.Module {
   ).?;
   index += 1;
 
-  b = try Types.SigBuilder.init(ctx, 4, t.ast(), false);
+  b = try Types.SigBuilder.init(ctx, 2, t.ast(), false);
   try b.push((try ctx.values.intrinsicLoc("params", t.ast())).withPrimary(
     model.Position.intrinsic()).withHeader(location_block));
   try b.push((try ctx.values.intrinsicLoc(
     "constructor", (try t.optional(t.ast())).?)).withHeader(location_block));
-  try b.push((
-    try ctx.values.intrinsicLoc("funcs", (try t.optional(t.ast())).?)
-  ).withHeader(definition_block));
-  try b.push((
-    try ctx.values.intrinsicLoc("types", (try t.optional(t.ast())).?)
-  ).withHeader(location_block));
   module.symbols[index] = (
     try extFuncSymbol(ctx, "prototype", true, b.finish(), &impl.provider)
+  ).?;
+  index += 1;
+
+  b = try Types.SigBuilder.init(ctx, 2, t.ast(), false);
+  try b.push(try ctx.values.intrinsicLoc("proto", t.ast()));
+  try b.push(
+    (try ctx.values.intrinsicLoc("defs", t.ast())).withPrimary(
+      model.Position.intrinsic()).withHeader(definition_block));
+  module.symbols[index] = (
+    try extFuncSymbol(ctx, "protosyms", true, b.finish(), &impl.provider)
+  ).?;
+  index += 1;
+
+  b = try Types.SigBuilder.init(ctx, 1, t.ast(), false);
+  try b.push(try ctx.values.intrinsicLoc("proto", t.ast()));
+  module.symbols[index] = (
+    try extFuncSymbol(ctx, "builtinType", false, b.finish(), &impl.provider)
   ).?;
   index += 1;
 

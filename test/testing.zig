@@ -331,6 +331,9 @@ const AstEmitter = struct {
         try self.process(bg.params.unresolved);
         try lvl.pop();
       },
+      .builtin_type => |bt| {
+        try self.emitLine("=BUILTINTYPE {s}", .{bt.proto.name()});
+      },
       .capture => |cpt| {
         const c = try self.push("CAPTURE");
         for (cpt.vars) |v| {
@@ -531,6 +534,10 @@ const AstEmitter = struct {
         const gen = try self.pushWithKey("TGEN", "HashMap", null);
         try self.process(gm.key);
         try self.process(gm.value);
+        try gen.pop();
+      },
+      .gen_dimension => {
+        const gen = try self.pushWithKey("TGEN", "Dimension", null);
         try gen.pop();
       },
       .gen_numeric => |gn| {
@@ -954,8 +961,8 @@ const AstEmitter = struct {
           const tc = try self.pushWithKey("TYPE", @tagName(i.data), null);
           switch (i.data) {
             .textual => unreachable,
-            .int     => unreachable,
-            .float   => unreachable,
+            .int       => unreachable,
+            .dimension => unreachable,
             .@"enum" => |en| {
               for (en.values.entries.items(.key)) |key| {
                 try self.emitLine("=ITEM {s}", .{key});
@@ -1007,15 +1014,11 @@ const AstEmitter = struct {
         try self.emitLine("=ENUM {f} \"{s}\"",
           .{t_fmt, ev.t.values.entries.items(.key)[ev.index]});
       },
-      .float => |fl| {
-        const t_fmt = fl.t.typedef().formatter();
-        try self.emitLine("=FLOAT {f} {f}", .{t_fmt, fl.formatter()});
-      },
       .funcref => |fr| try self.emitLine("=FUNCREF {s}.{s}",
         .{fr.func.defined_at.source.locator.repr, if (fr.func.name) |sym|
           sym.name else "<anonymous>"}),
       .int => |int| {
-        const t_fmt = int.t.typedef().formatter();
+        const t_fmt = int.typedef().formatter();
         try self.emitLine("=INT {f} {f}", .{t_fmt, int.formatter()});
       },
       .list => |lst| {

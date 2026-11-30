@@ -65,7 +65,6 @@ pub const Provider = struct {
           model.Type => v.data.@"type".t,
           else => switch (@typeInfo(T)) {
             .int      => @as(T, @intCast(v.data.int.content)),
-            .float    => @as(T, @floatCast(v.data.float.content)),
             .optional => |opt| if (v.data == .void) null
                                else getTypedValue(opt.child, v, intpr),
             .pointer  => |ptr| switch (ptr.child) {
@@ -83,7 +82,6 @@ pub const Provider = struct {
               model.Value.Concat      => &v.data.concat,
               model.Value.Definition  => &v.data.definition,
               model.Value.Enum        => &v.data.@"enum",
-              model.Value.FloatNum    => &v.data.float,
               model.Value.FuncRef     => &v.data.funcref,
               model.Value.IntNum      => &v.data.int,
               model.Value.List        => &v.data.list,
