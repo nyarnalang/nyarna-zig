@@ -112,8 +112,8 @@ pub const NumScalar = struct {
   numeric : ?*const Type.Numeric,
   /// the value in terms of the dimension's unit with factor 1.
   content : model.Num,
-  /// index of the suffix of `dim` with which the value is rendered. Irrelevant
-  /// if the dimension has no suffixes.
+  /// index of the unit with which the value is rendered, see
+  /// Type.Dimension.unitAt(). Irrelevant if the dimension has no suffixes.
   cur_unit: usize,
 
   pub fn value(self: *@This()) *Value {
@@ -127,9 +127,7 @@ pub const NumScalar = struct {
 
   /// the current unit of the value, for rendering.
   pub fn unit(self: *const @This()) model.Num.Unit {
-    if (self.dim.suffixes.len == 0) return model.Num.Unit.none;
-    const u = self.dim.suffixes[self.cur_unit];
-    return .{.factor = u.factor, .suffix = u.suffix, .inverse = false};
+    return self.dim.unitAt(self.cur_unit);
   }
 
   /// renders the value in its current unit as it would be by coercion to

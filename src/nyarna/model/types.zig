@@ -86,6 +86,9 @@ pub const Dimension = struct {
   };
 
   suffixes: []Unit,
+  /// suffixes declared for the inverse dimension. Only set on declared
+  /// dimensions, the inverse dimension uses them as its `suffixes`.
+  inverse_suffixes: []Unit = &.{},
   /// the inverse dimension. Created on demand by Types.inverseOf().
   /// Number is its own inverse.
   inverse: ?*Dimension = null,
@@ -94,6 +97,28 @@ pub const Dimension = struct {
   /// the enum of the suffixes of this dimension and its inverse. Shared with
   /// the inverse dimension. Created on demand by Types.suffixEnumOf().
   suffix_enum: ?*Enum = null,
+
+  /// the suffixes of the inverse dimension.
+  pub fn inverseSuffixes(self: *const @This()) []Unit {
+    return if (self.is_inverse) self.inverse.?.suffixes
+      else self.inverse_suffixes;
+  }
+
+  /// the unit with the given index. Indexes beyond the dimension's own
+  /// suffixes refer to the suffixes of the inverse dimension, in which case
+  /// values are written with the suffix in the denominator.
+  pub fn unitAt(self: *const @This(), index: usize) model.Num.Unit {
+    if (index < self.suffixes.len) {
+      const u = self.suffixes[index];
+      return .{.factor = u.factor, .suffix = u.suffix, .inverse = false};
+    }
+    const inv = self.inverseSuffixes();
+    if (index - self.suffixes.len < inv.len) {
+      const u = inv[index - self.suffixes.len];
+      return .{.factor = u.factor, .suffix = u.suffix, .inverse = true};
+    }
+    return model.Num.Unit.none;
+  }
 
   pub fn pos(self: *@This()) Position {
     return Named.pos(self);

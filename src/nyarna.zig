@@ -135,30 +135,45 @@ pub const Context = struct {
     dim   : *const model.Type.Dimension,
     t     : model.Type,
   ) ?LiteralNum {
-    if (parsed.decimals > -@as(i64, std.math.minInt(i8))) {
-      self.logger.NumberTooLarge(pos, parsed.repr);
-      return null;
-    }
-    const base = model.Num{
-      .numerator = parsed.value, .exponent = @intCast(-parsed.decimals),
-    };
+    const base = parsed.num;
+    const inv_suffixes = dim.inverseSuffixes();
     if (parsed.suffix.len == 0) {
-      if (dim.suffixes.len > 0) {
+      if (dim.suffixes.len > 0 or inv_suffixes.len > 0) {
         self.logger.MissingSuffix(pos, t, parsed.repr);
         return null;
       }
       return .{.num = base, .inexact = false, .unit = 0};
     }
-    for (dim.suffixes, 0..) |unit, index| {
+    // a suffix in the denominator must be a suffix of the inverse dimension.
+    const units =
+      if (parsed.suffix_in_denominator) inv_suffixes else dim.suffixes;
+    for (units, 0..) |unit, index| {
       if (!std.mem.eql(u8, unit.suffix, parsed.suffix)) continue;
       var prod = model.Num.Product.init(base);
-      prod.mul(unit.factor);
+      if (parsed.suffix_in_denominator) {
+        prod.div(unit.factor);
+      } else prod.mul(unit.factor);
       const res = prod.finish() orelse {
         self.logger.NumberTooLarge(pos, parsed.repr);
         return null;
       };
-      return .{.num = res.num, .inexact = res.inexact, .unit = index};
+      return .{
+        .num     = res.num,
+        .inexact = res.inexact,
+        // see Type.Dimension.unitAt()
+        .unit    = if (parsed.suffix_in_denominator) (
+          dim.suffixes.len + index
+        ) else index,
+      };
     }
+    // a suffix of the other direction would produce a value of the inverse
+    // dimension.
+    const other =
+      if (parsed.suffix_in_denominator) dim.suffixes else inv_suffixes;
+    for (other) |unit| if (std.mem.eql(u8, unit.suffix, parsed.suffix)) {
+      self.logger.SuffixIsInverse(pos, t, parsed.suffix);
+      return null;
+    };
     self.logger.UnknownSuffix(pos, t, parsed.suffix);
     return null;
   }
@@ -271,12 +286,7 @@ pub const Context = struct {
     dim : *const model.Type.Dimension,
     unit: usize,
   ) ![]const u8 {
-    const u: model.Num.Unit = if (dim.suffixes.len == 0) .none else .{
-      .factor  = dim.suffixes[unit].factor,
-      .suffix  = dim.suffixes[unit].suffix,
-      .inverse = false,
-    };
-    return switch (model.Num.Rendered.init(num, u, .{})) {
+    return switch (model.Num.Rendered.init(num, dim.unitAt(unit), .{})) {
       .ok => |r| try self.global().print("{f}", .{r}),
       .inexact, .overflow => unreachable,
     };

@@ -1,7 +1,7 @@
 === Dimension member types
 --- input
 \declare:
-  Length = \Dimension(m=1, km=1000)
+  Length = \Dimension(m=1u, km=1000u)
   f = \func:
     x: \Length::Inverse::Inverse
   :body:
@@ -20,8 +20,8 @@
   \end(func)
 \end(declare)
 \f(\Length(2km)) \g(\Number(5)) \h(km, m)
-\Length::Suffix(km) \Length::Inverse(5) \Number::Inverse(7)
+\Length::Suffix(km) \Length::Inverse(5 / m) \Number::Inverse(7)
 --- output
 
 2km 5 km m
-km 5 7
+km 5 / m 7

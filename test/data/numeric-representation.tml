@@ -1,9 +1,9 @@
 === Numeric representation
 --- input
 \declare:
-  Beauty = \Dimension(H=1, mH=0.001, kH=1000)
+  Beauty = \Dimension(H=1u, mH=0.001u, kH=1000u)
   Money = \Numeric(\Number, exp=-2, rounding=half_even)
-  X = \Dimension(H=1, X=1.5)
+  X = \Dimension(H=1u, X=1.5u)
   E = \Enum(a, b)
   f = \func:
     s: \Optional(\E)

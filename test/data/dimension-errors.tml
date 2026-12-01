@@ -1,8 +1,8 @@
 === Dimension errors
 --- input
 \declare:
-  Length = \Dimension(m=1)
-  Duration = \Dimension(s=1)
+  Length = \Dimension(m=1u)
+  Duration = \Dimension(s=1u)
   f = \func:
     x: \Length
   :body:

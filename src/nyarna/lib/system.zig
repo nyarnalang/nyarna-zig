@@ -106,10 +106,8 @@ fn suffixUnit(
   for (dim.suffixes) |u| if (std.mem.eql(u8, u.suffix, suffix)) {
     return .{.factor = u.factor, .suffix = u.suffix, .inverse = false};
   };
-  if (dim.inverse) |inv| for (inv.suffixes) |u| {
-    if (std.mem.eql(u8, u.suffix, suffix)) {
-      return .{.factor = u.factor, .suffix = u.suffix, .inverse = true};
-    }
+  for (dim.inverseSuffixes()) |u| if (std.mem.eql(u8, u.suffix, suffix)) {
+    return .{.factor = u.factor, .suffix = u.suffix, .inverse = true};
   };
   unreachable;
 }

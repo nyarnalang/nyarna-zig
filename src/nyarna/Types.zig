@@ -1293,8 +1293,7 @@ pub fn inverseOf(
     .at   = d.pos(),
     .name = null,
     .data = .{.dimension = .{
-      // inverse suffixes are not yet supported.
-      .suffixes    = &.{},
+      .suffixes    = d.inverse_suffixes,
       .inverse     = d,
       .is_inverse  = true,
       .suffix_enum = d.suffix_enum,
@@ -1320,13 +1319,10 @@ pub fn suffixEnumOf(
     .data = .{.@"enum" = .{.values = .empty}},
   };
   const se = &named.data.@"enum";
-  for (declared.suffixes) |unit| {
+  for ([_][]model.Type.Dimension.Unit{
+    declared.suffixes, declared.inverse_suffixes,
+  }) |units| for (units) |unit| {
     try se.values.put(self.allocator, unit.suffix, declared.pos());
-  }
-  if (declared.inverse) |inv| if (inv != declared) {
-    for (inv.suffixes) |unit| {
-      try se.values.put(self.allocator, unit.suffix, declared.pos());
-    }
   };
   declared.suffix_enum = se;
   if (declared.inverse) |inv| inv.suffix_enum = se;

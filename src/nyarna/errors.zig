@@ -161,6 +161,8 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .NumberTooLarge        => "numeric literal has too many digits",
         .TooManyDecimals       => "numeric literal has too many decimal digits",
         .FactorMustBePositive  => "factor must be positive",
+        .InvalidFactor         =>
+          "factor must have the unit placeholder suffix `u`",
         .InvalidExponent       =>
           "exponent must be an integer between -128 and 127",
         .UnknownBackend        => "unknown backend",
@@ -454,6 +456,9 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           .{repr, t_fmt}),
         .UnknownSuffix => self.renderError(
           "'{s}' is not a known suffix for type {f}", .{repr, t_fmt}),
+        .SuffixIsInverse => self.renderError(
+          "the suffix used here produces a value of the inverse dimension",
+          .{}),
         .DecimalsNotRepresentable => self.renderError(
           "decimal digits given in '{s}' are not representable by type {f}",
           .{repr, t_fmt}),

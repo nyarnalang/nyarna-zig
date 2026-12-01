@@ -1,7 +1,7 @@
 === Dimension member type names
 --- input
 \declare:
-  Length = \Dimension(m=1, km=1000)
+  Length = \Dimension(m=1u, km=1000u)
   f = \func:
     x: \Length::Inverse
   :body:

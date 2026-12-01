@@ -174,6 +174,15 @@ pub const Product = struct {
     self.mulRaw(f.numerator, f.denominator, f.exponent);
   }
 
+  /// divides by the given value, which must not be zero.
+  pub fn div(self: *Product, f: Num) void {
+    std.debug.assert(f.numerator != 0);
+    const sign: i128 = if (f.numerator < 0) -1 else 1;
+    self.mulRaw(
+      sign * @as(i128, f.denominator), sign * @as(i128, f.numerator),
+      -@as(i32, f.exponent));
+  }
+
   /// multiplies with `f_n / f_d * 10^f_e`, where `f_d` is positive.
   fn mulRaw(self: *Product, f_n_in: i128, f_d_in: i128, f_e: i32) void {
     var f_n = f_n_in;
@@ -324,35 +333,17 @@ pub const Rendered = struct {
       self.n < std.math.minInt(i8) or self.n > std.math.maxInt(i8);
     const n: i32 = if (separate) 0 else self.n;
     const suffix = self.unit.suffix;
-    const parens = std.mem.findScalar(u8, suffix, '/') != null;
     if (self.q == 1) {
-      if (self.unit.inverse) {
-        try writeDecimal(writer, self.p, n);
-        try writer.writeAll(if (parens) " / (1" else " / 1");
-        try writer.writeAll(suffix);
-        if (parens) try writer.writeByte(')');
-      } else {
-        try writeDecimal(writer, self.p, n);
-        try writer.writeAll(suffix);
-      }
+      try writeDecimal(writer, self.p, n);
+      if (self.unit.inverse) try writer.writeAll(" / ");
+      try writer.writeAll(suffix);
     } else {
       const x_zeros: usize = if (n > 0) @intCast(n) else 0;
       const y_zeros: usize = if (n < 0) @intCast(-n) else 0;
-      if (self.unit.inverse) {
-        try writeInt(writer, self.p, x_zeros);
-        try writer.writeAll(if (parens) " / (" else " / ");
-        try writeInt(writer, self.q, y_zeros);
-        try writer.writeAll(suffix);
-        if (parens) try writer.writeByte(')');
-      } else {
-        const has_suffix = suffix.len > 0;
-        if (has_suffix) try writer.writeByte('(');
-        try writeInt(writer, self.p, x_zeros);
-        try writer.writeAll(" / ");
-        try writeInt(writer, self.q, y_zeros);
-        if (has_suffix) try writer.writeByte(')');
-        try writer.writeAll(suffix);
-      }
+      try writeInt(writer, self.p, x_zeros);
+      try writer.writeAll(if (self.unit.inverse) " // " else " / ");
+      try writeInt(writer, self.q, y_zeros);
+      try writer.writeAll(suffix);
     }
     if (separate) try writer.print(" * 10 ^ {}", .{self.n});
   }

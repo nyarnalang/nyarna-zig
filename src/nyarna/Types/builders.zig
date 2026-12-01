@@ -229,11 +229,12 @@ pub const IntersectionBuilder = struct {
 pub const DimensionBuilder = struct {
   const Self = @This();
 
-  ctx      : nyarna.Context,
-  private  : std.mem.Allocator,
-  ret      : *model.Type.Dimension,
-  positions: std.ArrayList(model.Position) = .empty,
-  units    : std.ArrayList(model.Type.Dimension.Unit) = .empty,
+  ctx          : nyarna.Context,
+  private      : std.mem.Allocator,
+  ret          : *model.Type.Dimension,
+  positions    : std.StringHashMapUnmanaged(model.Position) = .empty,
+  units        : std.ArrayList(model.Type.Dimension.Unit) = .empty,
+  inverse_units: std.ArrayList(model.Type.Dimension.Unit) = .empty,
 
   pub fn init(
     ctx    : nyarna.Context,
@@ -251,43 +252,40 @@ pub const DimensionBuilder = struct {
     };
   }
 
-  /// adds a unit. The factor is the value of `1<suffix>` in terms of the unit
-  /// with factor 1.
+  /// adds a unit. The factor is a numeric literal with the placeholder suffix
+  /// `u` for the (possibly non-existing) unit with factor 1, e.g. `60u`. If
+  /// `u` is in the denominator, e.g. `1000/1u`, the unit is a unit of the
+  /// inverse dimension.
   pub fn unit(
     self  : *Self,
     pos   : model.Position,
     factor: LiteralNumber,
     suffix: []const u8,
   ) !void {
-    if (factor.value <= 0) {
+    if (!std.mem.eql(u8, factor.suffix, "u")) {
+      self.ctx.logger.InvalidFactor(pos, factor.repr);
+      return;
+    }
+    if (factor.num.numerator <= 0) {
       self.ctx.logger.FactorMustBePositive(pos, factor.repr);
       return;
     }
-    if (factor.suffix.len > 0) {
-      self.ctx.logger.InvalidNumber(pos, factor.repr);
+    const res = try self.positions.getOrPut(self.private, suffix);
+    if (res.found_existing) {
+      self.ctx.logger.DuplicateSuffix(suffix, pos, res.value_ptr.*);
       return;
     }
-    if (factor.decimals > -@as(i64, std.math.minInt(i8))) {
-      self.ctx.logger.NumberTooLarge(pos, factor.repr);
-      return;
-    }
-    for (self.units.items, 0..) |item, index| {
-      if (std.mem.eql(u8, item.suffix, suffix)) {
-        self.ctx.logger.DuplicateSuffix(
-          suffix, pos, self.positions.items[index]);
-        return;
-      }
-    }
-    const f = model.Num{
-      .numerator = factor.value, .exponent = @intCast(-factor.decimals),
-    };
-    try self.units.append(
-      self.ctx.global(), .{.suffix = suffix, .factor = f.canonical()});
-    try self.positions.append(self.private, pos);
+    res.value_ptr.* = pos;
+    const list =
+      if (factor.suffix_in_denominator) &self.inverse_units else &self.units;
+    try list.append(self.ctx.global(), .{
+      .suffix = suffix, .factor = factor.num.canonical(),
+    });
   }
 
   pub fn finish(self: *Self) *model.Type.Dimension {
     self.ret.suffixes = self.units.items;
+    self.ret.inverse_suffixes = self.inverse_units.items;
     self.positions.deinit(self.private);
     return self.ret;
   }
@@ -335,13 +333,14 @@ pub const NumericBuilder = struct {
   }
 
   pub fn exp(self: *Self, num: LiteralNumber, pos: model.Position) void {
+    const value = num.numerator.value;
     if (
-      num.decimals != 0 or num.suffix.len > 0 or
-      num.value < std.math.minInt(i8) or num.value > std.math.maxInt(i8)
+      !num.isPlainInt() or
+      value < std.math.minInt(i8) or value > std.math.maxInt(i8)
     ) {
       self.ctx.logger.InvalidExponent(pos, num.repr);
       self.failed = true;
-    } else self.ret.exp = @intCast(num.value);
+    } else self.ret.exp = @intCast(value);
   }
 
   pub fn rounding(

@@ -4,7 +4,8 @@
   A = \Numeric(\Number, rounding=floor)
   B = \Numeric(\Number, exp=1.5)
   C = \Numeric(\Number, exp=0, rounding=sideways)
-  D = \Dimension(a=0)
+  D = \Dimension(a=0u)
+  E = \Dimension(a=1)
 \end(declare)
 --- errors:expr
 4:34 - 4:39 RoundingWithoutExp
@@ -13,5 +14,7 @@
 6:41 - 6:49 NotInEnum
   t = RoundingPolicy
   repr = sideways
-7:20 - 7:21 FactorMustBePositive
-  repr = 0
+7:20 - 7:22 FactorMustBePositive
+  repr = 0u
+8:20 - 8:21 InvalidFactor
+  repr = 1

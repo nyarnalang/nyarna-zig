@@ -2,8 +2,8 @@
 --- input
 \declare:
   Short = \Numeric(\Length, min=0m, max=10km)
-  Length = \Dimension(m=1, km=1000)
-  Duration = \Dimension(s=1, min=60)
+  Length = \Dimension(m=1u, km=1000u)
+  Duration = \Dimension(s=1u, min=60u)
 \end(declare)
 \Short(3km)::add(500m) \Length(2km)::scale(3)
 \Natural::add(\Natural(1), \Integer(-1)) \Short(1km)::lt(1200m)

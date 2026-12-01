@@ -1,0 +1,23 @@
+=== Numeric literal forms
+--- input
+\declare:
+  Duration = \Dimension(sec=1u, min=60u, msec=0.001u, Hz=1/u, kHz=1000/u, rpm=1//60u)
+  Frequency = \Duration::Inverse
+  Length = \Dimension(m=1u, km=1000u, kmh=1/3.6u)
+\end(declare)
+1: \Duration(2min) \Duration(90 sec) \Duration(1/2 sec) \Duration(5 // 2 kHz)
+2: \Frequency(3Hz) \Frequency(2kHz) \Frequency(5 // 2sec) \Frequency(120rpm) \Frequency(1 // 3msec)
+3: \Number(1/3) \Number(2 / 4) \Length(1/3km) \Length(36kmh)
+4: \Frequency(120rpm)::fmt(Hz) \Duration(1min)::fmt(kHz) \Frequency(3Hz)::fmt(msec)
+5: \Duration(2min)::fmt(sec) \Length(1km)::fmt(kmh) \Number(1/4)::fmt()
+6: \Frequency(1kHz)::gt(999Hz) \Duration(1/2 sec)::eq(500msec)
+7: \Frequency(5/sec) \Frequency(2 / msec) \Duration(3 /Hz)
+--- output
+
+1: 2min 90sec 0.5sec 2.5 / kHz
+2: 3Hz 2kHz 2.5 / sec 120rpm 1 // 3msec
+3: 1 / 3 0.5 1 / 3km 36kmh
+4: 2Hz 60000 / kHz 0.003 / msec
+5: 120sec 3600kmh 0.25
+6: true true
+7: 5 / sec 2 / msec 3 / Hz

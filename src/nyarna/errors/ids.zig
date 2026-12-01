@@ -99,7 +99,8 @@ pub const ScalarError = enum {
   UnknownFlag, UnknownSyntax, UnknownParameter, UnknownSymbol, UnknownField,
   UnknownResolver, UnknownUnique, UnknownPrototype, UnknownBuiltin,
   UnknownMemberType, DoesntHaveConstructor, InvalidNumber, NumberTooLarge,
-  TooManyDecimals, FactorMustBePositive, InvalidExponent, UnknownBackend,
+  TooManyDecimals, FactorMustBePositive, InvalidFactor, InvalidExponent,
+  UnknownBackend,
   UnknownMergeTarget, UnknownSyntaxToken, MissingTokenHandler,
 };
 
@@ -183,6 +184,7 @@ pub const TypeError = enum {
 pub const ConstructionError = enum {
   NotInEnum, OutOfRange, TooManyDecimalsForType, CharacterNotAllowed,
   InvalidFloat, MissingSuffix, UnknownSuffix, DecimalsNotRepresentable,
+  SuffixIsInverse,
 };
 
 pub const RuntimeError = enum {

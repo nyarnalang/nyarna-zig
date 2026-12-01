@@ -1,0 +1,38 @@
+=== Numeric literal errors
+--- input
+\declare:
+  Duration = \Dimension(sec=1u, Hz=1/u)
+\end(declare)
+\Duration(5 // 2)
+\Duration(1/0)
+\Duration(5Hz)
+\Duration(5 / sec)
+\Duration(5 /)
+\Duration(5 / .5sec)
+\Duration(1 // 3sec)
+\Duration::Inverse(1 // 3Hz)
+\Duration(5 // 2m)
+--- errors:document
+6:11 - 6:17 InvalidNumber
+  repr = 5 // 2
+7:11 - 7:14 InvalidNumber
+  repr = 1/0
+8:11 - 8:14 SuffixIsInverse
+  t = Duration
+  repr = Hz
+9:11 - 9:18 SuffixIsInverse
+  t = Duration
+  repr = sec
+10:11 - 10:14 InvalidNumber
+  repr = 5 /
+11:11 - 11:20 InvalidNumber
+  repr = 5 / .5sec
+12:11 - 12:20 SuffixIsInverse
+  t = Duration
+  repr = sec
+13:20 - 13:28 SuffixIsInverse
+  t = Duration::Inverse
+  repr = Hz
+14:11 - 14:18 UnknownSuffix
+  t = Duration
+  repr = m
