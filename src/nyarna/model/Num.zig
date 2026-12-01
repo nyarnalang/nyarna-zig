@@ -216,6 +216,45 @@ pub const Product = struct {
   pub fn finish(self: Product) ?Result {
     return self.w.narrow();
   }
+
+  pub const Fitted = union(enum) {
+    ok: Num,
+    /// rounding was necessary, but the policy is `error`.
+    inexact,
+    overflow,
+  };
+
+  /// like fitDecimal on the result, but rounds the exact product instead of
+  /// the one narrowed to the representation, so that rounding only happens
+  /// once.
+  pub fn finishFitted(
+    self  : Product,
+    exp   : i8,
+    policy: model.RoundingPolicy,
+  ) Fitted {
+    var w = self.w;
+    w.reduce();
+    const fits = w.d == 1 and w.e >= exp and !w.inexact and
+      w.n >= std.math.minInt(i64) and w.n <= std.math.maxInt(i64);
+    if (!fits) {
+      var rounded = w;
+      switch (rounded.roundToExp(exp, policy)) {
+        .ok       => w = rounded,
+        .inexact  => return .inexact,
+        // the value is too large for the exponent, so the representation
+        // loses precision anyway. Narrowing handles that.
+        .overflow => {},
+      }
+    }
+    const res = w.narrow() orelse return .overflow;
+    if (res.inexact and policy == .@"error") return .inexact;
+    var num = res.num;
+    return switch (num.fitDecimal(exp, policy)) {
+      .ok       => .{.ok = num},
+      .inexact  => .inexact,
+      .overflow => .overflow,
+    };
+  }
 };
 
 /// rounds the value so that it has denominator 1 and the given exponent, using
@@ -466,42 +505,48 @@ const Wide = struct {
     policy: model.RoundingPolicy,
   ) RoundingResult {
     // value = n / d * 10^e; we want m with value ≈ m * 10^exp, i.e.
-    // m ≈ N / D with N = n * 10^(e-exp) and D = d * 10^(exp-e).
-    var num = self.n;
-    var den = self.d;
+    // m ≈ N / D with N = n * 10^(e-exp) and D = d * 10^(exp-e). 256 bits are
+    // used since the value may not have been narrowed.
+    var num: i256 = self.n;
+    var den: i256 = self.d;
     var den_overflow = false;
     if (self.e >= exp) {
       var k = self.e - exp;
       while (k > 0) : (k -= 1) {
-        const r = @mulWithOverflow(num, 10);
-        // the result cannot fit into an i64 since d < 2^56.
-        if (r[1] != 0) return .overflow;
-        num = r[0];
+        // the result cannot fit into an i64 since d < 2^128.
+        num = mul10(num) orelse return .overflow;
       }
     } else {
       var k = exp - self.e;
       while (k > 0) : (k -= 1) {
-        const r = @mulWithOverflow(den, 10);
-        if (r[1] != 0) {
+        den = mul10(den) orelse {
           den_overflow = true;
           break;
-        }
-        den = r[0];
+        };
       }
     }
     // if the denominator overflows, |value| is far below 10^exp.
-    var q: i128 = if (den_overflow) 0 else @divTrunc(num, den);
-    const rem: i128 = if (den_overflow) num else @rem(num, den);
+    var q: i256 = 0;
+    var rem: i256 = num;
+    if (!den_overflow) {
+      const qr = divRem(@abs(num), @intCast(den));
+      q   = @intCast(qr.q);
+      rem = @intCast(qr.r);
+      if (num < 0) {
+        q   = -q;
+        rem = -rem;
+      }
+    }
     if (rem != 0 or self.inexact) {
-      // compare the remainder to half the denominator.
+      // compare the remainder to half the denominator. |rem| < den < 2^255.
       var half: std.math.Order = if (den_overflow) .lt else std.math.order(
-        2 * @as(u128, @abs(rem)), @as(u128, @intCast(den)));
+        @as(u256, @abs(rem)) << 1, @as(u256, @intCast(den)));
       // if precision has been lost before, the actual value is slightly
       // further from zero, so it is not exactly a tie.
       if (half == .eq and self.inexact) half = .gt;
       // a remainder of zero only happens if inexact; then the actual value is
       // slightly further from zero than the computed one.
-      const sign: i128 =
+      const sign: i256 =
         if (rem != 0) std.math.sign(rem) else std.math.sign(num);
       const away = switch (policy) {
         .@"error"  => return .inexact,
@@ -513,14 +558,14 @@ const Wide = struct {
         .half_down => if (rem == 0) false
           else half == .gt or (half == .eq and sign < 0),
         .half_even => if (rem == 0) false
-          else half == .gt or (half == .eq and @rem(q, 2) != 0),
+          else half == .gt or (half == .eq and q & 1 != 0),
       };
       if (away) q += sign;
     }
     if (q < std.math.minInt(i64) or q > std.math.maxInt(i64)) {
       return .overflow;
     }
-    self.* = .{.n = q, .d = 1, .e = exp};
+    self.* = .{.n = @intCast(q), .d = 1, .e = exp};
     return .ok;
   }
 
@@ -565,6 +610,33 @@ const Wide = struct {
     };
   }
 };
+
+/// multiplies by 10, or returns null on overflow. Avoids @mulWithOverflow,
+/// which needs a library call for 256 bits (see divRem).
+fn mul10(x: i256) ?i256 {
+  const limit = std.math.maxInt(i256) / 10;
+  if (x > limit or x < -limit) return null;
+  // cannot overflow; the checked multiplication would need a library call.
+  return x *% 10;
+}
+
+/// truncating division of 256-bit magnitudes. LLVM provides no library
+/// implementation of 256-bit division for every target (e.g. wasm32), so it
+/// is done via binary long division.
+fn divRem(a: u256, b: u256) struct {q: u256, r: u256} {
+  var q: u256 = 0;
+  var r: u256 = 0;
+  var i: usize = 256;
+  while (i > 0) {
+    i -= 1;
+    r = (r << 1) | ((a >> @intCast(i)) & 1);
+    if (r >= b) {
+      r -= b;
+      q |= @as(u256, 1) << @intCast(i);
+    }
+  }
+  return .{.q = q, .r = r};
+}
 
 fn gcd(a: i128, b: i128) i128 {
   var x: u128 = @abs(a);

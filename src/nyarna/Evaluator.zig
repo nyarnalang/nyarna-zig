@@ -1449,13 +1449,17 @@ fn coerce(
         return value;
       },
       // if coercion to a numeric type has been generated, it is guaranteed that
-      // the target type contains all values of the input type, and has the
-      // same dimension.
+      // the target type contains all values of the input type, or the value is
+      // reinterpreted (see Expression.Reinterpret) and will be checked by the
+      // consumer (`scale`). The unit only applies to values of the same
+      // dimension.
       .numeric => |*numeric| {
-        const num = &value.data.num;
+        const num  = &value.data.num;
+        const unit = if (num.dim == numeric.dimension) num.cur_unit
+          else numeric.dimension.baseUnit();
         return (
           try self.ctx.values.numScalar(value.origin, numeric.dimension,
-            numeric, num.content, num.cur_unit)
+            numeric, num.content, unit)
         ).value();
       },
       // coercion from a Numeric type to its dimension, or reinterpretation

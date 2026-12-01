@@ -1,0 +1,28 @@
+=== Numeric target rounding errors
+--- input
+\declare:
+  Strict   = \Numeric(\Number, exp=0, rounding=error)
+  Length   = \Dimension(m=1u)
+  Duration = \Dimension(sec=1u)
+  Speed    = \Dimension(mps=1u)
+  Cm       = \Numeric(\Length, exp=-2, rounding=half_up)
+  strict = \func:
+    v: \Strict
+  :body:
+    \v
+  \end(func)
+  cm = \func:
+    v: \Cm
+  :body:
+    \v
+  \end(func)
+:relations:
+  \Length = \Speed * \Duration
+\end(declare)
+\strict(\mult(\Number(1234567890.123456789), \Number(1000000000.000000001)))
+\mult(\Number(1.5), 3, exp=0, rounding=error)
+--- errors:document
+22:9 - 22:76 RoundingNecessary
+  msg = 1234567890.123456789 * 1000000000.000000001
+23:1 - 23:46 RoundingNecessary
+  msg = 1.5 * 3

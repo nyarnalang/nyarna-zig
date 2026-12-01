@@ -303,11 +303,23 @@ pub const Matcher = struct {
 pub const NumericOp = struct {
   pub const Kind = enum {mult, div};
 
+  /// the result calculated from the relationships in scope. It is calculated
+  /// as soon as the operand types are known, since the call to `scale` may be
+  /// generated after the scope has ended.
+  pub const Resolved = struct {
+    result : *Type.Dimension,
+    /// the dimensions of the operands.
+    dims   : []*Type.Dimension,
+    /// additional factors from the relations' scaling factors.
+    factors: []model.Num,
+  };
+
   kind    : Kind,
-  /// for div, numerator and denominator.
+  /// for div, numerator and denominator. Reordered when resolved.
   operands: []*Node,
   exp     : ?*Node,
   rounding: ?*Node,
+  resolved: ?Resolved = null,
 
   pub fn node(self: *@This()) *Node {
     return Node.parent(self);

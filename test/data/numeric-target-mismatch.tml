@@ -1,0 +1,20 @@
+=== Numeric target mismatch
+--- input
+\declare:
+  Length   = \Dimension(m=1u)
+  Duration = \Dimension(sec=1u)
+  Speed    = \Dimension(mps=1u)
+  Cm       = \Numeric(\Length, exp=-2, rounding=half_up)
+  cm = \func:
+    v: \Cm
+  :body:
+    \v
+  \end(func)
+:relations:
+  \Length = \Speed * \Duration
+\end(declare)
+\cm(\div(1m, 2sec))
+--- errors:expr
+16:5 - 16:19 ExpectedExprOfTypeXGotY
+  main = Speed
+  other = input(9:8) Cm

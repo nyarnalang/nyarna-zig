@@ -117,6 +117,20 @@ fn roundingPolicy(v: *const model.Value.Enum) model.RoundingPolicy {
     model.RoundingPolicy, v.t.values.entries.items(.key)[v.index]).?;
 }
 
+/// describes the product calculated by scale, for error messages.
+fn productRepr(
+  eval   : *nyarna.Evaluator,
+  base   : *model.Value.NumScalar,
+  factors: *model.Value.List,
+) ![]const u8 {
+  var repr = try eval.ctx.global().print("{f}", .{base.formatter()});
+  for (factors.content.items) |item| {
+    repr = try eval.ctx.global().print(
+      "{s} * {f}", .{repr, item.data.num.formatter()});
+  }
+  return repr;
+}
+
 fn boolArg(v: *const model.Value.Enum) bool {
   return v.index == 1;
 }
@@ -791,10 +805,6 @@ pub const Impl = lib.Provider.Wrapper(struct {
   ) nyarna.Error!*model.Value {
     var prod = model.Num.Product.init(base.content);
     for (factors.content.items) |item| prod.mul(item.data.num.content);
-    var res = prod.finish() orelse {
-      eval.ctx.logger.OutOfRange(pos, eval.target_type, "<overflow>");
-      return try eval.ctx.values.poison(pos);
-    };
     const numeric: ?*const model.Type.Numeric =
       switch (eval.target_type.named.data) {
         .numeric => |*n| n,
@@ -802,24 +812,19 @@ pub const Impl = lib.Provider.Wrapper(struct {
       };
     const eff_exp: ?i8 = if (exp) |e| @intCast(intArg(e))
       else if (numeric) |n| n.exp else null;
-    if (eff_exp) |e| {
+    const res: ?model.Num.Result = if (eff_exp) |e| blk: {
       const policy = if (rounding) |r| roundingPolicy(r)
         else if (numeric) |n| n.rounding else .half_even;
-      const fit = if (res.inexact and policy == .@"error") .inexact
-        else res.num.fitDecimal(e, policy);
-      switch (fit) {
-        .ok       => res.inexact = false,
+      switch (prod.finishFitted(e, policy)) {
+        .ok       => |num| break :blk .{.num = num, .inexact = false},
         .inexact  => {
           eval.ctx.logger.RoundingNecessary(
-            pos, try eval.ctx.global().print("{f}", .{base.formatter()}));
+            pos, try productRepr(eval, base, factors));
           return try eval.ctx.values.poison(pos);
         },
-        .overflow => {
-          eval.ctx.logger.OutOfRange(pos, eval.target_type, "<overflow>");
-          return try eval.ctx.values.poison(pos);
-        },
+        .overflow => break :blk null,
       }
-    }
+    } else prod.finish();
     // a reinterpreted base has lost its unit when coerced to \This.
     return try eval.ctx.numAsValue(pos, res, base.cur_unit, eval.target_type);
   }

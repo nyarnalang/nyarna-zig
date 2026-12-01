@@ -3584,7 +3584,15 @@ pub fn tryInterpret(
       break :blk try self.ctx.createValueExpr(
         (try self.ctx.values.funcRef(input.pos, val)).value());
     },
-    .numeric_op        => |*no| self.tryInterpretNumericOp(no, stage),
+    // generating the call is deferred until an expected type may be known
+    // (see interpretWithTargetScalar()), the result is calculated now.
+    .numeric_op        => |*no| if (stage.kind == .intermediate) (
+      switch ((try self.numericOpPlan(no, stage)) orelse return null) {
+        .poison => try self.ctx.createValueExpr(
+          try self.ctx.values.poison(input.pos)),
+        .ok => null,
+      }
+    ) else self.tryInterpretNumericOp(no, stage, null),
     .output            => |*ou| self.tryInterpretOutput(ou, stage),
     // relations are processed by \declare and never yield anything.
     .relations         => try self.ctx.createValueExpr(
@@ -3636,15 +3644,7 @@ pub fn tryInterpret(
 /// the calculated result of a \mult or \div.
 const NumericOpPlan = union(enum) {
   poison,
-  ok: struct {
-    result  : *model.Type.Dimension,
-    /// the operands, possibly reordered.
-    operands: []*model.Node,
-    /// the dimensions of the operands.
-    dims    : []*model.Type.Dimension,
-    /// additional factors from the relations' scaling factors.
-    factors : []model.Num,
-  },
+  ok: model.Node.NumericOp.Resolved,
 };
 
 fn numericOpError(
@@ -3703,23 +3703,26 @@ fn literalDimension(
 }
 
 /// calculates the result dimension of a \mult or \div from the
-/// relationships between the operands' dimensions. Returns null if the
-/// operands' types are not known yet.
+/// relationships between the operands' dimensions, and stores it in the node
+/// (reordering its operands). Returns null if the operands' types are not
+/// known yet.
 fn numericOpPlan(
   self : *Interpreter,
   nop  : *model.Node.NumericOp,
   stage: Stage,
 ) !?NumericOpPlan {
+  if (nop.resolved) |r| return .{.ok = r};
   const types  = self.ctx.types();
   const number = &types.system.number.named.data.dimension;
   const pos    = nop.node().pos;
+  // the node may live in global storage (e.g. in a SchemaDef).
+  const alloc  = self.ctx.global();
   if (nop.operands.len == 0) {
     self.ctx.logger.MultWithoutFactors(pos);
     return .poison;
   }
-  const operands = try self.allocator().dupe(*model.Node, nop.operands);
-  const dims =
-    try self.allocator().alloc(*model.Type.Dimension, operands.len);
+  const operands = try alloc.dupe(*model.Node, nop.operands);
+  const dims = try alloc.alloc(*model.Type.Dimension, operands.len);
   var poison = false;
   for (operands, 0..) |op, i| {
     const t = (try self.probeType(op, stage, false)) orelse return null;
@@ -3780,7 +3783,7 @@ fn numericOpPlan(
             .found => |found| {
               list.items[i] = found.dim;
               _ = list.orderedRemove(j);
-              if (found.factor) |f| try factors.append(self.allocator(), f);
+              if (found.factor) |f| try factors.append(alloc, f);
               continue :reduce;
             },
             else => {},
@@ -3797,7 +3800,7 @@ fn numericOpPlan(
       const res = try self.relationships.div(types, dims[0], dims[1]);
       switch (res) {
         .found => |found| {
-          if (found.factor) |f| try factors.append(self.allocator(), f);
+          if (found.factor) |f| try factors.append(alloc, f);
           break :blk found.dim;
         },
         else => {
@@ -3807,12 +3810,13 @@ fn numericOpPlan(
       }
     },
   };
-  return .{.ok = .{
-    .result   = result,
-    .operands = operands,
-    .dims     = dims,
-    .factors  = factors.items,
-  }};
+  nop.operands = operands;
+  nop.resolved = .{
+    .result  = result,
+    .dims    = dims,
+    .factors = factors.items,
+  };
+  return .{.ok = nop.resolved.?};
 }
 
 /// the given operand as node with an expression of the target type,
@@ -3870,11 +3874,14 @@ fn typeFuncCall(
 }
 
 /// interprets \mult and \div into a call to `scale` of the result
-/// dimension.
+/// dimension. If `target` is given and based on the result dimension, `scale`
+/// of `target` is called instead, so that the result is rounded according to
+/// `target` without losing precision beforehand.
 fn tryInterpretNumericOp(
-  self : *Interpreter,
-  nop  : *model.Node.NumericOp,
-  stage: Stage,
+  self  : *Interpreter,
+  nop   : *model.Node.NumericOp,
+  stage : Stage,
+  target: ?*const model.Type.Numeric,
 ) nyarna.Error!?*model.Expression {
   const pos = nop.node().pos;
   const plan = switch ((try self.numericOpPlan(nop, stage)) orelse return null) {
@@ -3882,19 +3889,21 @@ fn tryInterpretNumericOp(
       try self.ctx.values.poison(pos)),
     .ok => |ok| ok,
   };
+  const result_t = if (target) |n| (
+    if (n.dimension == plan.result) n.typedef() else plan.result.typedef()
+  ) else plan.result.typedef();
   const types  = self.ctx.types();
   const number = types.system.number;
   var args: std.ArrayList(model.Node.UnresolvedCall.ProtoArg) = .empty;
   const alloc = self.allocator();
   const base = (
-    try self.numericOperand(
-      plan.operands[0], plan.dims[0], plan.result.typedef(), stage)
+    try self.numericOperand(nop.operands[0], plan.dims[0], result_t, stage)
   ) orelse return null;
   try args.append(alloc, .{
     .kind = .position, .content = base, .had_explicit_block_config = false,
   });
   switch (nop.kind) {
-    .mult => for (plan.operands[1..], plan.dims[1..]) |op, dim| {
+    .mult => for (nop.operands[1..], plan.dims[1..]) |op, dim| {
       const node = (
         try self.numericOperand(op, dim, number, stage)
       ) orelse return null;
@@ -3905,7 +3914,7 @@ fn tryInterpretNumericOp(
     .div => {
       const den = (
         try self.numericOperand(
-          plan.operands[1], plan.dims[1], plan.dims[1].typedef(), stage)
+          nop.operands[1], plan.dims[1], plan.dims[1].typedef(), stage)
       ) orelse return null;
       const inverted = try self.typeFuncCall(
         den.pos, plan.dims[1].typedef(), "invert", try alloc.dupe(
@@ -3939,8 +3948,7 @@ fn tryInterpretNumericOp(
     .kind = .{.named = "rounding"}, .content = r,
     .had_explicit_block_config = false,
   });
-  const call = try self.typeFuncCall(
-    pos, plan.result.typedef(), "scale", args.items);
+  const call = try self.typeFuncCall(pos, result_t, "scale", args.items);
   return try self.tryInterpret(call, stage);
 }
 
@@ -4805,6 +4813,14 @@ pub fn interpretWithTargetScalar(
       else => false,
     },
   });
+  // \mult and \div round directly to an expected Numeric type. If the
+  // dimensions don't match, the result has the calculated dimension and is
+  // reported by the caller, like an `.expression` node below.
+  if (input.data == .numeric_op) switch (spec.t.named.data) {
+    .numeric => |*n| return try self.tryInterpretNumericOp(
+      &input.data.numeric_op, stage, n),
+    else => {},
+  };
   switch (input.data) {
     .assign, .backend, .builtingen, .builtin_type, .capture, .definition,
     .funcgen, .import, .location, .map, .match, .matcher, .numeric_op,

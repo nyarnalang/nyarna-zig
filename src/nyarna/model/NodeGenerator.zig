@@ -350,11 +350,11 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
     .numeric_op => |*nop| {
       const operands = try self.allocator.alloc(*Node, nop.operands.len);
       for (nop.operands, 0..) |op, i| operands[i] = try self.copy(op);
-      return (
-        try self.numericOp(node.pos, nop.kind, operands,
-          if (nop.exp)      |e| try self.copy(e) else null,
-          if (nop.rounding) |r| try self.copy(r) else null)
-      ).node();
+      const ret = try self.numericOp(node.pos, nop.kind, operands,
+        if (nop.exp)      |e| try self.copy(e) else null,
+        if (nop.rounding) |r| try self.copy(r) else null);
+      ret.resolved = nop.resolved;
+      return ret.node();
     },
     .relations => |*rel| {
       const items =

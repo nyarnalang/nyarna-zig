@@ -1,0 +1,23 @@
+=== Numeric target rounding
+--- input
+\declare:
+  Even   = \Numeric(\Number, exp=0, rounding=half_even)
+  Length = \Dimension(m=1u, km=1000u)
+  Cm     = \Numeric(\Length, exp=-2, rounding=half_up)
+  even = \func:
+    v: \Even
+  :body:
+    \v
+  \end(func)
+  cm = \func:
+    v: \Cm
+  :body:
+    \v
+  \end(func)
+\end(declare)
+c: \even(\mult(\Number(1234567890.123456789), \Number(1000000000.000000001)))
+d: \cm(\div(1km, 3)) \cm(\mult(2km, 0.0012345))
+--- output
+
+c: 1234567890123456790
+d: 0.33333km 0.00247km
