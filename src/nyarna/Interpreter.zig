@@ -30,6 +30,7 @@ const last = @import("helpers.zig").last;
 
 pub const Relationships = @import("Interpreter/Relationships.zig");
 pub const Resolver      = @import("Interpreter/Resolver.zig");
+pub const Suffixes      = @import("Interpreter/Suffixes.zig");
 
 pub const Errors = error {
   referred_source_unavailable,
@@ -92,6 +93,7 @@ pub const Namespace = struct {
           .state = .local,
         });
       }
+      try intpr.registerSuffixes(sym);
       return true;
     }
   }
@@ -162,6 +164,8 @@ var_containers: std.ArrayList(ActiveVarContainer) = .empty,
 scopes: std.ArrayList(Mark) = .empty,
 /// the relationships between dimensions established in this module.
 relationships: Relationships = .{},
+/// the suffixes of the dimensions in scope.
+suffixes: Suffixes = .{},
 /// the implementation of builtin functions for this module, if any.
 builtin_provider: ?*const lib.Provider,
 /// the content of the current file, as specified by \library, \standalone or
@@ -259,6 +263,27 @@ pub fn resetSyms(self: *Interpreter, state: Mark) void {
     _ = self.scopes.pop();
   }
   self.relationships.removeDeeperThan(self.scopes.items.len);
+  self.suffixes.removeDeeperThan(self.scopes.items.len);
+}
+
+/// if the symbol names a dimension, puts its suffixes in scope.
+pub fn registerSuffixes(self: *Interpreter, sym: *model.Symbol) !void {
+  switch (sym.data) {
+    .@"type" => |t| try self.registerDimensionSuffixes(t),
+    else => {},
+  }
+}
+
+/// if the type is a dimension, puts its suffixes in scope.
+pub fn registerDimensionSuffixes(self: *Interpreter, t: model.Type) !void {
+  switch (t) {
+    .named => |named| switch (named.data) {
+      .dimension => |*d| try self.suffixes.add(
+        self.allocator(), d, self.scopeDepth()),
+      else => {},
+    },
+    .structural => {},
+  }
 }
 
 /// the depth of the innermost open scope.
@@ -3640,6 +3665,43 @@ fn numericOpError(
   }
 }
 
+/// the dimension of a literal operand of \mult or \div: Number if it has no
+/// suffix, else the dimension in scope that uses its suffix (or its inverse,
+/// see numeric-spec.md). Returns null if an error has been logged.
+fn literalDimension(
+  self: *Interpreter,
+  node: *model.Node,
+) !?*model.Type.Dimension {
+  const types  = self.ctx.types();
+  const number = &types.system.number.named.data.dimension;
+  const content = switch (node.data) {
+    .literal => |lit| lit.content,
+    else     => return number,
+  };
+  const parsed = switch (Parser.LiteralNumber.from(content)) {
+    .success => |p| p,
+    // reported when the literal is coerced.
+    .invalid, .too_large => return number,
+  };
+  if (parsed.suffix.len == 0) return number;
+  switch (try self.suffixes.lookup(self.allocator(), parsed.suffix)) {
+    .found => |f| return if (f.inverse != parsed.suffix_in_denominator) (
+      try types.inverseOf(f.dim)
+    ) else f.dim,
+    .none => {
+      self.ctx.logger.NoDimensionForSuffix(node.pos, parsed.suffix);
+      return null;
+    },
+    .ambiguous => |dims| {
+      const positions =
+        try self.allocator().alloc(model.Position, dims.len);
+      for (dims, 0..) |d, i| positions[i] = d.pos();
+      self.ctx.logger.AmbiguousSuffix(node.pos, positions);
+      return null;
+    },
+  }
+}
+
 /// calculates the result dimension of a \mult or \div from the
 /// relationships between the operands' dimensions. Returns null if the
 /// operands' types are not known yet.
@@ -3665,8 +3727,11 @@ fn numericOpPlan(
       .named => |named| switch (named.data) {
         .dimension => |*d| d,
         .numeric   => |*n| @constCast(n.dimension),
-        // TODO: look up the dimension via a literal's suffix.
-        .literal, .space => number,
+        .literal   => (try self.literalDimension(op)) orelse {
+          poison = true;
+          continue;
+        },
+        .space     => number,
         .poison => {
           poison = true;
           continue;
@@ -3751,17 +3816,18 @@ fn numericOpPlan(
 }
 
 /// the given operand as node with an expression of the target type,
-/// reinterpreting it if necessary.
+/// reinterpreting it if necessary. `dim` is the operand's dimension, which
+/// literals are coerced into.
 fn numericOperand(
   self  : *Interpreter,
   op    : *model.Node,
+  dim   : *model.Type.Dimension,
   target: model.Type,
   stage : Stage,
 ) !?*model.Node {
   const t = (try self.probeType(op, stage, false)) orelse return null;
   const expr = if (t.isNamed(.literal) or t.isNamed(.space)) (
-    (try self.associate(op,
-      self.ctx.types().system.number.predef(), stage)) orelse return null
+    (try self.associate(op, dim.typedef().predef(), stage)) orelse return null
   ) else (try self.tryInterpret(op, stage)) orelse return null;
   return try self.node_gen.expression(try self.reinterpretAs(expr, target));
 }
@@ -3821,16 +3887,17 @@ fn tryInterpretNumericOp(
   var args: std.ArrayList(model.Node.UnresolvedCall.ProtoArg) = .empty;
   const alloc = self.allocator();
   const base = (
-    try self.numericOperand(plan.operands[0], plan.result.typedef(), stage)
+    try self.numericOperand(
+      plan.operands[0], plan.dims[0], plan.result.typedef(), stage)
   ) orelse return null;
   try args.append(alloc, .{
     .kind = .position, .content = base, .had_explicit_block_config = false,
   });
   switch (nop.kind) {
-    .mult => for (plan.operands[1..]) |op| {
-      const node = (try self.numericOperand(op, number, stage)) orelse {
-        return null;
-      };
+    .mult => for (plan.operands[1..], plan.dims[1..]) |op, dim| {
+      const node = (
+        try self.numericOperand(op, dim, number, stage)
+      ) orelse return null;
       try args.append(alloc, .{
         .kind = .position, .content = node, .had_explicit_block_config = false,
       });
@@ -3838,7 +3905,7 @@ fn tryInterpretNumericOp(
     .div => {
       const den = (
         try self.numericOperand(
-          plan.operands[1], plan.dims[1].typedef(), stage)
+          plan.operands[1], plan.dims[1], plan.dims[1].typedef(), stage)
       ) orelse return null;
       const inverted = try self.typeFuncCall(
         den.pos, plan.dims[1].typedef(), "invert", try alloc.dupe(

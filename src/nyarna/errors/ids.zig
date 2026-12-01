@@ -102,7 +102,7 @@ pub const ScalarError = enum {
   UnknownResolver, UnknownUnique, UnknownPrototype, UnknownBuiltin,
   UnknownMemberType, DoesntHaveConstructor, InvalidNumber, NumberTooLarge,
   TooManyDecimals, FactorMustBePositive, InvalidFactor, InvalidExponent,
-  UnknownBackend, CircularImport,
+  UnknownBackend, CircularImport, NoDimensionForSuffix,
   UnknownMergeTarget, UnknownSyntaxToken, MissingTokenHandler,
 };
 
@@ -126,6 +126,9 @@ pub const PositionChainError = enum {
   /// emitted when types in \declare reference each other in a chain that
   /// cannot be made into a set of types.
   CircularType,
+  /// emitted when a literal's suffix is used by multiple dimensions in scope.
+  /// gives the positions of all of them.
+  AmbiguousSuffix,
 };
 
 pub const TypeError = enum {

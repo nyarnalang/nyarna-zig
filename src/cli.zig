@@ -67,7 +67,9 @@ pub fn main(init: std.process.Init) !void {
   const arena = init.arena;
 
   var stdout_buffer: [4096]u8 = undefined;
-  var stdout_impl = std.Io.File.stdout().writer(io, &stdout_buffer);
+  // streaming, so that output is appended if stdout is a file opened for
+  // appending (a positional writer would write at offset 0).
+  var stdout_impl = std.Io.File.stdout().writerStreaming(io, &stdout_buffer);
   const stdout    = &stdout_impl.interface;
   var stderr_impl = std.Io.File.stderr().writerStreaming(io, &.{});
   const stderr    = &stderr_impl.interface;

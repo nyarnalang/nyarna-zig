@@ -558,6 +558,26 @@ pub fn execute(self: *CycleResolution) !void {
 
   try self.processor.firstStep();
   try self.processor.secondStep(self.intpr.allocator());
+
+  // dimensions have no dependencies. Their suffixes are put in scope before
+  // anything else so that literals in \mult and \div may use them anywhere
+  // in this \declare.
+  for (self.defs) |def| {
+    if (def.content.data == .gen_dimension) {
+      def.content.data = .{.expression = try self.intpr.interpret(def.content)};
+    }
+    switch (def.content.data) {
+      .expression => |expr| switch (expr.data) {
+        .value => |value| switch (value.data) {
+          .@"type" => |tv| try self.intpr.registerDimensionSuffixes(tv.t),
+          else => {},
+        },
+        else => {},
+      },
+      else => {},
+    }
+  }
+
   // third step: process components in reverse topological order.
 
   for (self.processor.components, 0..) |first_index, cmpt_index| {

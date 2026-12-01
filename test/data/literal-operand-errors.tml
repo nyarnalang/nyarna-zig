@@ -1,0 +1,39 @@
+=== Literal operand errors
+--- input:units
+\library()
+
+\declare:
+  Width = \Dimension(w=1u)
+:private:
+  Hidden = \Dimension(h=1u)
+\end(declare)
+--- input
+\declare:
+  Length = \Dimension(m=1u)
+  Mass = \Dimension(g=1u, m=1000u)
+  Money = \Dimension(EUR=1u, m=1000000u)
+  Alias = \Length
+\end(declare)
+\block:
+  \declare:
+    Temp = \Dimension(K=1u)
+  \end(declare)
+  inner: \mult(3K, 2)
+\end(block)
+\mult(3K, 2)
+\mult(3m, 2)
+\mult(3x, 2)
+\mult(3g, 2)
+\import(units)
+\mult(3h, 2)
+--- errors:expr
+23:7 - 23:9 NoDimensionForSuffix
+  repr = K
+24:7 - 24:9 AmbiguousSuffix
+  referenced = input(12:12)
+  referenced = input(13:10)
+  referenced = input(14:11)
+25:7 - 25:9 NoDimensionForSuffix
+  repr = x
+28:7 - 28:9 NoDimensionForSuffix
+  repr = h

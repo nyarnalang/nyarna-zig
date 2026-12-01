@@ -167,6 +167,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           "exponent must be an integer between -128 and 127",
         .UnknownBackend        => "unknown backend",
         .CircularImport        => "circular import of module",
+        .NoDimensionForSuffix  => "no dimension in scope has this suffix",
         .UnknownMergeTarget    => "unknown merge target",
         .UnknownSyntaxToken    => "unknown syntax token",
         .MissingTokenHandler   => "missing handler for token",
@@ -296,10 +297,21 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
     ) void {
       const self: *@This() = @fieldParentPtr("reporter", reporter);
       self.style(.{.bold}, "{f}", .{pos.startFormatter()});
-      self.renderError("{s}", .{@tagName(id)});
+      const ref_kind: []const u8 = switch (id) {
+        .CircularType => blk: {
+          self.renderError("{s}", .{@tagName(id)});
+          break :blk "referenced";
+        },
+        .AmbiguousSuffix => blk: {
+          self.renderError(
+            "the suffix of this literal is used by all of the following " ++
+            "dimensions in scope", .{});
+          break :blk "dimension defined";
+        },
+      };
       for (referenced) |ref| {
         self.writer.print(
-          "  {f} referenced here\n", .{ref.startFormatter()}
+          "  {f} {s} here\n", .{ref.startFormatter(), ref_kind}
         ) catch unreachable;
       }
     }
