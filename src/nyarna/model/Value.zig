@@ -229,6 +229,8 @@ pub const Record = struct {
 pub const Schema = struct {
   root   : model.SpecType,
   symbols: []*model.Symbol,
+  /// relationships between the schema's dimensions.
+  relationships: []const *const model.Relationship = &.{},
   /// The backend, if it exists, is a function that takes a value of type `root`
   /// as argument and returns a concatenation of \Output.
   ///
@@ -243,9 +245,10 @@ pub const Schema = struct {
 };
 
 pub const SchemaDef = struct {
-  defs    : []*Node.Definition,
-  root    : *Node,
-  backends: []*Node.Definition,
+  defs     : []*Node.Definition,
+  root     : *Node,
+  backends : []*Node.Definition,
+  relations: []Node.Relations.Item = &.{},
   /// This is the `val` capture on the backends block, if any.
   doc_var : ?Ast.VarDef,
   /// if this SchemaDef has already been instaniated, this is its instance.
@@ -257,8 +260,9 @@ pub const SchemaDef = struct {
 };
 
 pub const SchemaExt = struct {
-  defs    : []*Node.Definition,
-  backends: []*Node.Definition,
+  defs     : []*Node.Definition,
+  backends : []*Node.Definition,
+  relations: []Node.Relations.Item = &.{},
   /// see SchemaDef
   doc_var : ?Ast.VarDef,
 

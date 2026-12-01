@@ -51,6 +51,8 @@ interpreter: *Interpreter,
 /// the input is considered to be invalid.
 logger     : errors.Handler,
 public_syms: std.ArrayList(*model.Symbol),
+/// relationships that will be exported, see Interpreter.establishRelations().
+public_relationships: std.ArrayList(*const model.Relationship) = .empty,
 sm_impl    : ?SearchModuleImpl,
 ro_impl    : ?RegisterOptionsImpl,
 eo_impl    : ?EncOptionsImpl,
@@ -68,6 +70,7 @@ pub fn init(
   self.logger = .{.reporter = data.reporter};
   self.interpreter = try Interpreter.create(self, provider);
   self.public_syms = .empty;
+  self.public_relationships = .empty;
   self.sm_impl = sm_impl;
   self.ro_impl = ro_impl;
   self.eo_impl = eo_impl;

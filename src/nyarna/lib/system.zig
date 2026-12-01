@@ -252,12 +252,13 @@ pub const Impl = lib.Provider.Wrapper(struct {
   }
 
   pub fn declare(
-    intpr  : *Interpreter,
-    pos    : model.Position,
-    ns     : u15,
-    parent : ?model.Type,
-    public : ?*model.Node,
-    private: ?*model.Node,
+    intpr    : *Interpreter,
+    pos      : model.Position,
+    ns       : u15,
+    parent   : ?model.Type,
+    public   : ?*model.Node,
+    private  : ?*model.Node,
+    relations: ?*model.Node,
   ) nyarna.Error!*model.Node {
     var collector = DefCollector{.dt = intpr.ctx.types().definition()};
     for ([_]?*model.Node{public, private}) |item| {
@@ -271,10 +272,44 @@ pub const Impl = lib.Provider.Wrapper(struct {
     if (private) |pnode| {
       try collector.append(pnode, intpr, false, intpr.node_gen);
     }
+    // the relations block always yields a relations node.
+    const rnode = if (relations) |r| (
+      if (r.data == .relations) r else null
+    ) else null;
     var res = try CycleResolution.create(
-      intpr, collector.finish(), ns, parent);
+      intpr, collector.finish(), ns, parent, rnode);
     try res.execute();
     return intpr.node_gen.@"void"(pos);
+  }
+
+  pub fn mult(
+    intpr   : *Interpreter,
+    pos     : model.Position,
+    factors : *model.Node,
+    exp     : ?*model.Node,
+    rounding: ?*model.Node,
+  ) nyarna.Error!*model.Node {
+    const items = try intpr.node_gen.toVarargsItemList(factors);
+    const operands = try intpr.allocator().alloc(*model.Node, items.len);
+    for (items, 0..) |item, i| operands[i] = item.node;
+    return (
+      try intpr.node_gen.numericOp(pos, .mult, operands, exp, rounding)
+    ).node();
+  }
+
+  pub fn div(
+    intpr      : *Interpreter,
+    pos        : model.Position,
+    numerator  : *model.Node,
+    denominator: *model.Node,
+    exp        : ?*model.Node,
+    rounding   : ?*model.Node,
+  ) nyarna.Error!*model.Node {
+    const operands = try intpr.allocator().dupe(
+      *model.Node, &.{numerator, denominator});
+    return (
+      try intpr.node_gen.numericOp(pos, .div, operands, exp, rounding)
+    ).node();
   }
 
   pub fn @"for"(
@@ -744,18 +779,75 @@ pub const Impl = lib.Provider.Wrapper(struct {
   }
   pub const @"Numeric::sub" = @"Dimension::sub";
 
+  /// \mult and \div pass values of other dimensions, reinterpreted as
+  /// Number or \This.
   pub fn @"Dimension::scale"(
-    eval   : *nyarna.Evaluator,
-    pos    : model.Position,
-    base   : *model.Value,
-    factors: *model.Value.List,
+    eval    : *nyarna.Evaluator,
+    pos     : model.Position,
+    base    : *model.Value.NumScalar,
+    factors : *model.Value.List,
+    exp     : ?*model.Value.NumScalar,
+    rounding: ?*model.Value.Enum,
   ) nyarna.Error!*model.Value {
-    var prod = model.Num.Product.init(base.data.num.content);
+    var prod = model.Num.Product.init(base.content);
     for (factors.content.items) |item| prod.mul(item.data.num.content);
-    return try eval.ctx.numAsValue(
-      pos, prod.finish(), base.data.num.cur_unit, eval.target_type);
+    var res = prod.finish() orelse {
+      eval.ctx.logger.OutOfRange(pos, eval.target_type, "<overflow>");
+      return try eval.ctx.values.poison(pos);
+    };
+    const numeric: ?*const model.Type.Numeric =
+      switch (eval.target_type.named.data) {
+        .numeric => |*n| n,
+        else     => null,
+      };
+    const eff_exp: ?i8 = if (exp) |e| @intCast(intArg(e))
+      else if (numeric) |n| n.exp else null;
+    if (eff_exp) |e| {
+      const policy = if (rounding) |r| roundingPolicy(r)
+        else if (numeric) |n| n.rounding else .half_even;
+      const fit = if (res.inexact and policy == .@"error") .inexact
+        else res.num.fitDecimal(e, policy);
+      switch (fit) {
+        .ok       => res.inexact = false,
+        .inexact  => {
+          eval.ctx.logger.RoundingNecessary(
+            pos, try eval.ctx.global().print("{f}", .{base.formatter()}));
+          return try eval.ctx.values.poison(pos);
+        },
+        .overflow => {
+          eval.ctx.logger.OutOfRange(pos, eval.target_type, "<overflow>");
+          return try eval.ctx.values.poison(pos);
+        },
+      }
+    }
+    // a reinterpreted base has lost its unit when coerced to \This.
+    return try eval.ctx.numAsValue(pos, res, base.cur_unit, eval.target_type);
   }
   pub const @"Numeric::scale" = @"Dimension::scale";
+
+  /// the reciprocal of the value. Its unit is kept, but will be in the
+  /// denominator of the result.
+  pub fn @"Dimension::invert"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    value: *model.Value.NumScalar,
+  ) nyarna.Error!*model.Value {
+    if (value.content.isZero()) {
+      eval.ctx.logger.DivisionByZero(
+        pos, try eval.ctx.global().print("{f}", .{value.formatter()}));
+      return try eval.ctx.values.poison(pos);
+    }
+    var prod = model.Num.Product.init(.fromInt(1));
+    prod.div(value.content);
+    const dim = value.dim;
+    const inv = try eval.ctx.types().inverseOf(@constCast(dim));
+    // the suffixes of `inv` and its inverse are those of `dim`'s inverse and
+    // `dim`, see Type.Dimension.unitAt().
+    const unit = if (value.cur_unit < dim.suffixes.len) (
+      inv.suffixes.len + value.cur_unit
+    ) else value.cur_unit - dim.suffixes.len;
+    return try eval.ctx.numAsValue(pos, prod.finish(), unit, inv.typedef());
+  }
 
   /// the value as Number, optionally rounded.
   pub fn @"Dimension::value"(
@@ -1113,6 +1205,7 @@ pub const Checker = struct {
     .{"backend",         .keyword},
     .{"block",           .keyword},
     .{"builtin",         .keyword},
+    .{"div",             .keyword, .div},
     .{"for",             .keyword},
     .{"fragment",        .keyword},
     .{"highlighter",     .keyword},
@@ -1122,6 +1215,7 @@ pub const Checker = struct {
     .{"map",             .keyword},
     .{"match",           .keyword},
     .{"matcher",         .keyword, .matcher},
+    .{"mult",            .keyword, .mult},
     .{"standalone",      .keyword},
     .{"unroll",          .keyword},
   });

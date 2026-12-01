@@ -1,0 +1,43 @@
+=== Relationship scopes
+--- input
+\declare:
+  Length = \Dimension(m=1u)
+  Duration = \Dimension(sec=1u)
+  Time = \Dimension(s=1u)
+  Speed = \Dimension(mps=1u)
+  Area = \Dimension(sqm=1u)
+:relations:
+  \Length = \Speed * \Duration
+  \Area = \Length * \Length
+\end(declare)
+\block:
+  \declare:
+    L = \Length
+  :relations:
+    \L = \Speed * \Duration * 1000 {override}
+  \end(declare)
+  inner: \mult(\Speed(1mps), \Duration(2sec)) \div(\Length(10m), \Speed(5mps))
+\end(block)
+outer: \mult(\Speed(1mps), \Duration(2sec)) \div(\Length(10m), \Speed(5mps))
+\declare:
+:relations:
+  # hides all other relations of Length = Speed * Duration
+  \Length = \Speed * \Time {override}
+\end(declare)
+\declare:
+:relations:
+  # Speed * Duration is hidden, so this may be defined, but must not be
+  # exported since it would outlive the overriding relationship.
+  \Area = \Speed * \Duration {private}
+\end(declare)
+hiding: \mult(\Speed(1mps), \Time(2s)) \mult(\Speed(2mps), \Duration(3sec))
+\mult(\Length(2m), \Length(3m))
+--- output
+
+
+inner: 2000m 0.002sec
+outer: 2m 2sec
+
+
+hiding: 2m 6sqm
+6sqm

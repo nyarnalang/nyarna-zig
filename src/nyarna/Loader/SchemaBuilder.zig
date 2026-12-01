@@ -86,6 +86,10 @@ const BackendBuilder = struct {
 
 loader    : nyarna.Loader,
 defs      : std.ArrayList(*model.Node.Definition),
+/// relations of the SchemaDef and the SchemaExts. Each of them is a separate
+/// block.
+relations : std.ArrayList(model.Node.Relations.Item),
+num_blocks: u32,
 root      : *model.Node,
 /// set if a backend name has been given. used to identify relevant backend
 /// definitions.
@@ -101,7 +105,10 @@ pub fn create(
   try ret.loader.init(data, null, null, null, null);
   ret.defs = .empty;
   ret.backends = .empty;
+  ret.relations = .empty;
+  ret.num_blocks = 0;
   try ret.defs.appendSlice(ret.loader.interpreter.allocator(), base.defs);
+  try ret.pushRelations(base.relations);
   ret.root = base.root;
   ret.b_name = null;
   if (backend) |nv| {
@@ -127,6 +134,19 @@ pub fn destroy(self: *SchemaBuilder) void {
 
 fn ip(self: *SchemaBuilder) *nyarna.Interpreter {
   return self.loader.interpreter;
+}
+
+fn pushRelations(
+  self : *SchemaBuilder,
+  items: []model.Node.Relations.Item,
+) !void {
+  if (items.len == 0) return;
+  for (items) |item| {
+    var copy = item;
+    copy.block = self.num_blocks;
+    try self.relations.append(self.ip().allocator(), copy);
+  }
+  self.num_blocks += 1;
 }
 
 fn pushBackend(
@@ -164,7 +184,7 @@ fn procBackend(
     .start     = model.Cursor.unknown(),
     .command   = undefined,
     .fullast   = false,
-    .sym_start = self.ip().symbols.items.len,
+    .sym_start = try self.ip().markSyms(),
     .capture   = &.{},
   };
 
@@ -263,7 +283,8 @@ fn procBackend(
   // instantiate the functions so that they may be referred to in the output
   // expressions.
   var dres =
-    try CycleResolution.create(self.ip(), builder.funcs.items, 0, null);
+    try CycleResolution.create(
+      self.ip(), builder.funcs.items, 0, null, null);
   try dres.execute();
 
   // ensure that CycleResolution doesn't put additional variables in here,
@@ -474,6 +495,7 @@ pub fn pushExt(
       try self.defs.append(self.ip().allocator(), def);
     }
   }
+  try self.pushRelations(ext.relations);
   if (self.b_name) |name| for (ext.backends) |b| {
     if (std.mem.eql(u8, b.name.content, name)) {
       _ = try self.pushBackend(b.content, ext.doc_var);
@@ -490,15 +512,21 @@ pub fn finalize(
   defer if (self.loader.logger.count > 0) {
     self.loader.data.seen_error = true;
   };
-  var dres = try CycleResolution.create(self.ip(), self.defs.items, 0, null);
+  const relations = if (self.relations.items.len > 0) (
+    (try self.ip().node_gen.relations(pos, self.relations.items)).node()
+  ) else null;
+  var dres = try CycleResolution.create(
+    self.ip(), self.defs.items, 0, null, relations);
   try dres.execute();
   const expr = try self.ip().interpretAs(
     self.root, self.loader.ctx().types().@"type"().predef());
   switch ((try self.loader.ctx().evaluate(expr)).data) {
     .@"type" => |*tv| {
-      return try self.loader.ctx().values.schema(
+      const schema = try self.loader.ctx().values.schema(
         pos, tv.t.at(tv.value().origin), self.loader.public_syms.items,
         try self.procBackend(tv.t.at(tv.value().origin)));
+      schema.relationships = self.loader.public_relationships.items;
+      return schema;
     },
     .poison => return null,
     else => unreachable,

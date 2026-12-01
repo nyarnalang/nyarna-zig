@@ -226,6 +226,15 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .DuplicateMatchType  => " has been given previously",
         .MergeSubjectsIncompatible => " is not the same kind as the merge target",
         .DuplicateProtosyms  => " already has its symbols declared",
+        .RelationshipConflict =>
+          " conflicts with an existing relationship",
+        .OverrideInSameBlock =>
+          " overrides a relationship of the same block",
+        .OverriddenLivesShorter =>
+          " overrides a relationship that does not live as long",
+        .OutlivesHidingRelationship =>
+          " would outlive the relationship that hides one of its relations",
+        .RelationHidden => " has been hidden by an overriding relationship",
       };
 
       const entity_name: []const u8 = switch (id) {
@@ -245,6 +254,9 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .DuplicateMatchType  => "type",
         .MergeSubjectsIncompatible => "merge input",
         .DuplicateProtosyms  => "prototype",
+        .RelationshipConflict, .OverrideInSameBlock, .OverriddenLivesShorter,
+        .OutlivesHidingRelationship => "relationship",
+        .RelationHidden => "relation",
       };
 
       const prev_kind: []const u8 = switch (id) {
@@ -263,6 +275,10 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .DuplicateMatchType  => "here",
         .MergeSubjectsIncompatible => "merge target",
         .DuplicateProtosyms  => "previous declaration",
+        .RelationshipConflict, .OverrideInSameBlock,
+        .OverriddenLivesShorter => "other relationship",
+        .OutlivesHidingRelationship, .RelationHidden =>
+          "overriding relationship",
       };
 
       self.renderError("{s} '{s}'{s}", .{entity_name, repr, msg});
@@ -410,6 +426,10 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .NotADimension => {
           self.renderError("not a dimension: {f}", .{main});
         },
+        .NoRelation => {
+          self.renderError("no relation defined between {f} and {f}",
+            .{main, types[1].t.formatter()});
+        },
         .UnfitForMapFunction => {
           self.renderError(
             "expected callable that takes either a single argument or " ++
@@ -477,6 +497,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .IndexError => self.renderError("index error: {s}", .{msg}),
         .RoundingNecessary => self.renderError(
           "rounding policy set to `error`, but {s} must be rounded", .{msg}),
+        .DivisionByZero => self.renderError("division by zero: {s}", .{msg}),
         .NodePrematurelyProcessed =>
           self.renderError(
             "Node of kind {s} is either not a valid definition subject at all or" ++

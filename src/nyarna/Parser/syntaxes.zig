@@ -897,3 +897,357 @@ pub const SymbolDefs = struct {
     }
   }
 };
+/// syntax of the relations block of \declare, \SchemaDef and \SchemaExt. Each
+/// line defines a relationship:
+///
+///   <dim> = <dim> * <dim> [* <factor> | / <denominator>] [{override|private}]
+///
+/// The factor is the text after the second `*`, which will be parsed as
+/// numeric literal. A lone `/ <denominator>` defines the factor
+/// `1 / <denominator>`.
+pub const RelationDefs = struct {
+  const State = *const fn(
+    self: *RelationDefs,
+    pos : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action;
+
+  const Processor = SpecialSyntax.Processor;
+  const Item      = model.Node.Relations.Item;
+
+  intpr    : *Interpreter,
+  source   : *const model.Source,
+  proc     : Processor,
+  state    : State,
+  produced : std.ArrayList(Item),
+  last_item: model.Position,
+  // ----- current line ------
+  start       : model.Cursor,
+  /// end of the last item that is not whitespace.
+  end         : model.Cursor,
+  sides       : [3]*model.Node = undefined,
+  num_sides   : usize = 0,
+  /// position of the `*` or `/` starting the factor.
+  factor_op   : ?model.Position = null,
+  factor_start: ?model.Cursor   = null,
+  factor_end  : model.Cursor    = undefined,
+  flag        : ?model.Position = null,
+  flag_kind   : model.Node.Relations.Flag = undefined,
+  // -------------------------
+
+  pub fn syntax() SpecialSyntax {
+    return .{
+      .init = init,
+      .comments_include_newline = false,
+    };
+  }
+
+  fn init(
+    intpr : *Interpreter,
+    source: *const model.Source,
+  ) std.mem.Allocator.Error!*Processor {
+    const ret = try intpr.allocator().create(RelationDefs);
+    ret.* = .{
+      .intpr     = intpr,
+      .source    = source,
+      .proc      = .{
+        .push   = push,
+        .finish = finish,
+      },
+      .state     = initial,
+      .produced  = .empty,
+      .last_item = model.Position.intrinsic(),
+      .start     = undefined,
+      .end       = undefined,
+    };
+    return &ret.proc;
+  }
+
+  fn logger(self: *RelationDefs) *errors.Handler {
+    return self.intpr.ctx.logger;
+  }
+
+  fn reset(self: *RelationDefs) void {
+    self.num_sides    = 0;
+    self.factor_op    = null;
+    self.factor_start = null;
+    self.flag         = null;
+  }
+
+  /// reports an illegal item and skips the rest of the line.
+  fn illegal(
+    self    : *RelationDefs,
+    pos     : model.Position,
+    expected: []const errors.WrongItemError.ItemDescr,
+    item    : SpecialSyntax.Item,
+  ) ?Processor.Action {
+    const got: errors.WrongItemError.ItemDescr = switch (item) {
+      .literal      => .{.token = .identifier},
+      .space        => .{.token = .space},
+      .escaped      => .{.token = .escape},
+      .special_char => |c| .{.character = c},
+      .node         => .node,
+      .newlines     => .{.token = .ws_break},
+      .block_header => unreachable,
+    };
+    if (item == .newlines) {
+      self.logger().PrematureToken(pos, expected, got);
+      self.reset();
+      self.state = initial;
+    } else {
+      self.logger().IllegalItem(pos, expected, got);
+      self.state = skipLine;
+    }
+    return .none;
+  }
+
+  fn initial(
+    self: *RelationDefs,
+    pos : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    switch (item) {
+      .space, .newlines => return .none,
+      .node => |node| {
+        self.start = pos.start;
+        self.sides[0] = node;
+        self.num_sides = 1;
+        self.state = afterSide;
+        return .none;
+      },
+      else => {
+        self.start = pos.start;
+        return self.illegal(pos, &.{.node}, item);
+      },
+    }
+  }
+
+  fn atSide(
+    self: *RelationDefs,
+    pos : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    switch (item) {
+      .space => return .none,
+      .node  => |node| {
+        self.sides[self.num_sides] = node;
+        self.num_sides += 1;
+        self.state = afterSide;
+        return .none;
+      },
+      else => return self.illegal(pos, &.{.node}, item),
+    }
+  }
+
+  fn afterSide(
+    self: *RelationDefs,
+    pos : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    const expected: []const errors.WrongItemError.ItemDescr =
+      switch (self.num_sides) {
+        1 => &.{.{.character = '='}},
+        2 => &.{.{.character = '*'}},
+        else => &.{
+          .{.character = '*'}, .{.character = '/'}, .{.character = '{'},
+          .{.token = .ws_break},
+        },
+      };
+    switch (item) {
+      .space => return .none,
+      .special_char => |c| switch (c) {
+        '=' => if (self.num_sides == 1) {
+          self.state = atSide;
+          return .none;
+        },
+        '*' => if (self.num_sides == 2) {
+          self.state = atSide;
+          return .none;
+        } else if (self.num_sides == 3) {
+          self.factor_op = pos;
+          self.state = atFactor;
+          return .none;
+        },
+        '/' => if (self.num_sides == 3) {
+          self.factor_op = pos;
+          self.state = atFactor;
+          return .none;
+        },
+        '{' => if (self.num_sides == 3) {
+          self.state = flags;
+          return .none;
+        },
+        else => {},
+      },
+      .newlines => if (self.num_sides == 3) {
+        try self.finishLine();
+        self.state = initial;
+        return .none;
+      },
+      else => {},
+    }
+    return self.illegal(pos, expected, item);
+  }
+
+  fn atFactor(
+    self: *RelationDefs,
+    pos : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    switch (item) {
+      .space => return .none,
+      .literal => {},
+      .special_char => |c| if (c == '{') {
+        if (self.factor_start == null) {
+          return self.illegal(
+            pos, &.{.{.token = .identifier}}, item);
+        }
+        self.state = flags;
+        return .none;
+      },
+      .newlines => {
+        if (self.factor_start == null) {
+          return self.illegal(
+            pos, &.{.{.token = .identifier}}, item);
+        }
+        try self.finishLine();
+        self.state = initial;
+        return .none;
+      },
+      else => return self.illegal(pos, &.{.{.token = .identifier}}, item),
+    }
+    if (self.factor_start == null) self.factor_start = pos.start;
+    self.factor_end = pos.end;
+    return .none;
+  }
+
+  fn flags(
+    self: *RelationDefs,
+    pos : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    switch (item) {
+      .space => return .none,
+      .literal => |id| {
+        const kind: model.Node.Relations.Flag =
+          switch (std.hash.Adler32.hash(id)) {
+            std.hash.Adler32.hash("override") => .override,
+            std.hash.Adler32.hash("private")  => .private,
+            else => {
+              self.logger().UnknownFlag(pos, id);
+              return .none;
+            },
+          };
+        if (self.flag) |prev| {
+          self.logger().SurplusFlags(model.Position{
+            .source = prev.source, .start = prev.start, .end = pos.end,
+          });
+        } else {
+          self.flag      = pos;
+          self.flag_kind = kind;
+        }
+        return .none;
+      },
+      .special_char => |c| switch (c) {
+        ',' => return .none,
+        '}' => {
+          self.state = afterFlags;
+          return .none;
+        },
+        else => {},
+      },
+      else => {},
+    }
+    return self.illegal(
+      pos, &.{.{.token = .identifier}, .{.character = '}'}}, item);
+  }
+
+  fn afterFlags(
+    self: *RelationDefs,
+    pos : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    switch (item) {
+      .space => return .none,
+      .newlines => {
+        try self.finishLine();
+        self.state = initial;
+        return .none;
+      },
+      else => return self.illegal(pos, &.{.{.token = .ws_break}}, item),
+    }
+  }
+
+  fn skipLine(
+    self: *RelationDefs,
+    _   : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    if (item == .newlines) {
+      self.reset();
+      self.state = initial;
+    }
+    return .none;
+  }
+
+  fn finishLine(self: *RelationDefs) std.mem.Allocator.Error!void {
+    defer self.reset();
+    const factor: ?*model.Node.Literal = if (self.factor_start) |fstart| blk: {
+      const op = self.factor_op.?;
+      const text = self.source.content[
+        fstart.byte_offset..self.factor_end.byte_offset];
+      // `/ y` is the factor `1 / y`.
+      const by_div =
+        self.source.content[op.start.byte_offset] == '/';
+      const content = if (by_div) (
+        try self.intpr.ctx.global().print("1/{s}", .{text})
+      ) else try self.intpr.ctx.global().dupe(u8, text);
+      break :blk try self.intpr.node_gen.literal(
+        self.source.between(
+          if (by_div) op.start else fstart, self.factor_end),
+        .text, content);
+    } else null;
+    try self.produced.append(self.intpr.allocator(), .{
+      .pos    = self.source.between(self.start, self.end),
+      .lhs    = self.sides[0],
+      .rhs1   = self.sides[1],
+      .rhs2   = self.sides[2],
+      .factor = factor,
+      .flag   = if (self.flag) |fpos| .{
+        .kind = self.flag_kind, .pos = fpos,
+      } else null,
+    });
+  }
+
+  fn push(
+    p   : *Processor,
+    pos : model.Position,
+    item: SpecialSyntax.Item,
+  ) nyarna.Error!Processor.Action {
+    const self: *RelationDefs = @fieldParentPtr("proc", p);
+    self.last_item = pos;
+    switch (item) {
+      .space, .newlines => {},
+      else => self.end = pos.end,
+    }
+    while (true) if (try self.state(self, pos, item)) |action| return action;
+  }
+
+  fn finish(
+    p     : *Processor,
+    source: *const model.Source,
+    start : model.Cursor,
+  ) nyarna.Error!*model.Node {
+    const self: *RelationDefs = @fieldParentPtr("proc", p);
+    if (self.state != initial) {
+      _ = try p.push(
+        p, self.last_item.after(), SpecialSyntax.Item{.newlines = 1});
+    }
+    const pos = if (self.produced.items.len > 0) (
+      source.between(start, last(self.produced.items).pos.end)
+    ) else source.at(start);
+    return (
+      try self.intpr.node_gen.relations(pos, self.produced.items)
+    ).node();
+  }
+};

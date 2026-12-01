@@ -1,11 +1,15 @@
 const std = @import("std");
 
 pub const locations      = @import("model/locations.zig");
+pub const Expression     = @import("model/Expression.zig");
 pub const Iterator       = @import("model/Iterator.zig");
 pub const Node           = @import("model/Node.zig");
 pub const NodeGenerator  = @import("model/NodeGenerator.zig");
+pub const Num            = @import("model/Num.zig");
+pub const Relationship   = @import("model/Relationship.zig");
 pub const Type           = @import("model/types.zig").Type;
 pub const Symbol         = @import("model/Symbol.zig");
+pub const Value          = @import("model/Value.zig");
 pub const ValueGenerator = @import("model/ValueGenerator.zig");
 
 const fmt       = @import("fmt.zig");
@@ -458,22 +462,18 @@ pub const Prototype = enum {
   }
 };
 
-pub const Expression = @import("model/Expression.zig");
-
-pub const Num = @import("model/Num.zig");
-
 /// how values are rounded. The order must match the values of the
 /// RoundingPolicy enum in system.ny.
 pub const RoundingPolicy = enum {
   floor, ceil, half_up, half_down, half_even, zero, @"error",
 };
 
-pub const Value = @import("model/Value.zig");
-
 /// A module represents a loaded file.
 pub const Module = struct {
   /// exported symbols
   symbols: []*Symbol,
+  /// exported relationships
+  relationships: []const *const Relationship = &.{},
   /// a module's root is a function that, when called with arguments for the
   /// module's parameters, returns the module's content value. libraries have
   /// no root function.

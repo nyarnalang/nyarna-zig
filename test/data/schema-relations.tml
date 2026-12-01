@@ -1,0 +1,32 @@
+=== Schema relations
+--- input:Plan
+\standalone(schema=\import(Schema))
+
+\SchemaDef(root=\Plan):
+  Length = \Dimension(m=1u)
+  Area = \Dimension(sqm=1u)
+  Plan = \Record:
+    w, h: \Length
+  \end(Record)
+:relations:
+  \Area = \Length * \Length
+:backends:|\doc|
+  txt = \backend:
+  :body:
+    \Output(name=, body=\mult(\doc::root::w, \doc::root::h))
+  \end(backend)
+\end(SchemaDef)
+--- input:Ext
+\fragment(\SchemaExt)
+
+\SchemaExt:
+  Volume = \Dimension(cbm=1u)
+:relations:
+  \Volume = \Area * \Length
+\end(SchemaExt)
+--- input
+\standalone(schema = \import(Plan)::use(txt, extensions=\import(Ext)))
+
+\Plan(\Length(3m), \div(\mult(\Area(10sqm), \Length(1m)), \Area(5sqm)))
+--- output
+6sqm

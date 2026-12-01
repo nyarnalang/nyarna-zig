@@ -29,7 +29,9 @@ pub const GenericParserError = enum {
   BackendOutsideSchemaDef, InvalidCollector, UnexpectedCaptureVars,
   SuperfluousSubscript, MissingSubscript, NonPositionalSubscript,
   MergeNotAllowedHere, CannotMergeThisDefinitionKind,  MultipleBlockConfigs,
-  MissingBlockName,
+  MissingBlockName, InvalidRelationSide, RelationOnNumber,
+  DimensionOnBothSides, InverseIsSquare, NothingToOverride,
+  MultWithoutFactors,
 };
 
 pub const WrongItemError = enum {
@@ -115,7 +117,9 @@ pub const PreviousOccurenceError = enum {
   MissingEndCommand, CannotAssignToConst, DuplicateEnumValue,
   MultipleModuleKinds, DuplicateMappingKey, DuplicateSuffix,
   DuplicateBlockVar, DuplicateMatchType,
-  MergeSubjectsIncompatible, DuplicateProtosyms,
+  MergeSubjectsIncompatible, DuplicateProtosyms, RelationshipConflict,
+  OverrideInSameBlock, OverriddenLivesShorter, OutlivesHidingRelationship,
+  RelationHidden,
 };
 
 pub const PositionChainError = enum {
@@ -179,6 +183,8 @@ pub const TypeError = enum {
    HasNoParameters,
    /// gives one type.
    NotADimension,
+   /// gives two types: the dimensions for which no relation exists.
+   NoRelation,
 };
 
 pub const ConstructionError = enum {
@@ -189,7 +195,7 @@ pub const ConstructionError = enum {
 
 pub const RuntimeError = enum {
   IndexError, NodePrematurelyProcessed, MismatchedListLengths, InvalidEmptyArg,
-  RoundingNecessary,
+  RoundingNecessary, DivisionByZero,
 };
 
 pub const SystemNyError = enum {

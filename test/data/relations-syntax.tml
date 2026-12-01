@@ -1,0 +1,52 @@
+=== Relations syntax
+--- input
+\declare:
+:relations:
+  \A = \B * \C::Inverse * 10 / 36
+  # comment
+  \A = \B*\C / 3 {override}
+  \A = \B * \B {private}
+\end(declare)
+--- rawast
++RCALL
+  =SYMREF .std.system.declare
+  >ARG namespace
+  =VOID
+  >ARG public
+  =VOID
+  >ARG private
+  =VOID
+  >ARG relations
+  +AST
+    +RELATIONS
+      +RELATION
+        =SYMREF [0]A
+        >=
+        =SYMREF [0]B
+        >*
+        +ACCESS
+          >SUBJECT
+          =SYMREF [0]C
+          >NAME
+          =LIT text "Inverse"
+        -ACCESS
+        >FACTOR 10 / 36
+      -RELATION
+      +RELATION override
+        =SYMREF [0]A
+        >=
+        =SYMREF [0]B
+        >*
+        =SYMREF [0]C
+        >FACTOR 1/3
+      -RELATION
+      +RELATION private
+        =SYMREF [0]A
+        >=
+        =SYMREF [0]B
+        >*
+        =SYMREF [0]B
+      -RELATION
+    -RELATIONS
+  -AST
+-RCALL

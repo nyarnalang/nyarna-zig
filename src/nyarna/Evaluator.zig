@@ -1290,6 +1290,8 @@ fn doEvaluate(
     .map           => |*map|        self.evalMap(map),
     .match         => |*match|      self.evalMatch(match),
     .output        => |*output|     self.evalOutput(output),
+    // the value is coerced into the expected type by evaluate().
+    .reinterpret   => |*r|          self.doEvaluate(r.inner),
     .sequence      => |seq|         self.evalSequence(expr, seq),
     .tg_concat     => |*tgc|
       self.evalGenUnary("concat", tgc, "InvalidInnerConcatType"),
@@ -1456,12 +1458,15 @@ fn coerce(
             numeric, num.content, num.cur_unit)
         ).value();
       },
-      // coercion from a Numeric type to its dimension.
+      // coercion from a Numeric type to its dimension, or reinterpretation
+      // of a value of another dimension (see Expression.Reinterpret). The
+      // unit only applies to values of the same dimension.
       .dimension => |*dim| {
         const num = &value.data.num;
+        const unit = if (num.dim == dim) num.cur_unit else dim.baseUnit();
         return (
           try self.ctx.values.numScalar(
-            value.origin, dim, null, num.content, num.cur_unit)
+            value.origin, dim, null, num.content, unit)
         ).value();
       },
       // other coercions can never happen.

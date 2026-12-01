@@ -28,7 +28,8 @@ const Types  = nyarna.Types;
 
 const last = @import("helpers.zig").last;
 
-pub const Resolver = @import("Interpreter/Resolver.zig");
+pub const Relationships = @import("Interpreter/Relationships.zig");
+pub const Resolver      = @import("Interpreter/Resolver.zig");
 
 pub const Errors = error {
   referred_source_unavailable,
@@ -88,7 +89,7 @@ pub const Namespace = struct {
         try intpr.symbols.append(intpr.allocator(), .{
           .ns    = @as(u15, @intCast(index)),
           .sym   = sym,
-          .alive = true,
+          .state = .local,
         });
       }
       return true;
@@ -146,7 +147,7 @@ type_namespaces: std.HashMapUnmanaged(model.Type, Namespace,
   model.Type.HashContext, std.hash_map.default_max_load_percentage) = .empty,
 /// Array of alternative syntaxes known to the interpreter [7.12].
 /// TODO: make this user-extensible
-syntax_registry: [2]syntaxes.SpecialSyntax,
+syntax_registry: [3]syntaxes.SpecialSyntax,
 /// convenience object to generate nodes using the interpreter's storage.
 node_gen: model.NodeGenerator,
 /// symbols declared in the source code. Each symbol is initially alive,
@@ -157,6 +158,10 @@ node_gen: model.NodeGenerator,
 symbols: std.ArrayList(model.Symbol.Definition) = .empty,
 /// length equals the current list of open levels whose type is FrameRoot.
 var_containers: std.ArrayList(ActiveVarContainer) = .empty,
+/// the marks of the currently open scopes, see markSyms().
+scopes: std.ArrayList(Mark) = .empty,
+/// the relationships between dimensions established in this module.
+relationships: Relationships = .{},
 /// the implementation of builtin functions for this module, if any.
 builtin_provider: ?*const lib.Provider,
 /// the content of the current file, as specified by \library, \standalone or
@@ -187,6 +192,7 @@ pub fn create(
     .syntax_registry = .{
       syntaxes.SymbolDefs.locations(),
       syntaxes.SymbolDefs.definitions(),
+      syntaxes.RelationDefs.syntax(),
     },
     .node_gen         = undefined,
     .builtin_provider = provider,
@@ -228,17 +234,80 @@ pub fn namespace(self: *Interpreter, ns: u15) *Namespace {
 
 pub const Mark = usize;
 
-pub fn markSyms(self: *Interpreter) Mark {
-  return self.symbols.items.len;
+/// opens a scope. All symbols registered until it is closed via resetSyms()
+/// belong to it.
+pub fn markSyms(self: *Interpreter) !Mark {
+  const ret = self.symbols.items.len;
+  try self.scopes.append(self.allocator(), ret);
+  return ret;
 }
 
+/// closes the scope opened by the markSyms() call that returned `state`.
+/// Removes its symbols and the relationships living in it.
 pub fn resetSyms(self: *Interpreter, state: Mark) void {
   for (self.symbols.items[state..]) |*ds| {
-    if (ds.alive) {
+    if (ds.state != .dead) {
       const ns = self.namespace(ds.ns);
       ns.data.shrinkRetainingCapacity(ns.data.count() - 1);
-      ds.alive = false;
+      ds.state = .dead;
     }
+  }
+  while (self.scopes.items.len > 0 and last(self.scopes.items).* > state) {
+    _ = self.scopes.pop();
+  }
+  if (self.scopes.items.len > 0 and last(self.scopes.items).* == state) {
+    _ = self.scopes.pop();
+  }
+  self.relationships.removeDeeperThan(self.scopes.items.len);
+}
+
+/// the depth of the innermost open scope.
+pub fn scopeDepth(self: *Interpreter) usize {
+  return self.scopes.items.len;
+}
+
+/// the depth of the scope the given symbol lives in. 0 if the symbol isn't
+/// in any open scope (e.g. symbols of the system module and of type
+/// namespaces), which means it lives as long as the module.
+pub fn symbolScopeDepth(self: *Interpreter, sym: *model.Symbol) usize {
+  const index = self.symbolIndex(sym) orelse return 0;
+  var depth = self.scopes.items.len;
+  while (depth > 0) : (depth -= 1) {
+    if (self.scopes.items[depth - 1] <= index) return depth;
+  }
+  return 0;
+}
+
+/// the index of the given living symbol in `symbols`, if it is there.
+fn symbolIndex(self: *Interpreter, sym: *model.Symbol) ?usize {
+  var i = self.symbols.items.len;
+  while (i > 0) {
+    i -= 1;
+    const ds = self.symbols.items[i];
+    if (ds.sym == sym and ds.state != .dead) return i;
+  }
+  return null;
+}
+
+/// registers a symbol imported from another module.
+fn registerImported(
+  self: *Interpreter,
+  ns  : *Namespace,
+  sym : *model.Symbol,
+) !void {
+  if (try ns.tryRegister(self, sym)) {
+    if (ns.index != null) last(self.symbols.items).state = .imported;
+  }
+}
+
+/// establishes relationships exported by another module.
+pub fn importRelationships(
+  self: *Interpreter,
+  rels: []const *const model.Relationship,
+) !void {
+  for (rels) |rel| {
+    _ = try self.relationships.establish(
+      self, rel, .{.anchor = self.scopeDepth()});
   }
 }
 
@@ -258,9 +327,10 @@ pub fn importModuleSyms(
   const ns = self.namespace(ns_index);
   for (module.symbols) |sym| {
     if (sym.parent_type) |ptype| {
-      _ = try (try self.type_namespace(ptype)).tryRegister(self, sym);
-    } else _ = try ns.tryRegister(self, sym);
+      try self.registerImported(try self.type_namespace(ptype), sym);
+    } else try self.registerImported(ns, sym);
   }
+  try self.importRelationships(module.relationships);
 }
 
 pub fn removeNamespace(self: *Interpreter, character: u21) void {
@@ -343,8 +413,9 @@ fn tryInterpretRootDef(
           .schema => |*sch| {
             schema = sch;
             for (sch.symbols) |sym| {
-              _ = try self.namespace(0).tryRegister(self, sym);
+              try self.registerImported(self.namespace(0), sym);
             }
+            try self.importRelationships(sch.relationships);
             break :blk sch.root.t;
           },
           .poison => break :blk self.ctx.types().poison(),
@@ -903,7 +974,7 @@ fn inspectForInput(
     ) |input| {
       if (!f_node.gen_vars and f_node.captures.len > 0) {
         f_node.gen_vars = true;
-        const mark = self.markSyms();
+        const mark = try self.markSyms();
         defer self.resetSyms(mark);
         const item_sym = try self.ctx.global().create(model.Symbol);
         item_sym.* = .{
@@ -1443,7 +1514,7 @@ pub fn tryInterpretFuncParams(
   };
 
   // resolve references to arguments inside body.
-  const mark = self.markSyms();
+  const mark = try self.markSyms();
   defer self.resetSyms(mark);
   const ns = &self.namespaces.items[func.params_ns];
   for (variables) |v| _ = try ns.tryRegister(self, v.sym());
@@ -1767,11 +1838,11 @@ pub fn tryInterpretHighlighter(
         }},
         .parent_type = null,
       };
-      const mark = self.markSyms();
+      const mark = try self.markSyms();
+      defer self.resetSyms(mark);
       if (try self.namespace(v.ns).tryRegister(self, sym)) {
         try Resolver.init(self, .{.kind = .intermediate}).resolve(
           renderer.content);
-        self.resetSyms(mark);
       }
     }
 
@@ -1946,7 +2017,7 @@ pub fn ensureMatchTypesPresent(
         };
         case.variable = .{.sym = &sym.data.variable};
         const ns = self.namespace(val.ns);
-        const mark = self.markSyms();
+        const mark = try self.markSyms();
         defer self.resetSyms(mark);
         if (try ns.tryRegister(self, sym)) {
           try Resolver.init(self, .{.kind = .intermediate}).resolve(
@@ -3488,7 +3559,11 @@ pub fn tryInterpret(
       break :blk try self.ctx.createValueExpr(
         (try self.ctx.values.funcRef(input.pos, val)).value());
     },
+    .numeric_op        => |*no| self.tryInterpretNumericOp(no, stage),
     .output            => |*ou| self.tryInterpretOutput(ou, stage),
+    // relations are processed by \declare and never yield anything.
+    .relations         => try self.ctx.createValueExpr(
+      try self.ctx.values.void(input.pos)),
     .resolved_access   => |*ra| self.tryInterpretRAccess(ra, stage),
     .resolved_symref   => |*rs| self.tryInterpretSymref(rs),
     .resolved_call     => |*rc| self.tryInterpretCall(rc, stage),
@@ -3531,6 +3606,416 @@ pub fn tryInterpret(
       return expr;
     },
   };
+}
+
+/// the calculated result of a \mult or \div.
+const NumericOpPlan = union(enum) {
+  poison,
+  ok: struct {
+    result  : *model.Type.Dimension,
+    /// the operands, possibly reordered.
+    operands: []*model.Node,
+    /// the dimensions of the operands.
+    dims    : []*model.Type.Dimension,
+    /// additional factors from the relations' scaling factors.
+    factors : []model.Num,
+  },
+};
+
+fn numericOpError(
+  self : *Interpreter,
+  pos  : model.Position,
+  res  : Relationships.Result,
+  left : *model.Type.Dimension,
+  right: *model.Type.Dimension,
+  op   : []const u8,
+) !void {
+  switch (res) {
+    .hidden => |rel| self.ctx.logger.RelationHidden(
+      try self.ctx.global().print("{f} {s} {f}", .{
+        left.typedef().formatter(), op, right.typedef().formatter(),
+      }), pos, rel.pos),
+    else => self.ctx.logger.NoRelation(
+      &.{left.typedef().at(pos), right.typedef().at(pos)}),
+  }
+}
+
+/// calculates the result dimension of a \mult or \div from the
+/// relationships between the operands' dimensions. Returns null if the
+/// operands' types are not known yet.
+fn numericOpPlan(
+  self : *Interpreter,
+  nop  : *model.Node.NumericOp,
+  stage: Stage,
+) !?NumericOpPlan {
+  const types  = self.ctx.types();
+  const number = &types.system.number.named.data.dimension;
+  const pos    = nop.node().pos;
+  if (nop.operands.len == 0) {
+    self.ctx.logger.MultWithoutFactors(pos);
+    return .poison;
+  }
+  const operands = try self.allocator().dupe(*model.Node, nop.operands);
+  const dims =
+    try self.allocator().alloc(*model.Type.Dimension, operands.len);
+  var poison = false;
+  for (operands, 0..) |op, i| {
+    const t = (try self.probeType(op, stage, false)) orelse return null;
+    const d: ?*model.Type.Dimension = switch (t) {
+      .named => |named| switch (named.data) {
+        .dimension => |*d| d,
+        .numeric   => |*n| @constCast(n.dimension),
+        // TODO: look up the dimension via a literal's suffix.
+        .literal, .space => number,
+        .poison => {
+          poison = true;
+          continue;
+        },
+        else => null,
+      },
+      .structural => null,
+    };
+    dims[i] = d orelse {
+      self.ctx.logger.NotADimension(&.{t.at(op.pos)});
+      poison = true;
+      continue;
+    };
+  }
+  if (poison) return .poison;
+
+  var factors: std.ArrayList(model.Num) = .empty;
+  const result = switch (nop.kind) {
+    .mult => blk: {
+      // to keep the unit, the only operand that isn't a Number becomes the
+      // base of the scale call.
+      var non_number: ?usize = null;
+      var count: usize = 0;
+      for (dims, 0..) |d, i| if (d != number) {
+        count += 1;
+        non_number = i;
+      };
+      if (count == 1) if (non_number) |index| {
+        const op = operands[index];
+        const d = dims[index];
+        var i = index;
+        while (i > 0) : (i -= 1) {
+          operands[i] = operands[i - 1];
+          dims[i] = dims[i - 1];
+        }
+        operands[0] = op;
+        dims[0] = d;
+      };
+      var list: std.ArrayList(*model.Type.Dimension) = .empty;
+      try list.appendSlice(self.allocator(), dims);
+      reduce: while (list.items.len > 1) {
+        for (0..list.items.len) |i| for (i + 1..list.items.len) |j| {
+          switch (
+            try self.relationships.mult(types, list.items[i], list.items[j])
+          ) {
+            .found => |found| {
+              list.items[i] = found.dim;
+              _ = list.orderedRemove(j);
+              if (found.factor) |f| try factors.append(self.allocator(), f);
+              continue :reduce;
+            },
+            else => {},
+          }
+        };
+        try self.numericOpError(pos,
+          try self.relationships.mult(types, list.items[0], list.items[1]),
+          list.items[0], list.items[1], "*");
+        return .poison;
+      }
+      break :blk list.items[0];
+    },
+    .div => blk: {
+      const res = try self.relationships.div(types, dims[0], dims[1]);
+      switch (res) {
+        .found => |found| {
+          if (found.factor) |f| try factors.append(self.allocator(), f);
+          break :blk found.dim;
+        },
+        else => {
+          try self.numericOpError(pos, res, dims[0], dims[1], "/");
+          return .poison;
+        },
+      }
+    },
+  };
+  return .{.ok = .{
+    .result   = result,
+    .operands = operands,
+    .dims     = dims,
+    .factors  = factors.items,
+  }};
+}
+
+/// the given operand as node with an expression of the target type,
+/// reinterpreting it if necessary.
+fn numericOperand(
+  self  : *Interpreter,
+  op    : *model.Node,
+  target: model.Type,
+  stage : Stage,
+) !?*model.Node {
+  const t = (try self.probeType(op, stage, false)) orelse return null;
+  const expr = if (t.isNamed(.literal) or t.isNamed(.space)) (
+    (try self.associate(op,
+      self.ctx.types().system.number.predef(), stage)) orelse return null
+  ) else (try self.tryInterpret(op, stage)) orelse return null;
+  return try self.node_gen.expression(try self.reinterpretAs(expr, target));
+}
+
+fn reinterpretAs(
+  self  : *Interpreter,
+  expr  : *model.Expression,
+  target: model.Type,
+) !*model.Expression {
+  if (
+    expr.expected_type.isNamed(.poison) or
+    self.ctx.types().lesserEqual(expr.expected_type, target)
+  ) return expr;
+  const ret = try self.ctx.global().create(model.Expression);
+  ret.* = .{
+    .pos           = expr.pos,
+    .data          = .{.reinterpret = .{.inner = expr}},
+    .expected_type = target,
+  };
+  return ret;
+}
+
+/// generates a node calling the function `name` in the namespace of `t`.
+fn typeFuncCall(
+  self: *Interpreter,
+  pos : model.Position,
+  t   : model.Type,
+  name: []const u8,
+  args: []model.Node.UnresolvedCall.ProtoArg,
+) !*model.Node {
+  const subject = try self.genValueNode(
+    (try self.ctx.values.@"type"(pos, t)).value());
+  const access = try self.node_gen.uAccess(pos, subject,
+    (try self.node_gen.literal(pos, .text, name)).node(), 0);
+  return (try self.node_gen.uCall(pos, .{
+    .target          = access.node(),
+    .proto_args      = args,
+    .first_block_arg = args.len,
+  })).node();
+}
+
+/// interprets \mult and \div into a call to `scale` of the result
+/// dimension.
+fn tryInterpretNumericOp(
+  self : *Interpreter,
+  nop  : *model.Node.NumericOp,
+  stage: Stage,
+) nyarna.Error!?*model.Expression {
+  const pos = nop.node().pos;
+  const plan = switch ((try self.numericOpPlan(nop, stage)) orelse return null) {
+    .poison => return try self.ctx.createValueExpr(
+      try self.ctx.values.poison(pos)),
+    .ok => |ok| ok,
+  };
+  const types  = self.ctx.types();
+  const number = types.system.number;
+  var args: std.ArrayList(model.Node.UnresolvedCall.ProtoArg) = .empty;
+  const alloc = self.allocator();
+  const base = (
+    try self.numericOperand(plan.operands[0], plan.result.typedef(), stage)
+  ) orelse return null;
+  try args.append(alloc, .{
+    .kind = .position, .content = base, .had_explicit_block_config = false,
+  });
+  switch (nop.kind) {
+    .mult => for (plan.operands[1..]) |op| {
+      const node = (try self.numericOperand(op, number, stage)) orelse {
+        return null;
+      };
+      try args.append(alloc, .{
+        .kind = .position, .content = node, .had_explicit_block_config = false,
+      });
+    },
+    .div => {
+      const den = (
+        try self.numericOperand(
+          plan.operands[1], plan.dims[1].typedef(), stage)
+      ) orelse return null;
+      const inverted = try self.typeFuncCall(
+        den.pos, plan.dims[1].typedef(), "invert", try alloc.dupe(
+          model.Node.UnresolvedCall.ProtoArg, &.{.{
+            .kind = .position, .content = den,
+            .had_explicit_block_config = false,
+          }}));
+      const expr = (try self.tryInterpret(inverted, stage)) orelse return null;
+      try args.append(alloc, .{
+        .kind    = .position,
+        .content = try self.node_gen.expression(
+          try self.reinterpretAs(expr, number)),
+        .had_explicit_block_config = false,
+      });
+    },
+  }
+  for (plan.factors) |f| {
+    const value = try self.ctx.values.numScalar(
+      pos, &number.named.data.dimension, null, f, 0);
+    try args.append(alloc, .{
+      .kind    = .position,
+      .content = try self.genValueNode(value.value()),
+      .had_explicit_block_config = false,
+    });
+  }
+  if (nop.exp) |exp| try args.append(alloc, .{
+    .kind = .{.named = "exp"}, .content = exp,
+    .had_explicit_block_config = false,
+  });
+  if (nop.rounding) |r| try args.append(alloc, .{
+    .kind = .{.named = "rounding"}, .content = r,
+    .had_explicit_block_config = false,
+  });
+  const call = try self.typeFuncCall(
+    pos, plan.result.typedef(), "scale", args.items);
+  return try self.tryInterpret(call, stage);
+}
+
+const RelationSide = struct {
+  dim: *model.Type.Dimension,
+  sym: *model.Symbol,
+};
+
+/// interprets a side of a relation, which must reference a dimension via a
+/// symbol (possibly via access, e.g. `\Duration::Inverse`).
+fn relationSide(self: *Interpreter, node: *model.Node) !?RelationSide {
+  try Resolver.init(self, .{.kind = .final}).resolve(node);
+  var cur = node;
+  const sym = while (true) switch (cur.data) {
+    .resolved_symref   => |rs| break rs.sym,
+    .resolved_access   => |ra| cur = ra.base,
+    .unresolved_access => |ua| cur = ua.subject,
+    else => {
+      self.ctx.logger.InvalidRelationSide(node.pos);
+      return null;
+    },
+  };
+  const expr = (
+    try self.associate(node, self.ctx.types().@"type"().predef(),
+      .{.kind = .final})
+  ) orelse return null;
+  const t = switch ((try self.ctx.evaluate(expr)).data) {
+    .@"type" => |tv| tv.t,
+    else     => return null,
+  };
+  switch (t) {
+    .named => |named| switch (named.data) {
+      .dimension => |*d| return .{.dim = d, .sym = sym},
+      .poison    => return null,
+      else       => {},
+    },
+    .structural => {},
+  }
+  self.ctx.logger.NotADimension(&.{t.at(node.pos)});
+  return null;
+}
+
+/// whether a relationship referencing the given symbol may be exported. The
+/// symbol must live in the module's outermost scope (depth 1 is the module's
+/// root level) and be imported or exported.
+fn exportable(self: *Interpreter, sym: *model.Symbol) bool {
+  if (self.symbolScopeDepth(sym) > 1) return false;
+  if (self.symbolIndex(sym)) |index| {
+    if (self.symbols.items[index].state == .imported) return true;
+  }
+  for (self.loader.public_syms.items) |item| if (item == sym) return true;
+  return false;
+}
+
+/// establishes the relationships defined in a relations block.
+pub fn establishRelations(
+  self: *Interpreter,
+  node: *model.Node.Relations,
+) !void {
+  const block_base = self.relationships.next_block;
+  var num_blocks: u32 = 0;
+  for (node.items) |*item| {
+    num_blocks = @max(num_blocks, item.block + 1);
+    try self.establishRelation(item, block_base + item.block);
+  }
+  self.relationships.next_block = block_base + num_blocks;
+}
+
+fn establishRelation(
+  self : *Interpreter,
+  item : *const model.Node.Relations.Item,
+  block: u32,
+) !void {
+  var sides: [3]RelationSide = undefined;
+  var ok = true;
+  for ([_]*model.Node{item.lhs, item.rhs1, item.rhs2}, 0..) |node, i| {
+    if (try self.relationSide(node)) |side| sides[i] = side else ok = false;
+  }
+  var factor = model.Num.fromInt(1);
+  if (item.factor) |lit| {
+    switch (Parser.LiteralNumber.from(lit.content)) {
+      .success => |num| if (num.suffix.len > 0) {
+        self.ctx.logger.InvalidNumber(lit.node().pos, lit.content);
+        ok = false;
+      } else if (num.num.numerator <= 0) {
+        self.ctx.logger.FactorMustBePositive(lit.node().pos, lit.content);
+        ok = false;
+      } else {
+        factor = num.num.canonical();
+      },
+      .invalid => {
+        self.ctx.logger.InvalidNumber(lit.node().pos, lit.content);
+        ok = false;
+      },
+      .too_large => {
+        self.ctx.logger.NumberTooLarge(lit.node().pos, lit.content);
+        ok = false;
+      },
+    }
+  }
+  if (!ok) return;
+  var prod = model.Num.Product.init(.fromInt(1));
+  prod.div(factor);
+  const inverse = prod.finish() orelse {
+    self.ctx.logger.NumberTooLarge(item.factor.?.node().pos,
+      item.factor.?.content);
+    return;
+  };
+
+  const rel = try self.ctx.global().create(model.Relationship);
+  rel.* = .{
+    .dims           = .{sides[0].dim, sides[1].dim, sides[2].dim},
+    .factor         = factor,
+    .inverse_factor = inverse.num,
+    .pos            = item.pos,
+  };
+  if (try Relationships.validate(rel, self.ctx.types())) |invalid| {
+    switch (invalid) {
+      .number         => self.ctx.logger.RelationOnNumber(item.pos),
+      .both_sides     => self.ctx.logger.DimensionOnBothSides(item.pos),
+      .inverse_square => self.ctx.logger.InverseIsSquare(item.pos),
+    }
+    return;
+  }
+
+  var anchor: usize = 0;
+  var exported = item.flag == null;
+  for (sides) |side| {
+    anchor = @max(anchor, self.symbolScopeDepth(side.sym));
+    if (!self.exportable(side.sym)) exported = false;
+  }
+  const established = try self.relationships.establish(self, rel, .{
+    .override = if (item.flag) |f| (
+      if (f.kind == .override) f.pos else null
+    ) else null,
+    .block    = block,
+    .anchor   = anchor,
+    .exported = exported,
+  });
+  if (established and exported) {
+    try self.loader.public_relationships.append(self.ctx.global(), rel);
+  }
 }
 
 pub fn interpret(
@@ -3717,11 +4202,13 @@ fn tryResolveIfCond(
             .parent_type = null,
           };
 
-          const mark = self.markSyms();
-          if (try self.namespace(cap.ns).tryRegister(self, sym)) {
-            try Resolver.init(self, .{.kind = .intermediate}).resolve(
-              ifn.then.root);
-            self.resetSyms(mark);
+          {
+            const mark = try self.markSyms();
+            defer self.resetSyms(mark);
+            if (try self.namespace(cap.ns).tryRegister(self, sym)) {
+              try Resolver.init(self, .{.kind = .intermediate}).resolve(
+                ifn.then.root);
+            }
           }
 
           break :blk .{.generated = &sym.data.variable};
@@ -3801,6 +4288,17 @@ pub fn probeType(
     },
     .definition    => return self.ctx.types().definition(),
     .expression    => |e| return e.expected_type,
+    .numeric_op    => |*nop| switch (
+      (try self.numericOpPlan(nop, stage)) orelse return null
+    ) {
+      .poison => {
+        // errors have been logged; don't log them again.
+        node.data = .poison;
+        return self.ctx.types().poison();
+      },
+      .ok => |ok| return ok.result.typedef(),
+    },
+    .relations     => return self.ctx.types().void(),
     .gen_prototype => return self.ctx.types().prototype(),
     .@"if"         => |*ifn| switch (try self.tryResolveIfCond(ifn, stage)) {
       .success => if (ifn.@"else") |en| {
@@ -4242,7 +4740,8 @@ pub fn interpretWithTargetScalar(
   });
   switch (input.data) {
     .assign, .backend, .builtingen, .builtin_type, .capture, .definition,
-    .funcgen, .import, .location, .map, .match, .matcher, .output,
+    .funcgen, .import, .location, .map, .match, .matcher, .numeric_op,
+    .output, .relations,
     .resolved_access, .resolved_symref, .resolved_call, .gen_concat, .gen_enum,
     .gen_intersection,
     .gen_list, .gen_map, .gen_dimension, .gen_numeric, .gen_optional,

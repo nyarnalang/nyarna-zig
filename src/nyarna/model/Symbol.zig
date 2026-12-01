@@ -74,6 +74,14 @@ pub const Definition = struct {
   /// symbol's namespace
   ns   : u15,
   sym  : *model.Symbol,
-  /// true if the symbol is currently alive.
-  alive: bool,
+  state: State,
+
+  pub const State = enum {
+    /// alive, defined in the current module.
+    local,
+    /// alive, imported from another module.
+    imported,
+    /// out of scope.
+    dead,
+  };
 };

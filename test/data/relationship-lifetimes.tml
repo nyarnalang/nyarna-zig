@@ -1,0 +1,43 @@
+=== Relationship lifetimes
+--- input
+\declare:
+  Length = \Dimension(m=1u)
+  V = \Dimension(v=1u)
+  W = \Dimension(w=1u)
+  X = \Dimension(x=1u)
+  Y = \Dimension(y=1u)
+  Z = \Dimension(z=1u)
+:relations:
+  \Length = \W * \Z
+\end(declare)
+\block:
+  \declare:
+    L = \Length
+  :relations:
+    \L = \X * \Y
+  \end(declare)
+  \declare:
+  :relations:
+    # the overridden relationship ends with the block
+    \Length = \X * \Y * 2 {override}
+  \end(declare)
+\end(block)
+\block:
+  \declare:
+    L = \Length
+  :relations:
+    \L = \W * \Y {override}
+  \end(declare)
+  \declare:
+  :relations:
+    # W * Z is hidden by a relationship that ends with the block
+    \V = \W * \Z {private}
+  \end(declare)
+\end(block)
+--- errors:expr
+22:5 - 22:37 OverriddenLivesShorter
+  repr = Length = X * Y
+  previous = input(17:5)
+34:5 - 34:27 OutlivesHidingRelationship
+  repr = V = W * Z
+  previous = input(29:5)

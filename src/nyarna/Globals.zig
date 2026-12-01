@@ -80,7 +80,9 @@ seen_error: bool = false,
 /// used to identify calls to these keywords (e.g. during schema extension)
 /// without calling them. Will be set during interpretation of system.ny
 system_keywords: struct {
+  div    : usize,
   matcher: usize,
+  mult   : usize,
 } = undefined,
 /// Nyarna syntax highlighter. can be used via \highlighter.
 nyarna_syntax: highlight.NyarnaSyntax,

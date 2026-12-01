@@ -87,7 +87,7 @@ pub fn formatBlockConfig(
     // TODO: user-define syntaxes
     try writer.print("syntax {s}", .{switch (def.index) {
       0 => @as([]const u8, "locations"), 1 => "definitions",
-      else => unreachable
+      2 => "relations", else => unreachable
     }});
   }
   try writer.writeByte('>');
@@ -393,10 +393,26 @@ pub fn IndentingFormatter(comptime T: type) type {
             try case_lvl.close();
           }
         },
+        .numeric_op => |nop| {
+          try lvl.arg(null, "{s}", .{@tagName(nop.kind)});
+          for (nop.operands) |op| try lvl.child(null, op);
+          if (nop.exp)      |e| try lvl.child("exp", e);
+          if (nop.rounding) |r| try lvl.child("rounding", r);
+        },
         .output => |o| {
           try lvl.child("name", o.name);
           if (o.schema) |s| try lvl.child("schema", s);
           try lvl.child("body", o.body);
+        },
+        .relations => |rel| for (rel.items) |item| {
+          var item_lvl = try lvl.innerLvl(null);
+          try item_lvl.id("", "relation");
+          if (item.flag) |f| try item_lvl.arg(null, "{s}", .{@tagName(f.kind)});
+          try item_lvl.child("lhs", item.lhs);
+          try item_lvl.child("rhs", item.rhs1);
+          try item_lvl.child("rhs", item.rhs2);
+          if (item.factor) |f| try item_lvl.child("factor", f.node());
+          try item_lvl.close();
         },
         .seq => |s| {
           for (s.items) |i| try lvl.child(null, i.content);
@@ -649,6 +665,7 @@ pub fn IndentingFormatter(comptime T: type) type {
           try lvl.child("body", o.body);
           if (o.schema) |s| try lvl.child("schema", s.value());
         },
+        .reinterpret => |r| try lvl.child(null, r.inner),
         .tg_concat => |tc| try lvl.child(null, tc.inner),
         .tg_list   => |tl| try lvl.child(null, tl.inner),
         .tg_map    => |tm| {

@@ -93,6 +93,9 @@ pub const Context = struct {
   /// used if multiple context are active. Resolution is delegated to upper
   /// context if this one is not able to resolve.
   parent: ?*Context = null,
+  /// index of the sibling node defining the relationships of a \declare, if
+  /// any. \mult and \div depend on it.
+  relations: ?u21 = null,
 
   fn strip(
     ctx  : *Context,
@@ -881,6 +884,39 @@ pub fn resolveChain(
   };
 }
 
+/// true iff the given call target is the keyword \mult or \div. This
+/// occurs in fullast content, where keywords are not called immediately.
+fn callsNumericOp(self: Resolver, target: *model.Node) bool {
+  if (!self.intpr.ctx.types().system_loaded) return false;
+  const sym = switch (target.data) {
+    .resolved_symref => |rs| rs.sym,
+    else => return false,
+  };
+  const func = switch (sym.data) {
+    .func => |f| f,
+    else => return false,
+  };
+  const index = switch (func.data) {
+    .ext => |ext| ext.impl_index,
+    else => return false,
+  };
+  const keywords = &self.intpr.ctx.data.system_keywords;
+  return index == keywords.mult or index == keywords.div;
+}
+
+/// \mult and \div use the relationships of the enclosing \declare, which
+/// must therefore be established before them. This registers a dependency on
+/// the declare's relations, if any.
+fn relationsDependency(self: Resolver) !void {
+  var cur = self.stage.resolve_ctx;
+  while (cur) |ctx| : (cur = ctx.parent) {
+    if (ctx.relations) |index| {
+      _ = try ctx.strip(self.intpr.allocator(), .{.known = index});
+      return;
+    }
+  }
+}
+
 /// try to resolve all unresolved names in the given node.
 pub fn resolve(
   self: Resolver,
@@ -1038,14 +1074,27 @@ pub fn resolve(
       }
     },
     .matcher => |mtr| try self.resolve(mtr.body.node()),
+    .numeric_op => |nop| {
+      for (nop.operands) |op| try self.resolve(op);
+      for ([_]?*model.Node{nop.exp, nop.rounding}) |item| {
+        if (item) |n| try self.resolve(n);
+      }
+      try self.relationsDependency();
+    },
     .output  => |out| {
       try self.resolve(out.name);
       try self.resolve(out.body);
       if (out.schema) |snode| try self.resolve(snode);
     },
     .poison        => {},
+    .relations => |rel| for (rel.items) |item| {
+      for ([_]*model.Node{item.lhs, item.rhs1, item.rhs2}) |side| {
+        try self.resolve(side);
+      }
+    },
     .resolved_call => |rcall| {
       _ = try self.resolveChain(rcall.target);
+      if (self.callsNumericOp(rcall.target)) try self.relationsDependency();
       for (rcall.args) |arg| try self.resolve(arg);
     },
     .resolved_access, .resolved_symref => {},
@@ -1060,6 +1109,7 @@ pub fn resolve(
     },
     .unresolved_call   => |ucall| {
       _ = try self.resolveChain(ucall.target);
+      if (self.callsNumericOp(ucall.target)) try self.relationsDependency();
       for (ucall.proto_args) |arg| try self.resolve(arg.content);
     },
     .unresolved_symref => _ = try self.resolveChain(node),

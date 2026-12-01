@@ -73,7 +73,7 @@ fn copySymDefs(
     ret[inner_index] = .{
       .ns    = def.ns,
       .sym   = def.sym,
-      .alive = def.alive,
+      .state = def.state,
     };
   }
   return ret;
@@ -347,6 +347,29 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
       return ret.node();
     },
     .vt_setter => |*vts| try self.vtSetter(vts.v, try self.copy(vts.content)),
+    .numeric_op => |*nop| {
+      const operands = try self.allocator.alloc(*Node, nop.operands.len);
+      for (nop.operands, 0..) |op, i| operands[i] = try self.copy(op);
+      return (
+        try self.numericOp(node.pos, nop.kind, operands,
+          if (nop.exp)      |e| try self.copy(e) else null,
+          if (nop.rounding) |r| try self.copy(r) else null)
+      ).node();
+    },
+    .relations => |*rel| {
+      const items =
+        try self.allocator.alloc(Node.Relations.Item, rel.items.len);
+      for (rel.items, 0..) |item, i| {
+        items[i] = item;
+        items[i].lhs  = try self.copy(item.lhs);
+        items[i].rhs1 = try self.copy(item.rhs1);
+        items[i].rhs2 = try self.copy(item.rhs2);
+        if (item.factor) |f| {
+          items[i].factor = &(try self.copy(f.node())).data.literal;
+        }
+      }
+      return (try self.relations(node.pos, items)).node();
+    },
     .gen_concat => |*tgc| (
       try self.tgConcat(node.pos, try self.copy(tgc.inner))
     ).node(),
@@ -697,6 +720,32 @@ pub fn output(
   return &(try self.newNode(pos, .{.output = .{
     .name = name, .schema = schema, .body = body,
   }})).data.output;
+}
+
+pub fn numericOp(
+  self    : Self,
+  pos     : Position,
+  kind    : Node.NumericOp.Kind,
+  operands: []*Node,
+  exp     : ?*Node,
+  rounding: ?*Node,
+) !*Node.NumericOp {
+  return &(try self.newNode(pos, .{.numeric_op = .{
+    .kind     = kind,
+    .operands = operands,
+    .exp      = exp,
+    .rounding = rounding,
+  }})).data.numeric_op;
+}
+
+pub fn relations(
+  self : Self,
+  pos  : Position,
+  items: []Node.Relations.Item,
+) !*Node.Relations {
+  return &(
+    try self.newNode(pos, .{.relations = .{.items = items}})
+  ).data.relations;
 }
 
 pub fn raccess(

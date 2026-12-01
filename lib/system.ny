@@ -40,6 +40,7 @@
     namespace: \Optional(\Type)
     public   : \Optional(\Ast) {primary}:<syntax definitions>
     private  : \Optional(\Ast) {}:<syntax definitions>
+    relations: \Optional(\Ast) {}:<syntax relations>
   \end(keyword)
 
   func = \keyword:
@@ -126,16 +127,18 @@
   Schema = \unique()
 
   SchemaDef = \unique:
-    root    : \Ast
-    public  : \Optional(\Ast) {primary}:<syntax definitions, fullast>
-    private : \Optional(\Ast) {}:<syntax definitions, fullast>
-    backends: \Optional(\Ast) {}:<syntax definitions>
+    root     : \Ast
+    public   : \Optional(\Ast) {primary}:<syntax definitions, fullast>
+    private  : \Optional(\Ast) {}:<syntax definitions, fullast>
+    relations: \Optional(\Ast) {}:<syntax relations, fullast>
+    backends : \Optional(\Ast) {}:<syntax definitions>
   \end(unique)
 
   SchemaExt = \unique:
-    public  : \Optional(\Ast) {primary}:<syntax definitions, fullast>
-    private : \Optional(\Ast) {}:<syntax definitions, fullast>
-    backends: \Optional(\Ast) {}:<syntax definitions>
+    public   : \Optional(\Ast) {primary}:<syntax definitions, fullast>
+    private  : \Optional(\Ast) {}:<syntax definitions, fullast>
+    relations: \Optional(\Ast) {}:<syntax relations, fullast>
+    backends : \Optional(\Ast) {}:<syntax definitions>
   \end(unique)
 
   backend = \keyword:
@@ -239,6 +242,22 @@
     cases: \HashMap(\Type, \FrameRoot) {primary, varmap}
   \end(keyword)
 
+  # multiplies values of possibly different dimensions. The result's dimension
+  # is calculated from the relationships between the factors' dimensions.
+  # `exp` and `rounding` are forwarded to `scale` of the result.
+  mult = \keyword:
+    factors      : \List(\Ast) {varargs}
+    exp, rounding: \Optional(\Ast)
+  \end(keyword)
+
+  # divides values of possibly different dimensions. The result's dimension is
+  # calculated from the relationship between the operands' dimensions.
+  # `exp` and `rounding` are forwarded to `scale` of the result.
+  div = \keyword:
+    numerator, denominator: \Ast
+    exp, rounding         : \Optional(\Ast)
+  \end(keyword)
+
   Bool = \Enum(false, true)
   RoundingPolicy = \Enum(
     floor, ceil, half_up, half_down, half_even, zero, error
@@ -303,10 +322,20 @@
   sub = \builtin(return=\This):
     minuend, subtrahend: \This
   \end(builtin)
-  # multiplies the base value with each of the factors.
+  # multiplies the base value with each of the factors. If `exp` is given, or
+  # the result is of a decimal Numeric type, the result is rounded via
+  # `rounding` (default: the Numeric type's rounding, else half_even). The
+  # result keeps the unit of `base` if it has the result's dimension.
   scale = \builtin(return=\This):
-    base   : \This
-    factors: \List(\Number) {varargs}
+    base    : \This
+    factors : \List(\Number) {varargs}
+    exp     : \Optional(\Exp)
+    rounding: \Optional(\RoundingPolicy)
+  \end(builtin)
+  # the reciprocal of the value. Keeps the value's unit, which will then be in
+  # the denominator.
+  invert = \builtin(return=\Inverse):
+    value: \This
   \end(builtin)
   lt = \builtin(return=\Bool):
     left, right: \This
@@ -357,10 +386,12 @@
   sub = \builtin(return=\This):
     minuend, subtrahend: \Base
   \end(builtin)
-  # multiplies the base value with each of the factors.
+  # see \Dimension::scale.
   scale = \builtin(return=\This):
-    base   : \This
-    factors: \List(\Number) {varargs}
+    base    : \This
+    factors : \List(\Number) {varargs}
+    exp     : \Optional(\Exp)
+    rounding: \Optional(\RoundingPolicy)
   \end(builtin)
   lt = \builtin(return=\Bool):
     left, right: \Base

@@ -184,7 +184,7 @@ const Impl = lib.Provider.Wrapper(struct {
     pt.declared_at = pos;
 
     // the symbols may reference the prototype's variables.
-    const mark = intpr.markSyms();
+    const mark = try intpr.markSyms();
     defer intpr.resetSyms(mark);
     try CycleResolution.registerPrototypeVars(
       intpr, intpr.namespace(ns), pt, kind);

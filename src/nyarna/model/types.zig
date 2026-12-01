@@ -104,6 +104,34 @@ pub const Dimension = struct {
       else self.inverse_suffixes;
   }
 
+  /// the index of the base suffix: the own suffix with the smallest factor
+  /// greater or equal 1, or if there is none, the one with the greatest
+  /// factor. Without own suffixes, the base suffix of the inverse dimension.
+  /// 0 if there are no suffixes at all.
+  pub fn baseUnit(self: *const @This()) usize {
+    if (baseIndex(self.suffixes)) |i| return i;
+    if (baseIndex(self.inverseSuffixes())) |i| return self.suffixes.len + i;
+    return 0;
+  }
+
+  fn baseIndex(units: []const Unit) ?usize {
+    const one = model.Num.fromInt(1);
+    var best: ?usize = null;
+    for (units, 0..) |u, i| {
+      const cur = best orelse {
+        best = i;
+        continue;
+      };
+      const ge1      = u.factor.order(one) != .lt;
+      const best_ge1 = units[cur].factor.order(one) != .lt;
+      const order    = u.factor.order(units[cur].factor);
+      if (
+        if (ge1) (!best_ge1 or order == .lt) else (!best_ge1 and order == .gt)
+      ) best = i;
+    }
+    return best;
+  }
+
   /// the unit with the given index. Indexes beyond the dimension's own
   /// suffixes refer to the suffixes of the inverse dimension, in which case
   /// values are written with the suffix in the denominator.

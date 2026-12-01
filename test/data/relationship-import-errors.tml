@@ -1,0 +1,20 @@
+=== Relationship import errors
+--- input:units
+\library()
+
+\declare:
+  Length = \Dimension(m=1u)
+  Area = \Dimension(sqm=1u)
+:private:
+  Hidden = \Dimension(h=1u)
+:relations:
+  \Area = \Length * \Length
+  \Hidden = \Length * \Area
+\end(declare)
+--- input
+\import(units)
+\mult(\Length(2m), \Area(3sqm))
+--- errors:expr
+16:1 - 16:32 NoRelation
+  main = Length
+  other = input(16:1) Area

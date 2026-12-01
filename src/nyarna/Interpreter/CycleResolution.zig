@@ -268,11 +268,19 @@ dep_discovery_ctx: Resolver.Context,
 intpr            : *Interpreter,
 in               : Resolver.Context.Target,
 
+/// name of the node holding the relations block. It is not a valid
+/// identifier, so that symbol references never resolve to it.
+const relations_name = ":relations";
+
+/// `relations`, if given, is a relations node. It is processed as additional
+/// node in the dependency graph, which depends on the dimensions it
+/// references. \mult and \div depend on it.
 pub fn create(
-  intpr : *Interpreter,
-  defs  : []*model.Node.Definition,
-  ns    : u15,
-  parent: ?model.Type,
+  intpr    : *Interpreter,
+  defs     : []*model.Node.Definition,
+  ns       : u15,
+  parent   : ?model.Type,
+  relations: ?*model.Node,
 ) !*CycleResolution {
   const in: Resolver.Context.Target =
     if (parent) |ptype| .{.t = ptype} else .{.ns = ns};
@@ -282,13 +290,26 @@ pub fn create(
       def.merge = null;
     }
   }
+  const all_defs = if (relations) |rnode| blk: {
+    const ret =
+      try intpr.allocator().alloc(*model.Node.Definition, defs.len + 1);
+    @memcpy(ret[0..defs.len], defs);
+    ret[defs.len] = try intpr.node_gen.definition(rnode.pos, .{
+      .name    = try intpr.node_gen.literal(rnode.pos, .text, relations_name),
+      .content = rnode,
+      .merge   = null,
+      .public  = false,
+    });
+    break :blk ret;
+  } else defs;
   const res = try intpr.allocator().create(CycleResolution);
   res.* = .{
-    .defs              = defs,
+    .defs              = all_defs,
     .processor         = try Processor.init(intpr.allocator(), res),
     .dep_discovery_ctx = .{
       .resolveNameFn = discoverDependencies,
       .target        = in,
+      .relations     = if (relations != null) @intCast(defs.len) else null,
     },
     .intpr = intpr,
     .in    = in,
@@ -474,7 +495,7 @@ fn definePrototype(
 
   if (gp.constructor) |constr| {
     // the constructor's parameters may reference the prototype's variables.
-    const mark = self.intpr.markSyms();
+    const mark = try self.intpr.markSyms();
     defer self.intpr.resetSyms(mark);
     try registerPrototypeVars(self.intpr, ns_data, pt, prototype);
 
@@ -649,7 +670,7 @@ pub fn execute(self: *CycleResolution) !void {
           }
           continue :alloc_types;
         },
-        .funcgen, .builtingen, .matcher => continue :alloc_types,
+        .funcgen, .builtingen, .matcher, .relations => continue :alloc_types,
         .poison => break,
         // anything that is an expression is already finished and can
         // immediately be established.
@@ -677,6 +698,16 @@ pub fn execute(self: *CycleResolution) !void {
       _ = try ns_data.tryRegister(self.intpr, sym);
       def.content.data = .poison;
     }
+
+    // establish relationships. They only depend on dimensions, which are in
+    // previous components.
+    for (defs) |def| switch (def.content.data) {
+      .relations => |*rel| {
+        try self.intpr.establishRelations(rel);
+        def.content.data = .void;
+      },
+      else => {},
+    };
 
     // resolve all references to other types in the generated types'
     // arguments. this leaves only nodes defining default values for record

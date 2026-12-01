@@ -462,6 +462,37 @@ const AstEmitter = struct {
         // TODO
         try m.pop();
       },
+      .numeric_op => |nop| {
+        const lvl = try self.pushWithKey("NUMOP", @tagName(nop.kind), null);
+        for (nop.operands) |op| try self.process(op);
+        if (nop.exp) |exp| {
+          try self.emitLine(">EXP", .{});
+          try self.process(exp);
+        }
+        if (nop.rounding) |r| {
+          try self.emitLine(">ROUNDING", .{});
+          try self.process(r);
+        }
+        try lvl.pop();
+      },
+      .relations => |rel| {
+        const lvl = try self.push("RELATIONS");
+        for (rel.items) |item| {
+          const r = if (item.flag) |f| (
+            try self.pushWithKey("RELATION", @tagName(f.kind), null)
+          ) else try self.push("RELATION");
+          try self.process(item.lhs);
+          try self.emitLine(">=", .{});
+          try self.process(item.rhs1);
+          try self.emitLine(">*", .{});
+          try self.process(item.rhs2);
+          if (item.factor) |f| {
+            try self.emitLine(">FACTOR {s}", .{f.content});
+          }
+          try r.pop();
+        }
+        try lvl.pop();
+      },
       .output => |out| {
         const o = try self.push("OUTPUT");
         try self.emitLine(">NAME", .{});
@@ -774,6 +805,11 @@ const AstEmitter = struct {
         const conv = try self.pushWithType("CONVERT", c.target_type);
         try self.processExpr(c.inner);
         try conv.pop();
+      },
+      .reinterpret   => |r| {
+        const lvl = try self.pushWithType("REINTERPRET", e.expected_type);
+        try self.processExpr(r.inner);
+        try lvl.pop();
       },
       .ifopt    => |ifopt| {
         const lvl = try self.push("IFOPT");

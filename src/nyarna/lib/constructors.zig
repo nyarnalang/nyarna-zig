@@ -12,6 +12,18 @@ const model       = nyarna.model;
 
 const last = @import("../helpers.zig").last;
 
+/// copies the items of a relations block into the generator's storage.
+fn relationItems(
+  gen : model.NodeGenerator,
+  node: ?*model.Node,
+) ![]model.Node.Relations.Item {
+  const n = node orelse return &.{};
+  return switch (n.data) {
+    .relations => (try gen.copy(n)).data.relations.items,
+    else       => &.{},
+  };
+}
+
 pub const Types = lib.Provider.Wrapper(struct {
 
   pub fn @"Definition"(
@@ -156,12 +168,13 @@ pub const Types = lib.Provider.Wrapper(struct {
   }
 
   pub fn @"SchemaDef"(
-    intpr   : *Interpreter,
-    pos     : model.Position,
-    root    : *model.Node,
-    public  : ?*model.Node,
-    private : ?*model.Node,
-    backends: ?*model.Value.Ast,
+    intpr    : *Interpreter,
+    pos      : model.Position,
+    root     : *model.Node,
+    public   : ?*model.Node,
+    private  : ?*model.Node,
+    relations: ?*model.Node,
+    backends : ?*model.Value.Ast,
   ) nyarna.Error!*model.Node {
     // we generate the nodes into the global storage so that they survive the
     // finalization of current module's interpreter.
@@ -190,15 +203,17 @@ pub const Types = lib.Provider.Wrapper(struct {
 
     const val = try intpr.ctx.values.schemaDef(
       pos, defs, try gen.copy(root), backend_defs, doc_var);
+    val.relations = try relationItems(gen, relations);
     return try intpr.genValueNode(val.value());
   }
 
   pub fn @"SchemaExt"(
-    intpr   : *Interpreter,
-    pos     : model.Position,
-    public  : ?*model.Node,
-    private : ?*model.Node,
-    backends: ?*model.Value.Ast,
+    intpr    : *Interpreter,
+    pos      : model.Position,
+    public   : ?*model.Node,
+    private  : ?*model.Node,
+    relations: ?*model.Node,
+    backends : ?*model.Value.Ast,
   ) nyarna.Error!*model.Node {
     // we generate the nodes into the global storage so that they survive the
     // finalization of current module's interpreter.
@@ -227,6 +242,7 @@ pub const Types = lib.Provider.Wrapper(struct {
 
     const val = try intpr.ctx.values.schemaExt(
       pos, defs, backend_defs, doc_var);
+    val.relations = try relationItems(gen, relations);
     return try intpr.genValueNode(val.value());
   }
 

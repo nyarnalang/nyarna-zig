@@ -1,0 +1,34 @@
+=== Relationship import
+--- input:units
+\library()
+
+\declare:
+  Length = \Dimension(m=1u)
+  Area = \Dimension(sqm=1u)
+  Volume = \Dimension(cbm=1u)
+:private:
+  Hidden = \Dimension(h=1u)
+:relations:
+  \Area = \Length * \Length
+  # not exported since Hidden is private
+  \Hidden = \Length * \Area
+\end(declare)
+--- input:more
+\library()
+\import(units)
+
+\declare:
+:relations:
+  # exported since all dimensions are imported
+  \Volume = \Area * \Length * 1000
+\end(declare)
+--- input
+\import(units)
+\import(more)
+\mult(\Length(2m), \Length(3m)) \div(\Area(6sqm), \Length(2m))
+\mult(\Area(2sqm), \Length(3m))
+--- output
+
+
+6sqm 3m
+6000cbm

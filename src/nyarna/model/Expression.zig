@@ -81,6 +81,18 @@ pub const Conversion = struct {
   }
 };
 
+/// yields the value of `inner`, typed as the expression's expected type.
+/// Used by \mult and \div to pass values of any dimension to `scale`. The
+/// value is coerced into a value of the expected dimension, which keeps its
+/// content but not its unit.
+pub const Reinterpret = struct {
+  inner: *Expression,
+
+  pub fn expr(self: *@This()) *Expression {
+    return Expression.parent(self);
+  }
+};
+
 /// expression that generates a Location. This is necessary for locations of
 /// prototype functions that may contain references to the prototype's params.
 pub const Location = struct {
@@ -256,6 +268,7 @@ pub const Data = union(enum) {
   map          : Map,
   match        : Match,
   output       : Output,
+  reinterpret  : Reinterpret,
   sequence     : Sequence,
   tg_concat    : tg.Concat,
   tg_list      : tg.List,
@@ -288,6 +301,7 @@ fn parent(it: anytype) *Expression {
     Map           => @alignCast(@fieldParentPtr("map", it)),
     Match         => @alignCast(@fieldParentPtr("match", it)),
     Output        => @alignCast(@fieldParentPtr("output", it)),
+    Reinterpret   => @alignCast(@fieldParentPtr("reinterpret", it)),
     Sequence      => @alignCast(@fieldParentPtr("sequence", it)),
     tg.Concat     => @alignCast(@fieldParentPtr("tg_concat", it)),
     tg.HashMap    => @alignCast(@fieldParentPtr("tg_map", it)),

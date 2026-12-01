@@ -204,7 +204,7 @@ fn pushLevel(self: *@This(), fullast: bool) !void {
     .start     = self.lexer.recent_end,
     .command   = undefined,
     .fullast   = fullast,
-    .sym_start = self.intpr().symbols.items.len,
+    .sym_start = try self.intpr().markSyms(),
     .capture   = &.{},
   });
 }
@@ -1326,6 +1326,12 @@ fn procBlockConfigSyntax(self: *@This(), cur: model.TokenAt) !bool {
           self.block_header.config_parser.into.syntax = .{
             .pos = model.Position.intrinsic(),
             .index = 1,
+          };
+        },
+        std.hash.Adler32.hash("relations") => {
+          self.block_header.config_parser.into.syntax = .{
+            .pos = model.Position.intrinsic(),
+            .index = 2,
           };
         },
         else => self.logger().UnknownSyntax(

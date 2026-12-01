@@ -224,6 +224,7 @@ pub fn finalize(self: *Module) !*model.Module {
   const ret = try self.loader.ctx().global().create(model.Module);
   ret.* = .{
     .symbols   = self.loader.public_syms.items,
+    .relationships = self.loader.public_relationships.items,
     .root      = switch (self.state) {
       .finished => |f| f,
       .poison => blk: {

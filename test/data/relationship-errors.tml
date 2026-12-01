@@ -1,0 +1,64 @@
+=== Relationship errors
+--- input
+\declare:
+  Length = \Dimension(m=1u)
+  Duration = \Dimension(sec=1u)
+  Speed = \Dimension(mps=1u)
+  Time = \Dimension(s=1u)
+  Area = \Dimension(sqm=1u)
+:relations:
+  \Length = \Speed * \Duration
+  \Length = \Speed * \Time {override}
+  \Area = \Length * \Number
+  \Length = \Length * \Speed
+  \Length::Inverse = \Length * \Length
+  \Area = \Length * \Text
+  \Area = \Length * \Length * 0
+  \Area = \Length * \Length * 2km
+  \Area = \Length * \Length {override}
+  \Duration = \Length * \Speed::Inverse
+  \Area = \Length * \Length {private, override}
+  \foo() = \Length * \Length
+\end(declare)
+\declare:
+:relations:
+  \Length = \Speed * \Time {override}
+  \Area = \Speed * \Duration
+\end(declare)
+\mult()
+\mult(\Duration(1sec), \Area(2sqm))
+\div(\Length(1m), \Duration(1sec))
+\mult(\Length(1m), x)
+--- errors:expr
+20:30 - 20:47 SurplusFlags
+11:3 - 11:38 OverrideInSameBlock
+  repr = Length = Speed * Time
+  previous = input(10:3)
+12:3 - 12:28 RelationOnNumber
+13:3 - 13:29 DimensionOnBothSides
+14:3 - 14:39 InverseIsSquare
+15:21 - 15:26 NotADimension
+  main = Text
+16:31 - 16:32 FactorMustBePositive
+  repr = 0
+17:31 - 17:34 InvalidNumber
+  repr = 2km
+18:30 - 18:38 NothingToOverride
+19:3 - 19:40 RelationshipConflict
+  repr = Duration = Length * Speed::Inverse
+  previous = input(10:3)
+21:3 - 21:7 UnknownSymbol
+  repr = foo
+21:3 - 21:9 InvalidRelationSide
+26:3 - 26:29 OutlivesHidingRelationship
+  repr = Area = Speed * Duration
+  previous = input(25:3)
+28:1 - 28:8 MultWithoutFactors
+29:1 - 29:36 NoRelation
+  main = Duration
+  other = input(29:1) Area
+30:1 - 30:35 RelationHidden
+  repr = Length / Duration
+  previous = input(25:3)
+31:20 - 31:21 InvalidNumber
+  repr = x
