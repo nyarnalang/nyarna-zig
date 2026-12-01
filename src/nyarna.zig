@@ -474,12 +474,14 @@ pub const Processor = struct {
     const ml = try Loader.Module.create(
       globals, desc, doc_resolver,
       model.Locator.parse(locator) catch unreachable, ast, null);
+    // the main module is keyed by its absolute locator like all other
+    // modules, so that imports of it are recognized.
     if (ast != .none) {
       try globals.known_modules.put(
-        globals.storage.allocator(), desc.name, .{.require_module = ml});
+        globals.storage.allocator(), locator, .{.require_module = ml});
     } else {
       try globals.known_modules.put(
-        globals.storage.allocator(), desc.name, .{.require_options = ml});
+        globals.storage.allocator(), locator, .{.require_options = ml});
     }
     return ret;
   }

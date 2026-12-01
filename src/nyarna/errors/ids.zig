@@ -102,7 +102,7 @@ pub const ScalarError = enum {
   UnknownResolver, UnknownUnique, UnknownPrototype, UnknownBuiltin,
   UnknownMemberType, DoesntHaveConstructor, InvalidNumber, NumberTooLarge,
   TooManyDecimals, FactorMustBePositive, InvalidFactor, InvalidExponent,
-  UnknownBackend,
+  UnknownBackend, CircularImport,
   UnknownMergeTarget, UnknownSyntaxToken, MissingTokenHandler,
 };
 

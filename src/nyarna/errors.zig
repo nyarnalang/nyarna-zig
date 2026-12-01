@@ -166,6 +166,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .InvalidExponent       =>
           "exponent must be an integer between -128 and 127",
         .UnknownBackend        => "unknown backend",
+        .CircularImport        => "circular import of module",
         .UnknownMergeTarget    => "unknown merge target",
         .UnknownSyntaxToken    => "unknown syntax token",
         .MissingTokenHandler   => "missing handler for token",

@@ -284,7 +284,9 @@ pub fn searchModule(
   var abs_locator: []const u8 = undefined;
   const data = self.loader.data;
   const descriptor = if (locator.resolver) |name| blk: {
-    if (data.known_modules.getIndex(locator.path)) |index| return index;
+    if (data.known_modules.getIndex(locator.path)) |index| {
+      return self.checkCycle(index, pos);
+    }
     for (data.resolvers) |*re| {
       if (std.mem.eql(u8, re.name, name)) {
         if (
@@ -354,8 +356,25 @@ pub fn searchModule(
       model.Locator.parse(abs_locator) catch unreachable, .none,
       data.known_providers.get(abs_locator));
     res.value_ptr.* = .{.require_options = module_loader};
-  }
+  } else return self.checkCycle(res.index, pos);
   return res.index;
+}
+
+/// returns the given index unless importing the module at that index would
+/// create a cyclic dependency. Modules are only paused while parsing, when
+/// they need a module they import. Thus, the paused modules (whose state is
+/// .parsing) and the current module are exactly the chain of imports leading
+/// to the current module. The current module may still be in state .initial
+/// if it hasn't been paused yet.
+fn checkCycle(self: *Module, index: usize, pos: model.Position) ?usize {
+  const data = self.loader.data;
+  const loader = switch (data.known_modules.values()[index]) {
+    .require_module, .require_options => |ml| ml,
+    .pushed_param, .parsed, .loaded => return index,
+  };
+  if (loader != self and loader.state != .parsing) return index;
+  self.loader.logger.CircularImport(pos, data.known_modules.keys()[index]);
+  return null;
 }
 
 pub fn registerOptions(loader: *Loader) OptionRegistrar {

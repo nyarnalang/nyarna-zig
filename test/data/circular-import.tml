@@ -1,0 +1,17 @@
+=== Circular import
+--- input:a
+\library()
+
+\import(b)
+--- input:b
+\library()
+
+\import(a)
+--- input
+\import(a)
+\import(input)
+--- errors:expr
+9:9 - 9:10 CircularImport
+  repr = .doc.a
+12:9 - 12:14 CircularImport
+  repr = .doc.input
