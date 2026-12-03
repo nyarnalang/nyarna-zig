@@ -299,16 +299,17 @@ fn procAfterParagraphSep(self: *@This(), cur: model.TokenAt) void {
 }
 
 fn finishSwallowing(self: *@This(), at: model.Cursor) !void {
-  var parent = &self.levels.items[self.levels.items.len - 2];
-  while (parent.command.swallow_depth != null) {
+  // the root level has no parent; this happens e.g. with a swallowing command
+  // at top level followed by an \end.
+  while (self.levels.items.len >= 2) {
+    const parent = &self.levels.items[self.levels.items.len - 2];
+    if (parent.command.swallow_depth == null) break;
     // end level that is swallowed
     try self.leaveLevel();
     // finalize swallowing command
     try parent.command.shift(
       self.intpr(), self.source(), at, parent.fullast);
     try parent.append(self.intpr(), parent.command.info.unknown);
-
-    parent = &self.levels.items[self.levels.items.len - 2];
   }
 }
 

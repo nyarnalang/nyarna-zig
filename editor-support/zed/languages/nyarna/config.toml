@@ -1,0 +1,5 @@
+# No grammar: Nyarna can only be highlighted by processing it, which the
+# language server does via semantic tokens.
+name = "Nyarna"
+path_suffixes = ["ny"]
+line_comments = ["# "]

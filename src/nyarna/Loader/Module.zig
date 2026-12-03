@@ -128,17 +128,25 @@ fn ensureSpecifiedContent(self: *Module, pos: model.Position) !void {
   }
 }
 
+/// the module whose symbols are implicitly imported into this module: the
+/// loaded system.ny, or the magic module if system.ny is being loaded.
+pub fn implicitModule(self: *Module) !*model.Module {
+  const modules = self.loader.data.known_modules.values();
+  return if (modules.len == 0 or modules[0] != .loaded) (
+    // only happens if we're loading system.ny.
+    // in that case, we're loading the magic module that helps
+    // bootstrapping system.ny and provides keywords exclusive to it.
+    try magic.magicModule(self.loader.interpreter.ctx)
+  ) else modules[0].loaded;
+}
+
 /// return true if finished
 pub fn work(self: *Module) !bool {
   while (true) switch (self.state) {
     .initial => {
-      const implicit_module = if (self.loader.data.known_modules.count() == 0) (
-        // only happens if we're loading system.ny.
-        // in that case, we're loading the magic module that help
-        // bootstrapping system.ny and provides keyword exclusive to it.
-        try magic.magicModule(self.loader.interpreter.ctx)
-      ) else self.loader.data.known_modules.values()[0].loaded;
-      try self.loader.interpreter.importModuleSyms(implicit_module, 0);
+      try self.loader.interpreter.importModuleSyms(
+        try self.implicitModule(), 0
+      );
       try self.parser.start(
         self.loader.interpreter, self.source, self.ast == .full);
 

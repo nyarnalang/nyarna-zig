@@ -80,6 +80,11 @@ pub fn build(b: *std.Build) void {
     .target   = target,
     .optimize = optimize,
   });
+  // used by the language server (`nyarna lsp`)
+  const lsp_kit = b.dependency("lsp_kit", .{
+    .target   = target,
+    .optimize = optimize,
+  });
   const generated = b.addOptions();
   generated.addOption([]const u8, "version",     version);
   generated.addOption(?[]const u8, "stdlib_path", stdlib_path);
@@ -92,6 +97,7 @@ pub fn build(b: *std.Build) void {
       .optimize         = optimize,
       .imports          = &.{
         .{.name = "clap",      .module = clap.module("clap")},
+        .{.name = "lsp",       .module = lsp_kit.module("lsp")},
         .{.name = "generated", .module = generated.createModule()},
       },
     }),

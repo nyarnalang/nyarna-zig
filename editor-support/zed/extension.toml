@@ -1,0 +1,11 @@
+id = "nyarna"
+name = "Nyarna"
+description = "Nyarna support via its language server (`nyarna lsp`)."
+version = "0.1.0"
+schema_version = 1
+authors = ["Felix Krause <contact@flyx.org>"]
+repository = "https://github.com/nyarnalang/nyarna-zig"
+
+[language_servers.nyarna]
+name = "Nyarna Language Server"
+languages = ["Nyarna"]

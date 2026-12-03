@@ -12,6 +12,9 @@ pub const unicode      = @import("nyarna/unicode.zig");
 
 const Parser = @import("nyarna/Parser.zig");
 
+/// an item emitted by the parser for syntax highlighting.
+pub const SyntaxItem = Parser.SyntaxItem;
+
 const gcd         = @import("nyarna/helpers.zig").gcd;
 const mulOverflow = @import("nyarna/helpers.zig").mulOverflow;
 
@@ -483,6 +486,45 @@ pub const Processor = struct {
       try globals.known_modules.put(
         globals.storage.allocator(), locator, .{.require_options = ml});
     }
+    return ret;
+  }
+
+  /// like initMainModule(), but treats the main module like system.ny: it
+  /// is not preceded by system.ny, instead it gets the symbols of the magic
+  /// bootstrapping module, and its builtins are bound to the implementations
+  /// for system.ny. The main module is at index 0 of the known modules.
+  ///
+  /// This is used for processing system.ny itself, e.g. for highlighting.
+  pub fn initSystemModule(
+    self        : *Self,
+    doc_resolver: *Loader.Resolver,
+    main_module : []const u8,
+    ast         : Loader.Module.Ast,
+  ) !*Loader.Main {
+    self.resolvers.items[0].resolver = doc_resolver;
+    const ret = try Loader.Main.create(
+      try Globals.create(
+        self.allocator, self.reporter, self.stack_size, self.resolvers.items),
+      main_module,
+    );
+    errdefer ret.destroy();
+    const globals = ret.loader.data;
+
+    const desc = (
+      try doc_resolver.resolve(
+        globals.storage.allocator(), main_module, model.Position.intrinsic(),
+        &ret.loader.logger)
+    ) orelse std.debug.panic("unknown main module: '{s}'", .{main_module});
+    // the interpreter recognizes system.ny by its locator.
+    const locator = ".std.system";
+    const ml = try Loader.Module.create(
+      globals, desc, doc_resolver,
+      model.Locator.parse(locator) catch unreachable, ast,
+      &lib.system.instance.provider
+    );
+    try globals.known_modules.put(
+      globals.storage.allocator(), locator, .{.require_module = ml}
+    );
     return ret;
   }
 

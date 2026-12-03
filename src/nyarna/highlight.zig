@@ -170,7 +170,7 @@ const NyarnaProcessor = struct {
             }
           ) orelse return null;
           return Syntax.Item{
-            .token_index = @intFromEnum(item.kind),
+            .token_index = @intFromEnum(item.role.kind()),
             .length      = item.length,
           };
         },

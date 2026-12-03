@@ -2,8 +2,9 @@ const std = @import("std");
 
 const clap = @import("clap");
 
-const generated = @import("generated");
-const nyarna    = @import("nyarna.zig");
+const generated  = @import("generated");
+const langserver = @import("langserver.zig");
+const nyarna     = @import("nyarna.zig");
 
 const Input = union(enum) {
   file: struct {
@@ -83,6 +84,21 @@ pub fn main(init: std.process.Init) !void {
     \\<ARG>...             Nyarna arguments for interpreting <FILE>.
   ++ "");
 
+  const stdlib_path = init.environ_map.get("NYARNA_STDLIB_PATH") orelse
+    try defaultStdlibPath(io, arena.allocator());
+  var stdlib_resolver = nyarna.Loader.FileSystemResolver.init(io, stdlib_path);
+
+  // `nyarna lsp` starts the language server. This can't collide with <FILE>
+  // since that must have the extension .ny.
+  {
+    var iter = try init.minimal.args.iterateAllocator(arena.allocator());
+    defer iter.deinit();
+    _ = iter.next();
+    if (iter.next()) |first| if (std.mem.eql(u8, first, "lsp")) {
+      return langserver.run(io, init.gpa, &stdlib_resolver.api);
+    };
+  }
+
   var iter = try init.minimal.args.iterateAllocator(arena.allocator());
   defer iter.deinit();
   _ = iter.next();
@@ -93,10 +109,6 @@ pub fn main(init: std.process.Init) !void {
     .iter       = &iter,
     .diagnostic = &diag,
   };
-
-  const stdlib_path = init.environ_map.get("NYARNA_STDLIB_PATH") orelse
-    try defaultStdlibPath(io, arena.allocator());
-  var stdlib_resolver = nyarna.Loader.FileSystemResolver.init(io, stdlib_path);
   var terminal = nyarna.errors.Terminal(*std.Io.Writer, true).init(stderr);
 
   var proc = try nyarna.Processor.init(
@@ -119,7 +131,9 @@ pub fn main(init: std.process.Init) !void {
       if (arg.param == &params[0]) {
         try stdout.writeAll(
           \\nyarna [<option>...] <file> [<arg>...]
-          \\Reference Nyarna interpreter.
+          \\nyarna lsp
+          \\Reference Nyarna interpreter. `nyarna lsp` starts a language
+          \\server communicating via stdio.
           \\
         ++ "\n");
         try clap.help(stdout, clap.Help, &params, .{});

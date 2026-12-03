@@ -45,6 +45,12 @@ pub const Error = nyarna.Error || UnwindReason;
 impl: Impl,
 /// stored token in case of a referred_module_unavailable error
 stored: ?model.TokenAt = null,
+/// items computed by next() but not yet returned.
+hl_queue : [4]SyntaxItem = undefined,
+hl_queued: usize = 0,
+hl_next  : usize = 0,
+/// set when next() has reached the end of the source.
+hl_done  : bool = false,
 
 pub fn init() @This() {
   return @This(){.impl = .{
@@ -99,66 +105,203 @@ pub fn build(self: *@This()) Error!*model.Node {
 }
 
 pub const SyntaxItem = struct {
+  /// the kinds distinguished by \highlighter. Their names are the names of
+  /// the renderers.
   pub const Kind = enum { text, comment, escape, keyword, symref, special, tag};
-  kind  : Kind,
+
+  /// a finer classification than Kind, e.g. for the language server.
+  pub const Role = enum {
+    text, comment, escape, keyword,
+    /// reference to a type or prototype
+    type_ref,
+    /// reference to a function that is not a keyword
+    func_ref,
+    /// reference to any other symbol, or to a symbol not yet resolved
+    symref,
+    /// the name of a named argument, e.g. `name` in `\f(name = …)`
+    arg_name,
+    special, tag,
+
+    pub fn kind(self: Role) Kind {
+      return switch (self) {
+        .type_ref, .func_ref, .symref => .symref,
+        // \highlighter does not highlight argument names (yet).
+        .arg_name => .text,
+        inline else => |r| @field(Kind, @tagName(r)),
+      };
+    }
+  };
+
+  role  : Role,
   length: usize,
+  /// for .symref items: the reference, if the referenced symbol was not known
+  /// when the item was emitted (e.g. a forward reference in \declare). Once
+  /// processing has finished, Ref.role() classifies it.
+  ref   : ?Ref = null,
+
+  pub const Ref = struct {
+    node: *model.Node,
+    ns  : u15,
+    name: []const u8,
+
+    /// The node may have been resolved in the meantime, or may have been
+    /// replaced by what it refers to (definitions in \declare) or by an
+    /// expression. If that says nothing, the symbol is looked up by name.
+    pub fn role(self: Ref, intpr: *Interpreter) Role {
+      return switch (self.node.data) {
+        .resolved_symref => |*rs| symRole(rs.sym),
+        .expression => |expr| switch (expr.data) {
+          .value => |value| switch (value.data) {
+            .@"type", .prototype => .type_ref,
+            .funcref => |*fr| (
+              if (fr.func.sig().isKeyword()) .keyword else .func_ref
+            ),
+            else => self.byName(intpr),
+          },
+          else => self.byName(intpr),
+        },
+        .gen_concat, .gen_enum, .gen_intersection, .gen_list, .gen_map,
+        .gen_dimension, .gen_numeric, .gen_optional, .gen_sequence,
+        .gen_prototype, .gen_record, .gen_textual, .gen_unique => .type_ref,
+        .funcgen, .builtingen => .func_ref,
+        else => self.byName(intpr),
+      };
+    }
+
+    fn byName(self: Ref, intpr: *Interpreter) Role {
+      return if (
+        intpr.namespace(self.ns).data.get(self.name)
+      ) |sym| symRole(sym) else .symref;
+    }
+  };
+
+  /// the role of a reference to the given symbol.
+  pub fn symRole(sym: *model.Symbol) Role {
+    return switch (sym.data) {
+      .func => |f| if (f.sig().isKeyword()) .keyword else .func_ref,
+      .@"type", .prototype => .type_ref,
+      .variable, .poison   => .symref,
+    };
+  }
 };
 
 /// Interface for syntax highlighting. Returns the next item, or null if the
 /// parser has finished. `from` is an index into the source and tells the
-/// highlighter where the next item should start. This is used both for emitting
-/// text between control structures, and to ignore a certain part of the input
-/// at the beginning.
+/// highlighter where the next item should start, which must be the end of the
+/// previous item. Initially, it can be used to ignore a certain part of the
+/// input at the beginning.
+///
+/// Consecutive text is returned as a single item, which is only emitted when
+/// the following token is known, since it may turn out to contain the name of
+/// a named argument.
 pub fn next(self: *@This(), from: usize) !?SyntaxItem {
+  if (self.hl_next < self.hl_queued) {
+    defer self.hl_next += 1;
+    return self.hl_queue[self.hl_next];
+  }
+  if (self.hl_done) return null;
   var cur = if (self.stored) |stored| blk: {
     self.stored = null;
     break :blk stored;
   } else advance(&self.impl);
-  while (true) {
+  while (true) : (cur = advance(&self.impl)) {
     const res = self.impl.push(cur) catch |err| {
       self.stored = cur;
       return err;
     };
-    if (res) return null;
-    if (self.impl.lexer.recent_end.byte_offset > from) emitter: {
-      return SyntaxItem{
-        .kind = switch (cur.token) {
-          .comment => .comment,
-          .indent, .space, .ws_break, .parsep, .literal => .text,
-          .escape => .escape,
-          .closer, .ns_char, .access, .assign, .list_start, .list_end, .comma,
-          .name_sep, .id_set, .blocks_sep, .block_name_sep, .diamond_open,
-          .diamond_close, .pipe, .special => .special,
-          .symref => blk: {
-            const processed = switch (self.impl.curLevel().command.info) {
-              .unknown => |u| u,
-              else => {
-                // happens in capture lists
-                break :blk SyntaxItem.Kind.symref;
-              },
-            };
-            switch (processed.data) {
-              .resolved_symref => |rs| switch (rs.sym.data) {
-                .func => |f| if (f.sig().isKeyword()) {
-                  break :blk SyntaxItem.Kind.keyword;
-                },
-                else => {},
-              },
-              else => {},
-            }
-            break :blk SyntaxItem.Kind.symref;
-          },
-          .identifier              => .tag,
-          .block_end_open          => .keyword,
-          .call_id, .swallow_depth => .tag,
-          .end_source => return null,
-          else => break :emitter,
-        },
-        .length = self.impl.lexer.recent_end.byte_offset - from,
-      };
+    const end = self.impl.lexer.recent_end.byte_offset;
+    if (res) {
+      self.hl_done = true;
+      // remaining text before the end of the source
+      const text_end = @min(cur.start.byte_offset, end);
+      return if (text_end > from) (
+        SyntaxItem{.role = .text, .length = text_end - from}
+      ) else null;
     }
-    cur = advance(&self.impl);
+    if (end <= from) continue;
+    // text is accumulated until the next token that is not text.
+    const role = self.tokenRole(cur.token) orelse continue;
+    // reference whose symbol is not known yet
+    const ref: ?SyntaxItem.Ref = if (cur.token == .symref and role == .symref) (
+      switch (self.impl.curLevel().command.info) {
+        .unknown => |u| switch (u.data) {
+          .unresolved_symref => |*us| .{
+            .node = u, .ns = us.ns, .name = us.name,
+          },
+          else => null,
+        },
+        else => null,
+      }
+    ) else null;
+
+    const tok_start = @max(cur.start.byte_offset, from);
+    self.hl_queued = 0;
+    self.hl_next   = 0;
+    if (tok_start > from) {
+      if (cur.token == .name_sep) {
+        // the last word of the text is the argument's name.
+        const content = self.impl.source().content;
+        var name_end = tok_start;
+        while (name_end > from and isSpace(content[name_end - 1])) {
+          name_end -= 1;
+        }
+        var name_start = name_end;
+        while (name_start > from and !isSpace(content[name_start - 1])) {
+          name_start -= 1;
+        }
+        self.queueItem(.text,     name_start - from);
+        self.queueItem(.arg_name, name_end - name_start);
+        self.queueItem(.text,     tok_start - name_end);
+      } else self.queueItem(.text, tok_start - from);
+    }
+    self.queueItem(role, end - tok_start);
+    if (end > tok_start) self.hl_queue[self.hl_queued - 1].ref = ref;
+    // happens with empty tokens, e.g. a call_id in an empty \end().
+    if (self.hl_queued == 0) continue;
+    self.hl_next = 1;
+    return self.hl_queue[0];
   }
+}
+
+fn queueItem(self: *@This(), role: SyntaxItem.Role, length: usize) void {
+  if (length == 0) return;
+  self.hl_queue[self.hl_queued] = .{.role = role, .length = length};
+  self.hl_queued += 1;
+}
+
+fn isSpace(c: u8) bool {
+  return switch (c) {
+    ' ', '\t', '\r', '\n' => true,
+    else                  => false,
+  };
+}
+
+/// the role of the given token for highlighting. null for text.
+fn tokenRole(self: *@This(), token: model.Token) ?SyntaxItem.Role {
+  return switch (token) {
+    .comment => .comment,
+    .escape  => .escape,
+    .closer, .ns_char, .access, .assign, .list_start, .list_end, .comma,
+    .name_sep, .id_set, .blocks_sep, .block_name_sep, .diamond_open,
+    .diamond_close, .pipe, .special => .special,
+    .symref => self.symrefRole(),
+    .identifier, .call_id, .swallow_depth => .tag,
+    .block_end_open => .keyword,
+    else => null,
+  };
+}
+
+/// the role of the symref token that has just been pushed.
+fn symrefRole(self: *@This()) SyntaxItem.Role {
+  const processed = switch (self.impl.curLevel().command.info) {
+    .unknown => |u| u,
+    // happens in capture lists
+    else => return .symref,
+  };
+  return switch (processed.data) {
+    .resolved_symref => |*rs| SyntaxItem.symRole(rs.sym),
+    else => .symref,
+  };
 }
 
 const LexerErrorFn = *const fn(*errors.Handler, model.Position) void;

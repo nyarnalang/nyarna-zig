@@ -4,8 +4,13 @@
     nixpkgs.follows = "zicross/nixpkgs";
     utils.url = "github:numtide/flake-utils";
     filter.url = "github:numtide/nix-filter";
+    # Rust toolchain with the wasm32-wasip2 target for the Zed extension
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
-  outputs = { self, zicross, utils, filter, nixpkgs }:
+  outputs = { self, zicross, utils, filter, nixpkgs, rust-overlay }:
     with utils.lib;
     eachSystem allSystems (system:
       let
@@ -17,6 +22,7 @@
           inherit system;
           overlays = [
             zicross.overlays.zig
+            rust-overlay.overlays.default
             zicross.overlays.debian
             zicross.overlays.windows
           ];
@@ -26,9 +32,9 @@
         else
           "${version_base}-${self.shortRev or self.lastModifiedDate}";
 
-        # hash of the dependencies in build.zig.zon (zig-clap).
+        # hash of the dependencies in build.zig.zon (zig-clap, lsp-kit).
         # set to "" and build to get the new hash after changing them.
-        zigDepsHash = "sha256-DxNZw68RIExGcWFmL6Q/ks67dSQQSdKo5P4U9sPZfZg=";
+        zigDepsHash = "sha256-0ZtGt5SnURV6JltdQqm7ieRTwHCOETNeqiTYs8eM0A0=";
 
         buildNyarna = { pname, src, ... }@args:
           pkgs.buildZig ({
@@ -48,7 +54,9 @@
           pname = "nyarna";
           src = filter.lib.filter {
             root = ./.;
-            exclude = [ ./flake.nix ./flake.lock ./src/nyarna.js ];
+            exclude = [
+              ./flake.nix ./flake.lock ./src/nyarna.js ./editor-support
+            ];
           };
           doCheck = true;
         };
@@ -57,7 +65,7 @@
           pname = "nyarna-wasm";
           src = filter.lib.filter {
             root = ./.;
-            exclude = [ ./flake.nix ./flake.lock ];
+            exclude = [ ./flake.nix ./flake.lock ./editor-support ];
           };
           zigBuildFlags = [ "-Dversion=${version}" "wasm" ];
           doCheck = false;
@@ -70,6 +78,39 @@
             runHook postInstall
           '';
         });
+
+        # Zed extension, ready to be installed via "Install Dev Extension".
+        # Contains the compiled extension.wasm but no Cargo.toml, so Zed
+        # doesn't try to build anything in the read-only store path.
+        zed_extension = let
+          toolchain = pkgs.rust-bin.stable.latest.minimal.override {
+            targets = [ "wasm32-wasip2" ];
+          };
+          rustPlatform = pkgs.makeRustPlatform {
+            cargo = toolchain;
+            rustc = toolchain;
+          };
+        in rustPlatform.buildRustPackage {
+          pname = "nyarna-zed-extension";
+          inherit version;
+          src = ./editor-support/zed;
+          cargoLock.lockFile = ./editor-support/zed/Cargo.lock;
+          buildPhase = ''
+            runHook preBuild
+            cargo build --release --frozen --target wasm32-wasip2
+            runHook postBuild
+          '';
+          doCheck = false;
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out
+            cp extension.toml $out/
+            cp -r languages $out/
+            cp target/wasm32-wasip2/release/zed_nyarna.wasm \
+              $out/extension.wasm
+            runHook postInstall
+          '';
+        };
 
         devShell = pkgs.mkShell {
           packages = [ pkgs.zig ];
@@ -104,6 +145,7 @@
             targetSystem = "x86_64-windows";
           };
           wasm = nyarna_wasm;
+          zed-extension = zed_extension;
           default = cli;
         };
         devShells.default = devShell;

@@ -1,0 +1,6 @@
+=== End Without Block After Swallowing
+--- input
+\foo:>
+\end()
+--- errors:rawast
+4:6 - 4:6 NoBlockToEnd
