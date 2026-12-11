@@ -4057,20 +4057,19 @@ fn establishRelation(
     }
   }
   if (!ok) return;
-  var prod = model.Num.Product.init(.fromInt(1));
-  prod.div(factor);
-  const inverse = prod.finish() orelse {
+  // the inverse is calculated on demand by Relationship.inverseFactor(), so
+  // we must make sure here that it can be represented.
+  if (model.Relationship.invert(factor) == null) {
     self.ctx.logger.NumberTooLarge(item.factor.?.node().pos,
       item.factor.?.content);
     return;
-  };
+  }
 
   const rel = try self.ctx.global().create(model.Relationship);
   rel.* = .{
-    .dims           = .{sides[0].dim, sides[1].dim, sides[2].dim},
-    .factor         = factor,
-    .inverse_factor = inverse.num,
-    .pos            = item.pos,
+    .dims   = .{sides[0].dim, sides[1].dim, sides[2].dim},
+    .factor = factor,
+    .pos    = item.pos,
   };
   if (try Relationships.validate(rel, self.ctx.types())) |invalid| {
     switch (invalid) {

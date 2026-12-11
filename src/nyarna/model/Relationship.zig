@@ -32,11 +32,22 @@ pub const Role = enum {
 
 /// A, B and C.
 dims  : [3]*Dimension,
-/// the scaling factor of the canonical relation, positive.
-factor        : model.Num,
+/// the scaling factor of the canonical relation, positive. Whoever creates a
+/// relationship must make sure that `invert(factor)` is not null.
+factor: model.Num,
+pos   : model.Position,
+
+/// 1 / factor, or null if that cannot be represented as `model.Num`.
+pub fn invert(factor: model.Num) ?model.Num {
+  var prod = model.Num.Product.init(.fromInt(1));
+  prod.div(factor);
+  return if (prod.finish()) |res| res.num else null;
+}
+
 /// 1 / factor.
-inverse_factor: model.Num,
-pos           : model.Position,
+pub fn inverseFactor(self: *const Relationship) model.Num {
+  return invert(self.factor).?;
+}
 
 /// a relation `lhs = rhs[0] * rhs[1]`, given as roles.
 pub const Relation = struct {
@@ -76,7 +87,7 @@ pub fn dim(
 pub fn factorFor(self: *const Relationship, role: Role) model.Num {
   return switch (role) {
     .first, .second_inverted, .third_inverted => self.factor,
-    .first_inverted, .second, .third => self.inverse_factor,
+    .first_inverted, .second, .third => self.inverseFactor(),
     .hidden => unreachable,
   };
 }
