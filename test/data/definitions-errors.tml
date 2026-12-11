@@ -22,6 +22,7 @@
 5:13 - 6:3 MissingSymbolType
 9:6 - 10:1 MissingSymbolEntity
 10:1 - 10:5 InvalidEndCommand
+12:1 - 12:1 InsufficientIndentation
 14:12 - 14:12 PrematureToken
   expected = {<node>}
   got = ws_break

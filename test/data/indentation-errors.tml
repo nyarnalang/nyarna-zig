@@ -1,0 +1,28 @@
+=== Insufficient Indentation
+--- input
+\block:
+    first
+  second
+  third
+ fourth
+    fifth
+\end(block)
+
+\block:
+    first
+# comment
+  second
+\end(block)
+
+\block:
+    first
+    \if(true):
+        yes
+    :else:
+        no
+    \end(if)
+\end(block)
+--- errors:expr
+5:1 - 5:3 InsufficientIndentation
+7:1 - 7:2 InsufficientIndentation
+13:1 - 13:1 InsufficientIndentation

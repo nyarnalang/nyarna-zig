@@ -96,6 +96,9 @@ pub const Token = enum(u16) {
   /// indentation which contains a different indentation character
   /// (tab or space) than what the current block specified to use.
   illegal_indentation,
+  /// a line that is indented less than the first line of its block, and is
+  /// not a block name or an end command.
+  insufficient_indentation,
   /// content behind a ':', ':<…>' or ':>'.
   illegal_content_at_header,
   /// ')' not followed by colon when it ends a block name expression.

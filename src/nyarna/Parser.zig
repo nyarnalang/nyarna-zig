@@ -333,6 +333,7 @@ fn advance(impl: *Impl) model.TokenAt {
       .illegal_characters        => errors.Handler.IllegalCharacters,
       .mixed_indentation         => errors.Handler.MixedIndentation,
       .illegal_indentation       => errors.Handler.IllegalIndentation,
+      .insufficient_indentation  => errors.Handler.InsufficientIndentation,
       .illegal_content_at_header => errors.Handler.IllegalContentAtHeader,
       .invalid_end_command       => errors.Handler.InvalidEndCommand,
       else => |t| {
@@ -360,6 +361,7 @@ pub fn getNext(self: *@This()) bool {
     .illegal_characters           => errors.Handler.IllegalCharacters,
     .mixed_indentation            => errors.Handler.MixedIndentation,
     .illegal_indentation          => errors.Handler.IllegalIndentation,
+    .insufficient_indentation     => errors.Handler.InsufficientIndentation,
     .illegal_content_at_header    => errors.Handler.IllegalContentAtHeader,
     .invalid_end_command          => errors.Handler.InvalidEndCommand,
     .no_block_call_id => unreachable,

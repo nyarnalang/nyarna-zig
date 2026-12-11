@@ -1,0 +1,9 @@
+=== Swallow Indentation Errors
+--- input
+\block:
+    a
+    \if(true):>
+  b
+\end(block)
+--- errors:expr
+6:1 - 6:3 InsufficientIndentation

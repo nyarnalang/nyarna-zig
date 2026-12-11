@@ -7,7 +7,7 @@
 \end(if)
 \import(warbl=wirbl):<off #>
   something
-#\end(import)
+  #\end(import)
 \func(comptime=true,generics=T):
   in: \T
 :body:
@@ -26,7 +26,7 @@
 8:9 - 8:14 UnknownParameter
   repr = warbl
 8:29 - 8:29 UnexpectedPrimaryBlock
-8:1 - 10:14 MissingParameterArgument
+8:1 - 10:16 MissingParameterArgument
   repr = locator
   previous = .std.system
 11:7 - 11:15 UnknownParameter

@@ -1,0 +1,12 @@
+=== Swallow Keeps Indentation
+--- input
+\block:
+    a
+    \if(true):>
+        b
+    c
+\end(block)
+--- output
+a
+b
+c

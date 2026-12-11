@@ -260,6 +260,10 @@ ns: u15,
 /// of the first non-empty line.
 /// we cache this so we know where the line ended.
 line_start: model.Cursor,
+/// set when a swallowing block header has been read. Swallowing gives a
+/// semantic level but no syntactic one, so the block that follows does not
+/// define its own indentation but continues the one of the surrounding block.
+keep_indentation: bool,
 /// Stores which indentation characters have been seen in recent line.
 indent_char_seen: struct {
   space: bool, tab: bool,
@@ -290,6 +294,7 @@ pub fn init(intpr: *Interpreter, source: *model.Source) !Lexer {
     .recent_id          = undefined,
     .recent_expected_id = undefined,
     .line_start         = undefined,
+    .keep_indentation   = false,
     .indent_char_seen   = .{.space = false, .tab = false},
     .code_point         = undefined,
     .ns                 = undefined,
@@ -445,11 +450,18 @@ fn procIndentCapture(self: *Lexer, cur: *u21) ?Token {
       return .comment;
     },
     else => {
-      // tell emptyLines() not to stop at some indentation level.
-      self.level.indentation = std.math.maxInt(u16);
-      self.newline_count += self.emptyLines(cur);
-      self.level.indentation = @intCast(
-        self.walker.before.byte_offset - self.line_start.byte_offset);
+      if (self.keep_indentation) {
+        // behind a swallowing header, the surrounding block's indentation
+        // is still in effect.
+        self.keep_indentation = false;
+        self.newline_count += self.emptyLines(cur);
+      } else {
+        // tell emptyLines() not to stop at some indentation level.
+        self.level.indentation = std.math.maxInt(u16);
+        self.newline_count += self.emptyLines(cur);
+        self.level.indentation = @intCast(
+          self.walker.before.byte_offset - self.line_start.byte_offset);
+      }
       self.transition(.indent_capture, .check_indent);
       if (self.newline_count > 0) {
         self.recent_end = self.line_start;
@@ -459,11 +471,41 @@ fn procIndentCapture(self: *Lexer, cur: *u21) ?Token {
   }
 }
 
+/// whether the current line (which is not empty) has less indentation than
+/// the first line of the block, in a way that is not legal. Comment lines are
+/// not exempt.
+fn insufficientIndentation(self: *Lexer, cur: u21) bool {
+  const width =
+    self.walker.before.byte_offset - self.line_start.byte_offset;
+  if (width >= self.level.indentation) return false;
+  // block names switch to another block of the same call.
+  if (cur == ':' and self.colons_disabled_at == null) return false;
+  // end commands end the block. even if they are invalid, they are
+  // processed as end commands and will be reported as such.
+  if (
+    (self.intpr.command_characters.get(cur) != null or
+      cur == self.level.end_char) and
+    std.mem.startsWith(u8, self.walker.cur[0..4], "end") and
+    !std.ascii.isAlphanumeric(self.walker.cur[3]) and self.walker.cur[3] < 0x80
+  ) return false;
+  return true;
+}
+
 fn procCheckIndent(self: *Lexer, cur: *u21) ?Token {
   if (cur.* == 4) return .end_source;
+  const short = self.insufficientIndentation(cur.*);
   self.transition(
     .check_indent, if (self.colons_disabled_at == null)
       State.check_block_name else .in_block);
+  if (short) {
+    // the line becomes the new reference for the rest of the block, so that
+    // following lines with the same indentation do not generate the error
+    // again, but lines that are indented even less do.
+    self.level.indentation = @intCast(
+      self.walker.before.byte_offset - self.line_start.byte_offset);
+    self.recent_end = self.walker.before;
+    return .insufficient_indentation;
+  }
   if (self.recent_end.byte_offset != self.walker.before.byte_offset) {
     self.recent_end = self.walker.before;
     if (self.indent_char_seen.tab and self.indent_char_seen.space) {
@@ -803,6 +845,7 @@ fn enterSwallow(self: *Lexer) void {
     };
     self.level = self.levels.pop().?;
     self.level.num_swallow += 1;
+    self.keep_indentation = true;
   }
 }
 

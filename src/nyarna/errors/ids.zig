@@ -6,6 +6,7 @@ pub const LexerError = enum {
   UnknownConfigDirective, MissingClosingParenthesis, InvalidUtf8Encoding,
   IllegalCodePoint, IllegalOpeningParenthesis, IllegalBlocksStartInArgs,
   IllegalCommandChar, MixedIndentation, IllegalIndentation,
+  InsufficientIndentation,
   IllegalContentAtHeader, IllegalCharacters, InvalidEndCommand,
   InvalidLocator, IllegalColon, IllegalNameSep, AssignmentWithoutExpression,
   MissingId, IllegalContentAfterId, IllegalContentInBlockName, MissingColon,
