@@ -57,8 +57,6 @@ pub const Active = struct {
   /// relationships defined in the same block may not override each other.
   /// null for imported relationships.
   block   : ?u32,
-  /// exported relationships live longer than all others.
-  exported: bool,
   /// keys of the entries the relationship has pushed: first its own
   /// entries, then its `hidden` entries.
   keys    : []Key,
@@ -73,10 +71,16 @@ pub const Active = struct {
 
 pub const Flags = struct {
   /// position of `{override}`, if given.
-  override: ?model.Position = null,
-  block   : ?u32 = null,
-  anchor  : usize,
-  exported: bool = false,
+  override    : ?model.Position = null,
+  block       : ?u32 = null,
+  anchor      : usize,
+  /// whether the relationship is exported. An exported relationship must not
+  /// outlive a relationship that hides one of its relations, since that
+  /// relationship will not be there when the exported one is imported.
+  exported    : bool = false,
+  /// set when establishing a relationship in the table of exported
+  /// relationships: conflicts are reported as conflicts between exports.
+  export_check: bool = false,
 };
 
 /// result of looking up a relation.
@@ -193,15 +197,17 @@ pub fn establish(
   }
   if (overridden.items.len > 0) {
     if (flags.override == null) {
-      logger.RelationshipConflict(
-        repr, rel.pos, self.active.items[overridden.items[0]].rel.pos);
+      const previous = self.active.items[overridden.items[0]].rel.pos;
+      if (flags.export_check) {
+        logger.ExportedRelationshipConflict(repr, rel.pos, previous);
+      } else logger.RelationshipConflict(repr, rel.pos, previous);
       ok = false;
     } else for (overridden.items) |index| {
       const other = &self.active.items[index];
       if (flags.block != null and other.block == flags.block) {
         logger.OverrideInSameBlock(repr, rel.pos, other.rel.pos);
         ok = false;
-      } else if (!other.exported and other.anchor > flags.anchor) {
+      } else if (other.anchor > flags.anchor) {
         // the overridden relationship must live at least as long.
         logger.OverriddenLivesShorter(repr, rel.pos, other.rel.pos);
         ok = false;
@@ -233,7 +239,6 @@ pub fn establish(
     .rel      = rel,
     .anchor   = flags.anchor,
     .block    = flags.block,
-    .exported = flags.exported,
     .keys     = keys.items,
     .num_own  = own.len,
   });

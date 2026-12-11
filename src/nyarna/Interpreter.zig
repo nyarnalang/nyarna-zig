@@ -164,6 +164,12 @@ var_containers: std.ArrayList(ActiveVarContainer) = .empty,
 scopes: std.ArrayList(Mark) = .empty,
 /// the relationships between dimensions established in this module.
 relationships: Relationships = .{},
+/// the exported relationships of this module. Unlike `relationships`, whose
+/// entries end with the scope they are anchored in, an exported relationship
+/// lives on after the module has been processed. This table exists to find
+/// conflicts between exported relationships before another module imports
+/// them.
+export_relationships: Relationships = .{},
 /// the suffixes of the dimensions in scope.
 suffixes: Suffixes = .{},
 /// the implementation of builtin functions for this module, if any.
@@ -3992,10 +3998,11 @@ fn relationSide(self: *Interpreter, node: *model.Node) !?RelationSide {
 }
 
 /// whether a relationship referencing the given symbol may be exported. The
-/// symbol must live in the module's outermost scope (depth 1 is the module's
-/// root level) and be imported or exported.
+/// symbol must be imported or exported. The scope the symbol lives in does not
+/// matter: exporting is independent of the relationship's lifetime within the
+/// module (which is determined by its anchor), just like an exported symbol
+/// is not available after its scope has ended within the module.
 fn exportable(self: *Interpreter, sym: *model.Symbol) bool {
-  if (self.symbolScopeDepth(sym) > 1) return false;
   if (self.symbolIndex(sym)) |index| {
     if (self.symbols.items[index].state == .imported) return true;
   }
@@ -4089,7 +4096,15 @@ fn establishRelation(
     .exported = exported,
   });
   if (established and exported) {
-    try self.loader.public_relationships.append(self.ctx.global(), rel);
+    // exported relationships must not conflict with each other, even if their
+    // lifetimes within this module do not overlap.
+    const unique = try self.export_relationships.establish(self, rel, .{
+      .anchor       = 1,
+      .export_check = true,
+    });
+    if (unique) {
+      try self.loader.public_relationships.append(self.ctx.global(), rel);
+    }
   }
 }
 

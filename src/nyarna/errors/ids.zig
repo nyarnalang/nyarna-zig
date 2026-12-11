@@ -119,6 +119,7 @@ pub const PreviousOccurenceError = enum {
   DuplicateBlockVar, DuplicateMatchType,
   MergeSubjectsIncompatible, DuplicateProtosyms, RelationshipConflict,
   OverrideInSameBlock, OverriddenLivesShorter, OutlivesHidingRelationship,
+  ExportedRelationshipConflict,
   RelationHidden,
 };
 

@@ -1,0 +1,13 @@
+=== Standalone module at nesting depth 1
+--- input
+\block:>
+\standalone:
+:params:
+  who : \Text
+\end(standalone)
+
+Hello, \who!
+--- inline:who {strip}
+World
+--- document
+=TEXT Text "Hello, World!"

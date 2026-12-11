@@ -89,6 +89,20 @@ pub fn format(
     self.dims[0].typedef().formatter(), self.dims[1].typedef().formatter(),
     self.dims[2].typedef().formatter(),
   });
+  // the factor is written like in the relations syntax, e.g. `* 10 / 36`.
+  if (self.factor.order(.fromInt(1)) != .eq) {
+    const rendered = model.Num.Rendered.init(
+      self.factor, .none, .{.force_decimals = false});
+    switch (rendered) {
+      .ok => |r| try writer.print(" * {f}", .{r}),
+      // cannot happen for factors that have been parsed from the input, but
+      // this is only used for messages and should not fail.
+      .inexact, .overflow => try writer.print(
+        " * {}/{} * 10 ^ {}",
+        .{self.factor.numerator, self.factor.denominator, self.factor.exponent},
+      ),
+    }
+  }
 }
 
 pub fn formatter(

@@ -1,0 +1,10 @@
+=== Fragment module at nesting depth 1
+--- input:frag
+\block:>
+\fragment(\Integer)
+
+\Integer(42)
+--- input
+\import(frag)
+--- output
+42

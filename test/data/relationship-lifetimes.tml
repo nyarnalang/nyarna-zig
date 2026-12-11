@@ -36,7 +36,7 @@
 \end(block)
 --- errors:expr
 22:5 - 22:37 OverriddenLivesShorter
-  repr = Length = X * Y
+  repr = Length = X * Y * 2
   previous = input(17:5)
 34:5 - 34:27 OutlivesHidingRelationship
   repr = V = W * Z

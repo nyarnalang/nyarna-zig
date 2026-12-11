@@ -1,0 +1,45 @@
+=== Conflicting exported relationships
+--- input:lib
+\library()
+
+\declare:
+  Length = \Dimension(m=1u)
+  Area = \Dimension(sqm=1u)
+\end(declare)
+
+\block:
+  \declare:
+    A1 = \Area
+  :relations:
+    # lives only in this block, but is exported.
+    \A1 = \Length * \Length
+  \end(declare)
+\end(block)
+
+\block:
+  \declare:
+    A2 = \Area
+  :relations:
+    # does not conflict inside the module, but with the export above.
+    \A2 = \Length * \Length * 2
+  \end(declare)
+\end(block)
+
+\block:
+  \declare:
+    A3 = \Area
+  :relations:
+    # the factor is rendered as a reduced fraction in messages.
+    \A3 = \Length * \Length * 10 / 36
+  \end(declare)
+\end(block)
+--- input
+\import(lib)
+\mult(\Length(2m), \Length(3m))
+--- errors:expr
+24:5 - 24:32 ExportedRelationshipConflict
+  repr = Area = Length * Length * 2
+  previous = lib(15:5)
+33:5 - 33:38 ExportedRelationshipConflict
+  repr = Area = Length * Length * 5 / 18
+  previous = lib(15:5)

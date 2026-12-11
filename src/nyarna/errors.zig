@@ -230,6 +230,8 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .DuplicateProtosyms  => " already has its symbols declared",
         .RelationshipConflict =>
           " conflicts with an existing relationship",
+        .ExportedRelationshipConflict =>
+          " conflicts with another exported relationship",
         .OverrideInSameBlock =>
           " overrides a relationship of the same block",
         .OverriddenLivesShorter =>
@@ -257,7 +259,8 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .MergeSubjectsIncompatible => "merge input",
         .DuplicateProtosyms  => "prototype",
         .RelationshipConflict, .OverrideInSameBlock, .OverriddenLivesShorter,
-        .OutlivesHidingRelationship => "relationship",
+        .OutlivesHidingRelationship, .ExportedRelationshipConflict =>
+          "relationship",
         .RelationHidden => "relation",
       };
 
@@ -279,6 +282,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .DuplicateProtosyms  => "previous declaration",
         .RelationshipConflict, .OverrideInSameBlock,
         .OverriddenLivesShorter => "other relationship",
+        .ExportedRelationshipConflict => "other exported relationship",
         .OutlivesHidingRelationship, .RelationHidden =>
           "overriding relationship",
       };

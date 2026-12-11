@@ -1,0 +1,27 @@
+=== Library module at nesting depth 1
+--- input:units
+\block:>
+\library()
+
+\declare:
+  Length = \Dimension(m=1u)
+  Area = \Dimension(sqm=1u)
+  Count = \Natural
+  twice = \func:
+    n: \Natural
+  :body:
+    \n::add(\n)
+  \end(func)
+:relations:
+  \Area = \Length * \Length
+\end(declare)
+--- input
+\import(units)
+\Count(7)
+\twice(4)
+\mult(\Length(2m), \Length(3m))
+--- output
+
+7
+8
+6sqm
