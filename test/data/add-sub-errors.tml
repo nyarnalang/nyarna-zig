@@ -1,0 +1,19 @@
+=== Addition and subtraction errors
+--- input
+\declare:
+  Length = \Dimension(m=1u)
+  Area = \Dimension(sqm=1u)
+:relations:
+  \Area = \Length * \Length
+\end(declare)
+\add(1m, 2)
+\sub(1m, 1sqm)
+\add()
+--- errors:expr
+9:6 - 9:8 DimensionMismatch
+  main = Length
+  other = input(9:10) Number
+10:6 - 10:8 DimensionMismatch
+  main = Length
+  other = input(10:10) Area
+11:1 - 11:7 AddWithoutSummands

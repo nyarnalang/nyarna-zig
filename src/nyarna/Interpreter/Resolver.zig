@@ -1079,7 +1079,10 @@ pub fn resolve(
       for ([_]?*model.Node{nop.exp, nop.rounding}) |item| {
         if (item) |n| try self.resolve(n);
       }
-      try self.relationsDependency();
+      // \add and \sub don't use relationships.
+      if (nop.kind == .mult or nop.kind == .div) {
+        try self.relationsDependency();
+      }
     },
     .output  => |out| {
       try self.resolve(out.name);

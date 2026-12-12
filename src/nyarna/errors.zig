@@ -447,6 +447,11 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           self.renderError("no relation defined between {f} and {f}",
             .{main, types[1].t.formatter()});
         },
+        .DimensionMismatch => {
+          self.renderError(
+            "operands must have the same dimension, but got {f} and {f}",
+            .{main, types[1].t.formatter()});
+        },
         .UnfitForMapFunction => {
           self.renderError(
             "expected callable that takes either a single argument or " ++

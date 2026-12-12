@@ -1,0 +1,13 @@
+=== Addition and subtraction check the range of Numeric types
+--- input
+\declare:
+  Pos = \Numeric(\Number, min=1)
+\end(declare)
+
+\fragment(\Pos)
+
+\sub(1, 1)
+--- errors:document
+9:1 - 9:11 OutOfRange
+  t = Pos
+  repr = 0

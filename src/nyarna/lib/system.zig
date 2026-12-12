@@ -296,6 +296,32 @@ pub const Impl = lib.Provider.Wrapper(struct {
     return intpr.node_gen.@"void"(pos);
   }
 
+  pub fn add(
+    intpr   : *Interpreter,
+    pos     : model.Position,
+    summands: *model.Node,
+  ) nyarna.Error!*model.Node {
+    const items = try intpr.node_gen.toVarargsItemList(summands);
+    const operands = try intpr.allocator().alloc(*model.Node, items.len);
+    for (items, 0..) |item, i| operands[i] = item.node;
+    return (
+      try intpr.node_gen.numericOp(pos, .add, operands, null, null)
+    ).node();
+  }
+
+  pub fn sub(
+    intpr     : *Interpreter,
+    pos       : model.Position,
+    minuend   : *model.Node,
+    subtrahend: *model.Node,
+  ) nyarna.Error!*model.Node {
+    const operands = try intpr.allocator().dupe(
+      *model.Node, &.{minuend, subtrahend});
+    return (
+      try intpr.node_gen.numericOp(pos, .sub, operands, null, null)
+    ).node();
+  }
+
   pub fn mult(
     intpr   : *Interpreter,
     pos     : model.Position,
@@ -1207,6 +1233,7 @@ pub const Checker = struct {
     .{"Type",            .@"type"},
     .{"UnicodeCategory", .@"enum", .unicode_category},
     .{"Void",            .void},
+    .{"add",             .keyword},
     .{"backend",         .keyword},
     .{"block",           .keyword},
     .{"builtin",         .keyword},
@@ -1222,6 +1249,7 @@ pub const Checker = struct {
     .{"matcher",         .keyword, .matcher},
     .{"mult",            .keyword, .mult},
     .{"standalone",      .keyword},
+    .{"sub",             .keyword},
     .{"unroll",          .keyword},
   });
 

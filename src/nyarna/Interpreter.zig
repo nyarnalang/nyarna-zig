@@ -3724,7 +3724,10 @@ fn numericOpPlan(
   // the node may live in global storage (e.g. in a SchemaDef).
   const alloc  = self.ctx.global();
   if (nop.operands.len == 0) {
-    self.ctx.logger.MultWithoutFactors(pos);
+    switch (nop.kind) {
+      .add => self.ctx.logger.AddWithoutSummands(pos),
+      else => self.ctx.logger.MultWithoutFactors(pos),
+    }
     return .poison;
   }
   const operands = try alloc.dupe(*model.Node, nop.operands);
@@ -3759,6 +3762,16 @@ fn numericOpPlan(
 
   var factors: std.ArrayList(model.Num) = .empty;
   const result = switch (nop.kind) {
+    // \add and \sub need no relationship, but all operands must have the same
+    // dimension, which is also the dimension of the result.
+    .add, .sub => blk: {
+      for (dims[1..], operands[1..]) |d, op| if (d != dims[0]) {
+        self.ctx.logger.DimensionMismatch(&.{
+          dims[0].typedef().at(operands[0].pos), d.typedef().at(op.pos)});
+        return .poison;
+      };
+      break :blk dims[0];
+    },
     .mult => blk: {
       // to keep the unit, the only operand that isn't a Number becomes the
       // base of the scale call.
@@ -3879,10 +3892,14 @@ fn typeFuncCall(
   })).node();
 }
 
-/// interprets \mult and \div into a call to `scale` of the result
-/// dimension. If `target` is given and based on the result dimension, `scale`
-/// of `target` is called instead, so that the result is rounded according to
-/// `target` without losing precision beforehand.
+/// interprets calls to \add, \sub, \mult and \div.
+/// each of those will become a call to a member function of a numeric type (if
+/// target is given) or the result dimension (if target is null):
+///  * \add become a call to the "add" function.
+///  * \sub becomes al call to the "sub" function.
+///  * \mult and \div become calls to the "scale" function.
+///    calling "scale" on the target type directly will prevent unnecessary
+///    precision loss and immediately apply the correct rounding.
 fn tryInterpretNumericOp(
   self  : *Interpreter,
   nop   : *model.Node.NumericOp,
@@ -3902,6 +3919,24 @@ fn tryInterpretNumericOp(
   const number = types.system.number;
   var args: std.ArrayList(model.Node.UnresolvedCall.ProtoArg) = .empty;
   const alloc = self.allocator();
+  switch (nop.kind) {
+    // all operands are values of the common dimension.
+    .add, .sub => {
+      for (nop.operands, plan.dims) |op, dim| {
+        const node = (
+          try self.numericOperand(op, dim, dim.typedef(), stage)
+        ) orelse return null;
+        try args.append(alloc, .{
+          .kind = .position, .content = node,
+          .had_explicit_block_config = false,
+        });
+      }
+      const name = if (nop.kind == .add) "add" else "sub";
+      const call = try self.typeFuncCall(pos, result_t, name, args.items);
+      return try self.tryInterpret(call, stage);
+    },
+    .mult, .div => {},
+  }
   const base = (
     try self.numericOperand(nop.operands[0], plan.dims[0], result_t, stage)
   ) orelse return null;
@@ -3909,6 +3944,7 @@ fn tryInterpretNumericOp(
     .kind = .position, .content = base, .had_explicit_block_config = false,
   });
   switch (nop.kind) {
+    .add, .sub => unreachable,
     .mult => for (nop.operands[1..], plan.dims[1..]) |op, dim| {
       const node = (
         try self.numericOperand(op, dim, number, stage)

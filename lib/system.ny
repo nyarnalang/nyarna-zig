@@ -244,6 +244,19 @@
     cases: \HashMap(\Type, \FrameRoot) {primary, varmap}
   \end(keyword)
 
+  # adds values of the same dimension. The result has that dimension, or is of
+  # the expected Numeric type if that is based on the dimension. It is an error
+  # if the dimensions of the operands differ. Literals without a suffix have
+  # the dimension Number.
+  add = \keyword:
+    summands: \List(\Ast) {varargs}
+  \end(keyword)
+
+  # subtracts values of the same dimension, see `add`.
+  sub = \keyword:
+    minuend, subtrahend: \Ast
+  \end(keyword)
+
   # multiplies values of possibly different dimensions. The result's dimension
   # is calculated from the relationships between the factors' dimensions.
   # `exp` and `rounding` are forwarded to `scale` of the result.

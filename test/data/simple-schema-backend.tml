@@ -23,10 +23,10 @@
       \# \sec::title
       \
       \map(\sec::content, \content, \Concat)
-    :(\Subsection):|\sub|
-      \#\# \sub::title
+    :(\Subsection):|\subsec|
+      \#\# \subsec::title
       \
-      \map(\sub::content, \content, \Concat)
+      \map(\subsec::content, \content, \Concat)
     \end(matcher)
   :body:
     \Output(\doc::name.md):

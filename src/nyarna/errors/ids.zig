@@ -32,7 +32,7 @@ pub const GenericParserError = enum {
   MergeNotAllowedHere, CannotMergeThisDefinitionKind,  MultipleBlockConfigs,
   MissingBlockName, InvalidRelationSide, RelationOnNumber,
   DimensionOnBothSides, InverseIsSquare, NothingToOverride,
-  MultWithoutFactors,
+  MultWithoutFactors, AddWithoutSummands,
 };
 
 pub const WrongItemError = enum {
@@ -190,6 +190,9 @@ pub const TypeError = enum {
    NotADimension,
    /// gives two types: the dimensions for which no relation exists.
    NoRelation,
+   /// gives two types: the dimension of the first operand of \add or \sub,
+   /// and the first dimension of another operand that differs from it.
+   DimensionMismatch,
 };
 
 pub const ConstructionError = enum {
