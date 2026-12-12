@@ -5,9 +5,7 @@
     a, b : \Text;
   \end(Record)
 
-  foo = \func:
-    data : \Data;
-  :body:
+  foo = \func[data : \Data]:
     (\data::a, \data::b)
   \end(func)
 \end(declare)

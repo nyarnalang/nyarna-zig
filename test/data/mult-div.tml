@@ -8,16 +8,10 @@
   Speed = \Dimension(mps=1u, kmh=1/3.6u)
   Short = \Numeric(\Length, max=10km)
   Kmh = \Numeric(\Speed, exp=0, rounding=halfUp)
-  dist = \func:
-    s: \Speed
-    t: \Duration
-  :body:
+  dist = \func[s: \Speed; t: \Duration]:
     \mult(\s, \t)
   \end(func)
-  pace = \func:
-    l: \Length
-    t: \Duration
-  :body:
+  pace = \func[l: \Length; t: \Duration]:
     \Kmh::scale(\div(\l, \t))
   \end(func)
 :relations:

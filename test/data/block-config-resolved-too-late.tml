@@ -1,15 +1,13 @@
 === Block config resolved too late
 --- input
 \declare:
-  warbl = \func:
+  warbl = \func[
     content : \Text {primary}:<off #>
-  :body:
+  ]:
     \content
   \end(func)
 
-  wirbl = \func:
-    inner : \Text
-  :body:
+  wirbl = \func[inner : \Text]:
     \warbl:
       \inner#
     \end(warbl)
@@ -20,5 +18,5 @@
   \end(func)
 \end(declare)
 --- errors:expr
-14:7 - 14:13 BlockNeedsConfig
-18:7 - 18:10 BlockNeedsConfig
+12:7 - 12:13 BlockNeedsConfig
+16:7 - 16:10 BlockNeedsConfig

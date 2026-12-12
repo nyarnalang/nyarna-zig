@@ -2,23 +2,19 @@
 --- input
 \declare:
   Length = \Dimension(m=1u, km=1000u)
-  f = \func:
-    x: \Length::Inverse
-  :body:
+  f = \func[x: \Length::Inverse]:
     \x
   \end(func)
-  g = \func:
-    x: \Length::Inverse::Suffix
-  :body:
+  g = \func[x: \Length::Inverse::Suffix]:
     \x
   \end(func)
 \end(declare)
 \f(\Length(1km))
 \g(\Length(1km))
 --- errors:expr
-16:4 - 16:16 ExpectedExprOfTypeXGotY
+12:4 - 12:16 ExpectedExprOfTypeXGotY
   main = Length
-  other = input(6:8) Length::Inverse
-17:4 - 17:16 ExpectedExprOfTypeXGotY
+  other = input(5:16) Length::Inverse
+13:4 - 13:16 ExpectedExprOfTypeXGotY
   main = Length
-  other = input(11:8) Length::Suffix
+  other = input(8:16) Length::Suffix

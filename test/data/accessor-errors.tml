@@ -8,31 +8,24 @@
 \end(declare)
 
 \declare(\Box):
-  item {getter} = \func:
-    this : \Box
-    index: \Integer
-  :body:
+  item {getter} = \func[this : \Box; index: \Integer]:
     \this::v
   \end(func)
-  second {getter} = \func:
-    this : \Box
-  :body:
+  second {getter} = \func[this : \Box]:
     \this::v
   \end(func)
-  both {getter, setter} = \func:
-    this : \Box
-  :body:
+  both {getter, setter} = \func[this : \Box]:
     \this::v
   \end(func)
 \end(declare)
 --- errors:expr
 7:6 - 7:12 AccessorOutsideType
-22:17 - 22:23 IncompatibleFlag
+17:17 - 17:23 IncompatibleFlag
   repr = setter
-  previous = input(22:9)
-17:11 - 17:17 DuplicateAccessor
+  previous = input(17:9)
+14:11 - 14:17 DuplicateAccessor
   repr = second
   previous = input(11:3)
-22:9 - 22:15 DuplicateAccessor
+17:9 - 17:15 DuplicateAccessor
   repr = both
   previous = input(11:3)

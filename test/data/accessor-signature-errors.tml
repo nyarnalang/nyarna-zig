@@ -20,63 +20,43 @@
 
 \declare(\A):
   # a setter must take its first argument as mutable.
-  set {setter} = \func:
-    this : \A
-    value: \Text
-  :body:
+  set {setter} = \func[this : \A; value: \Text]:
   \end(func)
 \end(declare)
 
 \declare(\B):
   # the first argument must be of the type itself.
-  get {getter} = \func:
-    this : \A
-  :body:
+  get {getter} = \func[this : \A]:
     \this::v
   \end(func)
 \end(declare)
 
 \declare(\C):
-  get {getter} = \func:
-    this : \C
-    index: \Integer
-  :body:
+  get {getter} = \func[this : \C; index: \Integer]:
     \this::v
   \end(func)
   # the value type must be the getter's return type.
-  set {setter} = \func:
-    this : \C {mut}
-    index: \Integer
-    value: \Natural
-  :body:
+  set {setter} = \func[this : \C {mut}; index: \Integer; value: \Natural]:
   \end(func)
 \end(declare)
 
 \declare(\D):
-  get {getter} = \func:
-    this : \D
-    index: \Integer
-  :body:
+  get {getter} = \func[this : \D; index: \Integer]:
     \this::v
   \end(func)
   # the other arguments must match those of the getter.
-  set {setter} = \func:
-    this : \D {mut}
-    key  : \Integer
-    value: \Text
-  :body:
+  set {setter} = \func[this : \D {mut}; key  : \Integer; value: \Text]:
   \end(func)
 \end(declare)
 
 \declare(\E):
   # an accessor needs a first argument.
   get {getter} = \func:
-  :body:
   \end(func)
 \end(declare)
 --- errors:expr
-24:5 - 25:5 AccessorWrongThisMutability
-33:5 - 34:3 AccessorWrongThisType
-50:5 - 51:3 AccessorValueTypeMismatch
-63:8 - 63:14 AccessorParametersMismatch
-73:8 - 73:14 AccessorMissingParameters
+23:24 - 23:34 AccessorWrongThisMutability
+29:24 - 29:33 AccessorWrongThisType
+39:58 - 39:73 AccessorValueTypeMismatch
+48:8 - 48:14 AccessorParametersMismatch
+54:8 - 54:14 AccessorMissingParameters

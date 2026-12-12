@@ -1,9 +1,7 @@
 === Location constructor
 --- input
 \declare:
-  f = \func:
-    l: \Location
-  :body:
+  f = \func[l: \Location]:
     name \l::name()
   \end(func)
 \end(declare)

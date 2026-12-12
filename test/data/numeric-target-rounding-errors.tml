@@ -6,14 +6,10 @@
   Duration = \Dimension(sec=1u)
   Speed    = \Dimension(mps=1u)
   Cm       = \Numeric(\Length, exp=-2, rounding=halfUp)
-  strict = \func:
-    v: \Strict
-  :body:
+  strict = \func[v: \Strict]:
     \v
   \end(func)
-  cm = \func:
-    v: \Cm
-  :body:
+  cm = \func[v: \Cm]:
     \v
   \end(func)
 :relations:
@@ -22,7 +18,7 @@
 \strict(\mult(\Number(1234567890.123456789), \Number(1000000000.000000001)))
 \mult(\Number(1.5), 3, exp=0, rounding=error)
 --- errors:document
-22:9 - 22:76 RoundingNecessary
+18:9 - 18:76 RoundingNecessary
   msg = 1234567890.123456789 * 1000000000.000000001
-23:1 - 23:46 RoundingNecessary
+19:1 - 19:46 RoundingNecessary
   msg = 1.5 * 3

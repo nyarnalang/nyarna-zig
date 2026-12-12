@@ -1,13 +1,11 @@
 === Illegal Assignments
 --- input
-\func:
-  derp : \Integer
-:body:
+\func[derp : \Integer]:
   \derp:=(3)
 \end(func)(42)
 \if:=(10)
 --- errors:expr
-6:3 - 6:8 CannotAssignToConst
+4:3 - 4:8 CannotAssignToConst
   repr = derp
-  previous = input(4:3)
-8:1 - 8:4 InvalidLvalue
+  previous = input(3:7)
+6:1 - 6:4 InvalidLvalue

@@ -4,14 +4,10 @@
   Even   = \Numeric(\Number, exp=0, rounding=halfEven)
   Length = \Dimension(m=1u, km=1000u)
   Cm     = \Numeric(\Length, exp=-2, rounding=halfUp)
-  even = \func:
-    v: \Even
-  :body:
+  even = \func[v: \Even]:
     \v
   \end(func)
-  cm = \func:
-    v: \Cm
-  :body:
+  cm = \func[v: \Cm]:
     \v
   \end(func)
 \end(declare)

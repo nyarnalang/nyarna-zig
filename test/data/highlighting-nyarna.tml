@@ -24,9 +24,7 @@
   Some text
 
   \declare:
-    foo = \func:
-      a: \Text
-    :body:
+    foo = \func[a: \Text]:
       \a more \a
     \end(func)
   \end(declare)
@@ -40,9 +38,7 @@
 >Some text
 
 <keyword \declare><special :>
-  <tag foo> <special => <keyword \func><special :>
-    <tag a><special :> <symref \Text>
-  <special :><tag body><special :>
+  <tag foo> <special => <keyword \func><special [><tag a><special :> <symref \Text><special ]><special :>
     <symref \a> more <symref \a>
   <keyword \end(><tag func><special )>
 <keyword \end(><tag declare><special )>

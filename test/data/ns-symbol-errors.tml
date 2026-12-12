@@ -1,9 +1,7 @@
 === Namespace symbol errors
 --- input:foo
 \declare:
-  bar = \func:
-    input : \Text
-  :body:
+  bar = \func[input : \Text]:
     \input::len()
   \end(func)
 \end(declare)
@@ -15,9 +13,9 @@
   %end(block)
 \end(block)
 --- errors:expr
-13:28 - 13:28 IsNotANamespaceCharacter
+11:28 - 11:28 IsNotANamespaceCharacter
   repr = ?
-  previous = input(13:20)
-13:28 - 13:28 AlreadyANamespaceCharacter
+  previous = input(11:20)
+11:28 - 11:28 AlreadyANamespaceCharacter
   repr = %
-  previous = input(13:11)
+  previous = input(11:11)

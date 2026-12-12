@@ -1,9 +1,7 @@
 === CRLF
 --- input {crlf}
 \func(
-  ):
-  t : \Text
-:body:
+  )[t : \Text]:
   \t#
   \t
   \t

@@ -7,9 +7,7 @@
 \end(declare)
 
 \declare(\foo):
-  get = \func:
-    this: \foo
-  :body:
+  get = \func[this: \foo]:
     \if(\this::a, \this::b, \this::c)
   \end(func)
 \end(declare)

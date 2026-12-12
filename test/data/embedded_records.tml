@@ -15,17 +15,13 @@
 \end(declare)
 
 \declare(\Base):
-  double = \func:
-    this: \Base
-  :body:
+  double = \func[this: \Base]:
     \this::a\this::a
   \end(func)
 \end(declare)
 
 \declare(\Ext):
-  triple = \func:
-    this: \Ext
-  :body:
+  triple = \func[this: \Ext]:
     \this::b\this::b\this::b
   \end(func)
 \end(declare)

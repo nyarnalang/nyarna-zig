@@ -1,11 +1,9 @@
 === Command in Flags
 --- input
-\func:
-  foo : \Text {\if(true, primary)}
-:body:
+\func[foo : \Text {\if(true, primary)}]:
   \foo:,bar
 \end(func)(Um)
 --- errors:expr
-4:16 - 4:34 IllegalItem
+3:20 - 3:38 IllegalItem
   expected = {identifier, '}'}
   got = <node>

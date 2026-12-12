@@ -1,9 +1,7 @@
 === declare namespace after definitions
 --- input
 \declare:
-  breakfast = \func:
-    cereal, milk : \Text
-  :body:
+  breakfast = \func[cereal, milk : \Text]:
     \cereal\milk
   \end(func)
 :namespace:

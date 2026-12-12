@@ -5,9 +5,7 @@
   Duration = \Dimension(sec=1u)
   Speed    = \Dimension(mps=1u)
   Cm       = \Numeric(\Length, exp=-2, rounding=halfUp)
-  cm = \func:
-    v: \Cm
-  :body:
+  cm = \func[v: \Cm]:
     \v
   \end(func)
 :relations:
@@ -15,6 +13,6 @@
 \end(declare)
 \cm(\div(1m, 2sec))
 --- errors:expr
-16:5 - 16:19 ExpectedExprOfTypeXGotY
+14:5 - 14:19 ExpectedExprOfTypeXGotY
   main = Speed
-  other = input(9:8) Cm
+  other = input(8:17) Cm

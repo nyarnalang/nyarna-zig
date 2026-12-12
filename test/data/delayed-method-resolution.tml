@@ -7,14 +7,10 @@
 \end(declare)
 
 \declare(\Foo):
-  double = \func:
-    this: \Foo
-  :body:
+  double = \func[this: \Foo]:
     \this::concat()\this::concat()
   \end(func)
-  concat = \func:
-    this: \Foo
-  :body:
+  concat = \func[this: \Foo]:
     \this::a\this::b
   \end(func)
 \end(declare)

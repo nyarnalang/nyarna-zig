@@ -3,9 +3,7 @@
 \declare:
   Empty = \Record()
   foo = \func(body=\Empty)
-  idem = \func:
-    in : \Intersection(\Text, \foo())
-  :body:
+  idem = \func[in : \Intersection(\Text, \foo())]:
     \in
   \end(func)
 \end(declare)

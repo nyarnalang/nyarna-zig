@@ -7,41 +7,29 @@
   Outer = \Record:
     box: \Box
   \end(Record)
-  fill = \func:
-    l: \List(\Text) {mut}
-  :body:
+  fill = \func[l: \List(\Text) {mut}]:
     \l::set(1, changed)
   \end(func)
 \end(declare)
 
 \declare(\Box):
-  item {getter} = \func:
-    this : \Box
-    index: \Integer
-  :body:
+  item {getter} = \func[this : \Box; index: \Integer]:
     \this::a
   \end(func)
-  set {setter} = \func:
-    this : \Box {mut}
-    index: \Integer
+  set {setter} = \func[
+    this : \Box {mut};
+    index: \Integer;
     value: \List(\Text)
-  :body:
+  ]:
     \this::a:=(\value)
   \end(func)
 \end(declare)
 
 \declare(\Outer):
-  item {getter} = \func:
-    this : \Outer
-    index: \Integer
-  :body:
+  item {getter} = \func[this : \Outer; index: \Integer]:
     \this::box
   \end(func)
-  set {setter} = \func:
-    this : \Outer {mut}
-    index: \Integer
-    value: \Box
-  :body:
+  set {setter} = \func[this : \Outer {mut}; index: \Integer; value: \Box]:
     \this::box:=(\value)
   \end(func)
 \end(declare)

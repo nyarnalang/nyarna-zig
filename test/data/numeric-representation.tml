@@ -5,10 +5,7 @@
   Money = \Numeric(\Number, exp=-2, rounding=halfEven)
   X = \Dimension(H=1u, X=1.5u)
   E = \Enum(a, b)
-  f = \func:
-    s: \Optional(\E)
-    t: \Optional(\Integer)
-  :body:
+  f = \func[s: \Optional(\E); t: \Optional(\Integer)]:
     \s \t
   \end(func)
 \end(declare)

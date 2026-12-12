@@ -5,9 +5,7 @@
     content: \Text {primary}
   \end(Record)
 
-  typeOf = \func:
-    input: \Intersection(\Text, \Bold)
-  :body:
+  typeOf = \func[input: \Intersection(\Text, \Bold)]:
     \match(\input):
     :(\Text):| \v|
       Text: \v

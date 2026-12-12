@@ -1,13 +1,11 @@
 === Unknown symbol in func body
 --- input
 \declare:
-  foo = \func:
-    bar: \Text;
-  :body:
+  foo = \func[bar: \Text]:
     \bar\baz
   \end(func);
 \end(declare)
 \foo(bar)
 --- errors:expr
-7:9 - 7:13 UnknownSymbol
+5:9 - 5:13 UnknownSymbol
   repr = baz

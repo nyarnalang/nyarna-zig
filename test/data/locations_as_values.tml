@@ -1,31 +1,22 @@
 === Locations as Values
 --- input
 \declare:
-  locs = \func:
-  :body:<syntax locations>
+  locs = \func:<syntax locations>
     a: \Text
     b: \Integer
   \end(func)
 \end(declare)
 
 \declare:
-  f1 = \func:
-    \locs()
-  :body:
+  f1 = \func[\locs()]:
     f1: a=\a, b=\b
   \end(func)
 
-  f2 = \func:
-    c: \Text
-    \locs()
-  :body:
+  f2 = \func[c: \Text; \locs()]:
     f2: a=\a, b=\b, c=\c
   \end(func)
 
-  f3 = \func:
-    \locs()
-    d: \Text
-  :body:
+  f3 = \func[\locs(); d: \Text]:
     f3: a=\a, b=\b, d=\d
   \end(func)
 \end(declare)

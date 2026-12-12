@@ -3,10 +3,7 @@
 \import(meta)
 
 \declare:
-  f1 = \func:
-    droggel: \Text
-    jug    : \Integer
-  :body:
+  f1 = \func[droggel: \Text; jug    : \Integer]:
     \droggel\jug
   \end(func)
 

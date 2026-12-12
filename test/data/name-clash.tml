@@ -2,13 +2,12 @@
 --- input
 \declare:
   foo = \func:
-  :body:
     bar
   \end(func)
 
   foo = \integer()
 \end(declare)
 --- errors:expr
-9:3 - 9:6 DuplicateSymbolName
+8:3 - 8:6 DuplicateSymbolName
   repr = foo
   previous = input(4:3)

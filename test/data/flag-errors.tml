@@ -1,29 +1,30 @@
 === Flag Errors
 --- input {strip}
 \func:
+  \foo::add(\bar)
+:params:
   foo : \Integer {primary herp}spameggsausage
   bar : \Integer {derp}:>  {primary}
-:body:
-  \foo::add(\bar)
 \end(func)(1, 2)
 \func:
+:params:
   baz : \Text {
 --- errors:expr
-4:27 - 4:31 IllegalItem
+6:27 - 6:31 IllegalItem
   expected = {',', '}'}
   got = identifier
-4:32 - 4:46 IllegalItem
+6:32 - 6:46 IllegalItem
   expected = {'=', ';', ':', ws_break}
   got = identifier
-5:19 - 5:23 UnknownFlag
+7:19 - 7:23 UnknownFlag
   repr = derp
-5:28 - 5:37 SurplusFlags
-10:16 - 11:1 PrematureToken
+7:28 - 7:37 SurplusFlags
+11:16 - 12:1 PrematureToken
   expected = {identifier, '}'}
   got = ws_break
 9:2 - 9:6 MissingEndCommand
   repr = func
-  previous = input(11:1)
-9:1 - 11:1 IncompatibleTypes
+  previous = input(12:1)
+9:1 - 12:1 IncompatibleTypes
   main = [function] (Text) -> Void
   other = input(3:1) Integer

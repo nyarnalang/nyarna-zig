@@ -1,9 +1,7 @@
 === Func with trailing whitespace
 --- input
 \declare:
-  ws = \func:
-    where: \Text
-  :body:
+  ws = \func[where: \Text]:
     I'm in \where
 
     \

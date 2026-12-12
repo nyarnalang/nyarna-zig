@@ -5,9 +5,7 @@
   Area = \Dimension(sqm=1u, ha=10000u)
   Duration = \Dimension(sec=1u, min=60u, Hz=1/u)
   Speed = \Dimension(mps=1u, kmh=1/3.6u)
-  f = \func:
-    t: \Duration
-  :body:
+  f = \func[t: \Duration]:
     \mult(\t, 2Hz)
   \end(func)
 :relations:

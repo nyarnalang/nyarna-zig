@@ -22,9 +22,7 @@ Hello, \who!
 
   Buses = \List(\Bus)
 
-  busFor = \func:
-    num: \Natural
-  :body:
+  busFor = \func[num: \Natural]:
     \Bus(fits=\num, name=Bus for \num persons)
   \end(func)
 \end(declare)

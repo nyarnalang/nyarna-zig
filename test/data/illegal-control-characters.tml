@@ -1,13 +1,13 @@
 === Illegal Control Characters
 --- input {chars}
 \func%0B:%08
-  foo :%03 \Integer%00
-:%0Ebody:
   \foo
+:%0Eparams:
+  foo :%03 \Integer%00
 \end(func)(42)
 --- errors:expr
 3:6 - 3:7 IllegalCodePoint
 3:8 - 3:9 IllegalCodePoint
-4:8 - 4:9 IllegalCodePoint
-4:18 - 4:19 IllegalCodePoint
 5:2 - 5:3 IllegalCodePoint
+6:8 - 6:9 IllegalCodePoint
+6:18 - 6:19 IllegalCodePoint

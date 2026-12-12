@@ -1,9 +1,7 @@
 === Func Body Before Params
 --- input
-\func(body=foo):
-  bar : \Text
-\end(func)()
+\func(body=foo)[bar : \Text]()
 --- errors:expr
-3:1 - 5:13 MissingParameterArgument
+3:1 - 3:31 MissingParameterArgument
   repr = bar
-  previous = input(4:3)
+  previous = input(3:17)

@@ -6,7 +6,6 @@
     x: \Text; y: \Text;
   \end(Record)
   twice = \func(return=\Natural)[n: \Natural]:
-  :body:
     \n::add(\n)
   \end(func)
 \end(declare)

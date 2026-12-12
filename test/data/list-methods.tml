@@ -1,9 +1,7 @@
 === List Methods
 --- input
 \declare:
-  test = \func:
-    l : \List(\Text)
-  :body:
+  test = \func[l : \List(\Text)]:
     \l::len()
     \l::item(2)
   \end(func)

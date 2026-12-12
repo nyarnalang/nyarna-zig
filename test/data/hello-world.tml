@@ -1,9 +1,7 @@
 === Hello, world
 --- input
 \declare:
-  hello = \func:
-    who : \Text
-  :body:
+  hello = \func[who : \Text]:
     Hello, \who!
   \end(func)
 \end(declare)

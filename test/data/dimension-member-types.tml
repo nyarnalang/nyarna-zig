@@ -2,20 +2,13 @@
 --- input
 \declare:
   Length = \Dimension(m=1u, km=1000u)
-  f = \func:
-    x: \Length::Inverse::Inverse
-  :body:
+  f = \func[x: \Length::Inverse::Inverse]:
     \x
   \end(func)
-  g = \func:
-    x: \Number::Inverse
-  :body:
+  g = \func[x: \Number::Inverse]:
     \x
   \end(func)
-  h = \func:
-    s: \Length::Suffix
-    t: \Length::Inverse::Suffix
-  :body:
+  h = \func[s: \Length::Suffix; t: \Length::Inverse::Suffix]:
     \s \t
   \end(func)
 \end(declare)

@@ -1,9 +1,7 @@
 === If with poison condition in paragraphs
 --- input
 \declare:
-  f = \func:
-    x: \Integer
-  :body:
+  f = \func[x: \Integer]:
     \if(\x::nonexistent()):
       a
     :else:
@@ -17,7 +15,7 @@
 \end(declare)
 \f(1)
 --- errors:expr
-7:13 - 7:24 UnknownSymbol
+5:13 - 5:24 UnknownSymbol
   repr = nonexistent
-10:15 - 10:20 UnknownSymbol
+8:15 - 8:20 UnknownSymbol
   repr = other

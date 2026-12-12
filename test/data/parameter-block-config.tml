@@ -1,19 +1,15 @@
 === Parameter block config
 --- input
 \declare:
-  verbatim = \func:
-    content : \Text {primary}:<off>
-  :body:
+  verbatim = \func[content : \Text {primary}:<off>]:
     \content
   \end(func)
-  nocommands = \func:
-    content: \Text {primary}:<off \>
-  :body:
+  nocommands = \func[content: \Text {primary}:<off \>]:
     \content
   \end(func)
-  nocomments = \func:
+  nocomments = \func[
     content: \Text {primary}:<off #>
-  :body:
+  ]:
     \content
   \end(func)
 \end(declare)

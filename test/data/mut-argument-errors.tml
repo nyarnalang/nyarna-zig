@@ -1,9 +1,7 @@
 === Mut Argument Errors
 --- input
 \declare:
-  fill = \func:
-    l: \List(\Integer) {mut}
-  :body:
+  fill = \func[l: \List(\Integer) {mut}]:
   \end(func)
   Box = \Record:
     a: \List(\Integer)
@@ -22,8 +20,8 @@
 \fill(\i)
 \fill(\b::a)
 --- errors:expr
-19:7 - 19:25 MutArgumentNotAPlace
-20:7 - 20:9 MutArgumentTypeMismatch
+17:7 - 17:25 MutArgumentNotAPlace
+18:7 - 18:9 MutArgumentTypeMismatch
   main = List<Natural>
-  other = input(5:8) List<Integer>
-21:7 - 21:34 MutArgumentNotAPlace
+  other = input(4:19) List<Integer>
+19:7 - 19:34 MutArgumentNotAPlace

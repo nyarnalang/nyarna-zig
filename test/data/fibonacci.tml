@@ -1,9 +1,7 @@
 === Fibonacci
 --- input
 \declare:
-  fibonacci = \func:
-    index : \Natural
-  :body:
+  fibonacci = \func[index : \Natural]:
     \if(\index::lte(1), \index):
     :else:
       \Natural::add(

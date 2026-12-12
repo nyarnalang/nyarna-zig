@@ -1,17 +1,14 @@
 === Illegal Colons
 --- input
-\func:
-  foo : \Integer {}:1
-  bar : \Text {}:
-:body:<off :>:5
+\func[foo : \Integer {}:1; bar : \Text {}:]:<off :>:5
   \foo
 \end(func)(spam, egg)
 --- errors:expr
-4:22 - 4:22 MissingToken
+3:26 - 3:26 MissingToken
   expected = {diamond_close}
-  got = ws_break
-6:16 - 6:16 MissingToken
+  got = special
+3:54 - 3:54 MissingToken
   expected = {diamond_close}
   got = space
-8:12 - 8:16 InvalidNumber
+5:12 - 5:16 InvalidNumber
   repr = spam

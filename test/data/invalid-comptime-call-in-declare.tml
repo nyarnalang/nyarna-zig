@@ -2,13 +2,10 @@
 --- input
 \declare:
   fancy = \func(comptime=true):
-  :body:
     \Text
   \end(func)
 
-  foo = \func:
-    input : \fancy()
-  :body:
+  foo = \func[input : \fancy()]:
     \input
   \end(func)
 \end(declare)

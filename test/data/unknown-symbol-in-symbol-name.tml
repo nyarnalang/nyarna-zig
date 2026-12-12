@@ -2,11 +2,9 @@
 --- input
 \declare:
   \foo = \func:
-  :body:
     bar
   \end(func)
   sp\bar:,am = \func:
-  :body:
     bar2
   \end(func)
 \end(declare)
@@ -16,10 +14,10 @@ Lorem ipsum
 4:8 - 4:9 IllegalItem
   expected = {';', ws_break}
   got = '='
-8:5 - 8:9 IllegalItem
+7:5 - 7:9 IllegalItem
   expected = {',', '{', '='}
   got = <node>
-8:11 - 8:11 MissingToken
+7:11 - 7:11 MissingToken
   expected = {','}
   got = identifier
 4:3 - 4:7 UnknownSymbol

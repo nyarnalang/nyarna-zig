@@ -1,15 +1,11 @@
 === Indirect Recursion
 --- input
 \declare:
-  foo = \func:
-    recurse: \Bool;
-  :body:
+  foo = \func[recurse: \Bool]:
     foo\if(\recurse, \bar(false))
   \end(func)
 
-  bar = \func:
-    recurse: \Bool;
-  :body:
+  bar = \func[recurse: \Bool]:
     bar\if(\recurse, \foo(false))
   \end(func)
 \end(declare)

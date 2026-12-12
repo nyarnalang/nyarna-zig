@@ -7,9 +7,7 @@
   Length = \Dimension(m=1u)
   Area = \Dimension(sqm=1u)
   Count = \Natural
-  twice = \func:
-    n: \Natural
-  :body:
+  twice = \func[n: \Natural]:
     \n::add(\n)
   \end(func)
 :relations:

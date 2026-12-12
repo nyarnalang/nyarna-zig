@@ -2,12 +2,13 @@
 --- input
 \declare(\Integer):
   double = \func:
+  :params:
     \this::scale(2)
   \end(func)
 \end(declare)
 
 \Integer(42)::double()
 --- errors:expr
-5:5 - 5:10 UnknownSymbol
+6:5 - 6:10 UnknownSymbol
   repr = this
-9:1 - 9:13 TooManyArguments
+10:1 - 10:13 TooManyArguments

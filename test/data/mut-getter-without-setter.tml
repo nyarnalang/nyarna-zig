@@ -4,17 +4,12 @@
   Getonly = \Record:
     a: \List(\Text)
   \end(Record)
-  fill = \func:
-    l: \List(\Text) {mut}
-  :body:
+  fill = \func[l: \List(\Text) {mut}]:
   \end(func)
 \end(declare)
 
 \declare(\Getonly):
-  item {getter} = \func:
-    this: \Getonly
-    index: \Integer
-  :body:
+  item {getter} = \func[this: \Getonly; index: \Integer]:
     \this::a
   \end(func)
 \end(declare)
@@ -25,4 +20,4 @@
 
 \fill(\g[1])
 --- errors:document
-26:7 - 26:12 NoSetter
+21:7 - 21:12 NoSetter

@@ -2,14 +2,13 @@
 --- input
 \declare:
   foo = \func:
-  :body:
     bar
   \end(func)
 \end(declar)
 
 \foo()
 --- errors:expr
-8:6 - 8:12 WrongCallId
+7:6 - 7:12 WrongCallId
   expected = 'declare'
   got = 'declar'
   defined_at = input(3:1)

@@ -45,8 +45,8 @@
 
   func = \keyword[
     return: \Optional(\Ast);
-    params: \Optional(\Ast) {primary}:<syntax locations>;
-    body  : \FrameRoot;
+    params: \Optional(\Ast) {}:<syntax locations>;
+    body  : \FrameRoot {primary};
   ]
 
   import = \keyword[locator: \Ast]

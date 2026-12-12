@@ -1,9 +1,7 @@
 === Definitions Errors
 --- input
 \declare:
-  , foo = \func:
-    spam egg
-  :body:
+  , foo = \func[spam egg]:
     bar
   \end(func)
   bar
@@ -11,29 +9,30 @@
 
 \declare:
   sausage = \func:
+  :params:
     spam : \end(declare)
 --- errors:expr
 4:3 - 4:4 IllegalItem
   expected = {identifier}
   got = ','
-5:10 - 5:10 MissingToken
+4:22 - 4:22 MissingToken
   expected = {','}
   got = identifier
-5:13 - 6:3 MissingSymbolType
-9:6 - 10:1 MissingSymbolEntity
-10:1 - 10:5 InvalidEndCommand
-12:1 - 12:1 InsufficientIndentation
-14:12 - 14:12 PrematureToken
+4:25 - 4:25 MissingSymbolType
+7:6 - 8:1 MissingSymbolEntity
+8:1 - 8:5 InvalidEndCommand
+10:1 - 10:1 InsufficientIndentation
+13:12 - 13:12 PrematureToken
   expected = {<node>}
   got = ws_break
-14:12 - 14:12 MissingSymbolType
-14:17 - 14:24 SkippingCallId
+13:12 - 13:12 MissingSymbolType
+13:17 - 13:24 SkippingCallId
   expected = 'func'
   got = 'declare'
-  defined_at = input(13:13)
+  defined_at = input(11:13)
 3:2 - 3:9 MissingEndCommand
   repr = declare
-  previous = input(15:1)
-12:1 - 14:25 ExpectedExprOfTypeXGotY
+  previous = input(14:1)
+10:1 - 13:25 ExpectedExprOfTypeXGotY
   main = Void
   other = .std.intrinsic Definition

@@ -1,11 +1,11 @@
 === Wrong Types for Given Flags
 --- input
 \declare:
-  a = \func:
-    b: \Optional(\Text) {varargs}
-    c {mut} = \Integer(42)
+  a = \func[
+    b: \Optional(\Text) {varargs};
+    c {mut} = \Integer(42);
     d: \List(\Integer) {varmap}
-  :body:
+  ]:
   \end(func)
 \end(declare)
 --- errors:expr

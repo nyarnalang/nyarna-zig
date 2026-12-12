@@ -4,7 +4,6 @@
   Length = \Dimension(m=1u, km=1000u)
   Rec = \Record[name = bob; age = 30; hello = \Text(3 apples)]
   f = \func[x = 4; y = hi there]:
-  :body:
     \x \y
   \end(func)
 \end(declare)

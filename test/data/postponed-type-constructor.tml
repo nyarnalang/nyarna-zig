@@ -5,17 +5,13 @@
     foo: \Natural
     bar: \Text
   \end(Record)
-  sized = \func:
-    text: \Text
-  :body:
+  sized = \func[text: \Text]:
     \MyType(\text::len(), \text)
   \end(func)
 \end(declare)
 
 \declare(\MyType):
-  render = \func:
-    this: \MyType
-  :body:
+  render = \func[this: \MyType]:
     [\this::foo]\this::bar
   \end(func)
 \end(declare)

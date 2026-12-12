@@ -5,9 +5,7 @@
     name: \Text
     tags: \List(\Text)
   \end(Record)
-  fill = \func:
-    l: \List(\Text) {mut}
-  :body:
+  fill = \func[l: \List(\Text) {mut}]:
     \l::set(1, filled)
   \end(func)
 \end(declare)

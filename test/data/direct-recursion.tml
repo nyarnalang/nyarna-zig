@@ -1,10 +1,7 @@
 === Direct Recursion
 --- input
 \declare:
-  foo = \func:
-    recurse       : \Bool
-    before, after : \Text
-  :body:
+  foo = \func[recurse       : \Bool; before, after : \Text]:
     \before\if(\recurse, \foo(false, two, three))\after
   \end(func)
 \end(declare)

@@ -5,10 +5,7 @@
   Area = \Dimension(sqm=1u)
   Cents = \Numeric(\Number, exp=0, min=0)
   Short = \Numeric(\Length, max=10km)
-  total = \func:
-    a: \Length
-    b: \Length
-  :body:
+  total = \func[a: \Length; b: \Length]:
     \add(\a, \b)
   \end(func)
 :relations:

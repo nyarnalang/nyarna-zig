@@ -8,9 +8,7 @@
 \import(warbl=wirbl):<off #>
   something
   #\end(import)
-\func(comptime=true,generics=T):
-  in: \T
-:body:
+\func(comptime=true,generics=T)[in: \T]:
   \in\in
 \end(func)(a)
 --- errors:expr
@@ -33,5 +31,5 @@
   repr = comptime
 11:21 - 11:29 UnknownParameter
   repr = generics
-12:7 - 12:9 UnknownSymbol
+11:37 - 11:39 UnknownSymbol
   repr = T

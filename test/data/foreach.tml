@@ -1,10 +1,7 @@
 === foreach
 --- input
 \declare:
-   foo = \func:
-     item : \Text
-     index: \Positive
-   :body:
+   foo = \func[item : \Text; index: \Positive]:
      \index:,foo\item
    \end(func)
 \end(declare)

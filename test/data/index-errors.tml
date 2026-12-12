@@ -7,33 +7,21 @@
   Getonly = \Record:
     a: \Text
   \end(Record)
-  mutate = \func:
-    t: \List(\Text) {mut}
-  :body:
+  mutate = \func[t: \List(\Text) {mut}]:
   \end(func)
 \end(declare)
 
 \declare(\Getonly):
-  item {getter} = \func:
-    this: \Getonly
-    index: \Integer
-  :body:
+  item {getter} = \func[this: \Getonly; index: \Integer]:
     \this::a
   \end(func)
 \end(declare)
 
 \declare(\Box):
-  item {getter} = \func:
-    this: \Box
-    index: \Integer
-  :body:
+  item {getter} = \func[this: \Box; index: \Integer]:
     \this::a
   \end(func)
-  set {setter} = \func:
-    this: \Box {mut}
-    index: \Integer
-    value: \List(\Text)
-  :body:
+  set {setter} = \func[this: \Box {mut}; index: \Integer; value: \List(\Text)]:
   \end(func)
 \end(declare)
 
@@ -46,5 +34,5 @@
 \t[1]
 \g[1]:=(x)
 --- errors:expr
-46:1 - 46:4 NoGetter
-47:1 - 47:4 NoSetter
+34:1 - 34:4 NoGetter
+35:1 - 35:4 NoSetter
