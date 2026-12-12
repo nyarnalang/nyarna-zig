@@ -1,0 +1,12 @@
+=== For Loop Into List
+--- input
+\var:
+  src = \List(\List(\Text))(\List(\Text)(a), \List(\Text)(b))
+  l = \for(\src, \List):|\item|
+    \item
+  \end(for)
+\end(var)
+\l::item(2)::item(1)
+--- output
+
+b

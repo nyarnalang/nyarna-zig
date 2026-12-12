@@ -1,0 +1,13 @@
+=== Multiple Mut Parameters
+--- input
+\declare:
+  a = \func:
+    l: \List(\Integer) {mut}
+    m: \List(\Integer) {mut}
+  :body:
+  \end(func)
+\end(declare)
+--- errors:expr
+6:25 - 6:28 DuplicateMutParam
+  repr = m
+  previous = input(5:25)

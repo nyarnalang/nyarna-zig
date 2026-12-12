@@ -68,7 +68,7 @@ pub const SymbolDefs = struct {
   primary: ?model.Position = null,
   varargs: ?model.Position = null,
   varmap : ?model.Position = null,
-  borrow : ?model.Position = null,
+  mut    : ?model.Position = null,
   header : ?*model.Value.BlockHeader = null,
   @"type": ?*model.Node = null,
   expr   : ?*model.Node = null,
@@ -161,7 +161,7 @@ pub const SymbolDefs = struct {
     l.primary = null;
     l.varargs = null;
     l.varmap  = null;
-    l.borrow  = null;
+    l.mut     = null;
     l.header  = null;
     l.@"type" = null;
     l.expr    = null;
@@ -524,7 +524,7 @@ pub const SymbolDefs = struct {
           const target = switch (std.hash.Adler32.hash(id)) {
             std.hash.Adler32.hash("primary") => &self.primary,
             std.hash.Adler32.hash("varargs") => &self.varargs,
-            std.hash.Adler32.hash("borrow")  => &self.borrow,
+            std.hash.Adler32.hash("mut")     => &self.mut,
             std.hash.Adler32.hash("varmap")  => &self.varmap,
             else => {
               self.logger().UnknownFlag(pos, id);
@@ -1096,11 +1096,11 @@ pub const SymbolDefs = struct {
         .locs => blk: {
           break :blk self.genLineNode(
             name, line_pos, "location", "default", "additionals",
-            &[_][]const u8{"primary", "varargs", "varmap", "borrow", "header"},
+            &[_][]const u8{"primary", "varargs", "varmap", "mut", "header"},
             &[_][]const u8{"type"});
         },
         .defs => blk: {
-          inline for (.{"primary", "varargs", "varmap", "borrow"}) |item| {
+          inline for (.{"primary", "varargs", "varmap", "mut"}) |item| {
             if (@field(self, item)) |p|
               self.logger().NonDefinitionFlag(p);
           }

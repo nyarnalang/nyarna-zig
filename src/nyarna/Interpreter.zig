@@ -1459,7 +1459,7 @@ pub fn variablesFromLocations(
           ).?;
           loc_type = probed.at(nl.default.?.pos);
         }
-        borrowed = if (nl.additionals) |a| a.borrow != null else false;
+        borrowed = if (nl.additionals) |a| a.mut != null else false;
       },
       .expr => |expr| switch (expr.data) {
         .location => |*lexpr| {
@@ -1480,14 +1480,14 @@ pub fn variablesFromLocations(
           } else {
             loc_type = lexpr.default.?.expected_type.at(lexpr.default.?.pos);
           }
-          borrowed = if (lexpr.additionals) |a| a.borrow != null else false;
+          borrowed = if (lexpr.additionals) |a| a.mut != null else false;
         },
         else => switch ((try self.ctx.evaluate(expr)).data) {
           .location => |*lval| {
             loc.* = .{.value = lval};
             name     = lval.name;
             loc_type = lval.spec;
-            borrowed = lval.borrow != null;
+            borrowed = lval.mut != null;
           },
           .poison => {
             loc.* = .poison;
@@ -1499,7 +1499,7 @@ pub fn variablesFromLocations(
       .value => |lval| {
         name     = lval.name;
         loc_type = lval.spec;
-        borrowed = lval.borrow != null;
+        borrowed = lval.mut != null;
       },
       .poison => continue,
     }
@@ -1561,6 +1561,7 @@ pub fn processLocations(
 ) nyarna.Error!bool {
   var index: usize = 0;
   var failed_some = false;
+  var first_mut: ?model.Position = null;
   locsLoop: while (index < locs.len) {
     const loc = &locs.*[index];
     const lval = valueLoop: while (true) switch (loc.*) {
@@ -1589,6 +1590,12 @@ pub fn processLocations(
       .value  => |lval| break :valueLoop lval,
       .poison => continue :locsLoop,
     } else unreachable;
+    if (lval.mut) |mut_pos| {
+      if (first_mut) |prev| {
+        self.ctx.logger.DuplicateMutParam(lval.name.content, mut_pos, prev);
+        lval.mut = null;
+      } else first_mut = mut_pos;
+    }
     try collector.push(lval);
     index += 1;
   }

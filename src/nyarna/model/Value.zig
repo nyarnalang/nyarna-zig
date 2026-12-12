@@ -166,7 +166,7 @@ pub const Location = struct {
   primary: ?model.Position = null,
   varargs: ?model.Position = null,
   varmap : ?model.Position = null,
-  borrow : ?model.Position = null,
+  mut    : ?model.Position = null,
   header : ?*BlockHeader   = null,
 
   pub fn value(self: *@This()) *Value {
@@ -350,8 +350,116 @@ const HashContext = struct {
   }
 };
 
-origin: model.Position,
-data  : Data,
+origin  : model.Position,
+data    : Data,
+/// reference counter of mutable values (i.e. isMutable() == true).
+/// used for implementing copy-on-write.
+/// immutable values never change it. use `retain`/`release`, not the field.
+refs    : u32 = 0,
+/// number of active `{mut}` bindings of this value. Every borrow also holds a
+/// reference, i.e. `refs >= borrowed` for mutable values.
+borrowed: u32 = 0,
+/// true once the value has been evaluated as a literal expression. Such a
+/// constant holds a base reference (spec: "constant values have a base
+/// reference counter of 1"), which is added when the flag is set.
+constant: bool = false,
+
+/// whether this value is of a type that is mutable and thus has value
+/// semantics via copy-on-write. if not, `refs` is unused.
+pub fn isMutable(self: *const Value) bool {
+  return switch (self.data) {
+    .concat, .hashmap, .list, .record, .seq => true,
+    else => false,
+  };
+}
+
+/// increases the reference counter. No-op on immutable values.
+pub fn retain(self: *Value) void {
+  if (self.isMutable()) self.refs += 1;
+}
+
+/// decreases the reference counter without releasing contained values, even if
+/// it reaches 0. Used to hand over a reference to the caller of a function that
+/// returns the value, which must stay alive.
+pub fn dropRef(self: *Value) void {
+  if (!self.isMutable()) return;
+  std.debug.assert(self.refs > 0);
+  self.refs -= 1;
+}
+
+/// decreases the reference counter. If it reaches 0, the reference counters of
+/// all contained values are decreased. No-op on immutable values.
+pub fn release(self: *Value) void {
+  if (!self.isMutable()) return;
+  std.debug.assert(self.refs > 0);
+  self.refs -= 1;
+  if (self.refs == 0) self.releaseChildren();
+}
+
+/// calls `f(ctx, child)` for every contained value that is mutable.
+pub fn eachChild(
+           self: *Value,
+           ctx : anytype,
+  comptime f   : fn (@TypeOf(ctx), *Value) void,
+) void {
+  switch (self.data) {
+    .concat => |*con| for (con.content.items) |item| {
+      if (item.isMutable()) f(ctx, item);
+    },
+    .list => |*lst| for (lst.content.items) |item| {
+      if (item.isMutable()) f(ctx, item);
+    },
+    .seq => |*seq| for (seq.content.items) |item| {
+      if (item.content.isMutable()) f(ctx, item.content);
+    },
+    .record => |*rec| for (rec.fields) |field| {
+      if (field.isMutable()) f(ctx, field);
+    },
+    .hashmap => |*map| {
+      var iter = map.items.iterator();
+      while (iter.next()) |entry| {
+        if (entry.value_ptr.*.isMutable()) f(ctx, entry.value_ptr.*);
+      }
+    },
+    else => {},
+  }
+}
+
+fn releaseChildren(self: *Value) void {
+  switch (self.data) {
+    .concat => |*con| for (con.content.items) |item| item.release(),
+    .list   => |*lst| for (lst.content.items) |item| item.release(),
+    .seq    => |*seq| for (seq.content.items) |item| item.content.release(),
+    .record => |*rec| for (rec.fields) |field| field.release(),
+    .hashmap => |*map| {
+      var iter = map.items.iterator();
+      while (iter.next()) |entry| entry.value_ptr.*.release();
+    },
+    else => unreachable,
+  }
+}
+
+/// starts a `{mut}` binding: increases `borrowed` together with `refs`.
+/// No-op on immutable values.
+pub fn borrow(self: *Value) void {
+  if (!self.isMutable()) return;
+  self.borrowed += 1;
+  self.refs += 1;
+}
+
+/// ends a `{mut}` binding, releasing the reference held by `borrow()`.
+pub fn unborrow(self: *Value) void {
+  if (!self.isMutable()) return;
+  std.debug.assert(self.borrowed > 0);
+  self.borrowed -= 1;
+  self.release();
+}
+
+/// whether the value must be copied before it is mutated: its reference
+/// counter, without the references held by borrows, is greater than 1.
+pub fn isShared(self: *const Value) bool {
+  return self.isMutable() and self.refs - self.borrowed > 1;
+}
 
 fn parent(it: anytype) *Value {
   const t = @typeInfo(@TypeOf(it)).pointer.child;
@@ -378,4 +486,43 @@ fn parent(it: anytype) *Value {
     else => unreachable,
   };
   return @fieldParentPtr("data", data);
+}
+
+test "reference counters" {
+  const alloc = std.testing.allocator;
+  var inner = Value{
+    .origin = model.Position.intrinsic(),
+    .data   = .{.list = .{.t = undefined, .content = .empty}},
+  };
+  defer inner.data.list.content.deinit(alloc);
+  var outer = Value{
+    .origin = model.Position.intrinsic(),
+    .data   = .{.list = .{.t = undefined, .content = .empty}},
+  };
+  defer outer.data.list.content.deinit(alloc);
+  try outer.data.list.content.append(alloc, &inner);
+  inner.retain(); // held by outer
+  outer.retain(); // held by a variable
+  try std.testing.expect(!inner.isShared());
+  inner.borrow();
+  try std.testing.expectEqual(@as(u32, 2), inner.refs);
+  try std.testing.expect(!inner.isShared()); // borrow reference is not counted
+  inner.retain();
+  try std.testing.expect(inner.isShared());
+  inner.release();
+  inner.unborrow();
+  try std.testing.expectEqual(@as(u32, 1), inner.refs);
+  // releasing the outer value releases its children
+  outer.release();
+  try std.testing.expectEqual(@as(u32, 0), outer.refs);
+  try std.testing.expectEqual(@as(u32, 0), inner.refs);
+  // immutable values ignore the counters
+  var text = Value{
+    .origin = model.Position.intrinsic(),
+    .data   = .{.text = .{.t = undefined, .content = "x"}},
+  };
+  text.retain();
+  text.borrow();
+  try std.testing.expectEqual(@as(u32, 0), text.refs);
+  try std.testing.expect(!text.isShared());
 }

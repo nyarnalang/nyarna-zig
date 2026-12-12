@@ -84,6 +84,8 @@ pub fn main(init: std.process.Init) !void {
     \\<ARG>...             Nyarna arguments for interpreting <FILE>.
   ++ "");
 
+  nyarna.Globals.report_leaks =
+    init.environ_map.get("NYARNA_REPORT_LEAKS") != null;
   const stdlib_path = init.environ_map.get("NYARNA_STDLIB_PATH") orelse
     try defaultStdlibPath(io, arena.allocator());
   var stdlib_resolver = nyarna.Loader.FileSystemResolver.init(io, stdlib_path);

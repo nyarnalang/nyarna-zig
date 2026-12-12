@@ -239,6 +239,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .OutlivesHidingRelationship =>
           " would outlive the relationship that hides one of its relations",
         .RelationHidden => " has been hidden by an overriding relationship",
+        .DuplicateMutParam => " cannot be `mut`, only one parameter may be",
       };
 
       const entity_name: []const u8 = switch (id) {
@@ -262,6 +263,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .OutlivesHidingRelationship, .ExportedRelationshipConflict =>
           "relationship",
         .RelationHidden => "relation",
+        .DuplicateMutParam => "parameter",
       };
 
       const prev_kind: []const u8 = switch (id) {
@@ -285,6 +287,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .ExportedRelationshipConflict => "other exported relationship",
         .OutlivesHidingRelationship, .RelationHidden =>
           "overriding relationship",
+        .DuplicateMutParam => "other `mut` parameter",
       };
 
       self.renderError("{s} '{s}'{s}", .{entity_name, repr, msg});
@@ -414,10 +417,10 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .VarargsRequiresList => {
           self.renderError("`varargs` requires list type, got '{f}'", .{main});
         },
-        .BorrowRequiresRef => {
+        .MutRequiresMutable => {
           self.renderError(
-            "`borrow` requires ref type " ++
-            "(callable, concat, list, map, record), got '{f}'", .{main});
+            "`mut` requires mutable type " ++
+            "(concat, hashmap, list, record, sequence), got '{f}'", .{main});
         },
         .TypesNotDisjoint => {
           self.renderError("type is not disjoint: {f}", .{main});

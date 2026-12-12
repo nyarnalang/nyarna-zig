@@ -124,7 +124,7 @@ pub const PreviousOccurenceError = enum {
   MergeSubjectsIncompatible, DuplicateProtosyms, RelationshipConflict,
   OverrideInSameBlock, OverriddenLivesShorter, OutlivesHidingRelationship,
   ExportedRelationshipConflict,
-  RelationHidden,
+  RelationHidden, DuplicateMutParam,
 };
 
 pub const PositionChainError = enum {
@@ -172,7 +172,7 @@ pub const TypeError = enum {
    /// gives one type.
    VarargsRequiresList,
    /// gives one type.
-   BorrowRequiresRef,
+   MutRequiresMutable,
    /// gives two types: first the one currently given, then the previous one.
    TypesNotDisjoint,
    /// gives two types: first the one currently given, then the previous one.

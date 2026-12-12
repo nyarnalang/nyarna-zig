@@ -233,7 +233,7 @@ pub const Location = struct {
     primary: ?model.Position,
     varargs: ?model.Position,
     varmap : ?model.Position,
-    borrow : ?model.Position,
+    mut    : ?model.Position,
     header : ?*Value.BlockHeader,
 
     pub fn formatter(

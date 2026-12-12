@@ -54,6 +54,86 @@ pub fn blockHeader(
   )).data.block_header;
 }
 
+/// creates a shallow copy of the mutable value `orig`. The copy has a
+/// reference counter of 0, and holds a reference to every contained value.
+pub fn copy(self: *const Self, orig: *Value) !*Value {
+  return self.copyImpl(orig, false);
+}
+
+/// like `copy`, but contained values that are `borrowed` are copied as well,
+/// recursively, instead of being shared.
+pub fn copyBorrowed(self: *const Self, orig: *Value) !*Value {
+  return self.copyImpl(orig, true);
+}
+
+fn copyChild(
+  self : *const Self,
+  child: *Value,
+  rec  : bool,
+) std.mem.Allocator.Error!*Value {
+  const ret = if (rec and child.borrowed > 0) (
+    try self.copyImpl(child, true)
+  ) else child;
+  ret.retain();
+  return ret;
+}
+
+fn copyImpl(
+  self: *const Self,
+  orig: *Value,
+  rec : bool,
+) std.mem.Allocator.Error!*Value {
+  std.debug.assert(orig.isMutable());
+  const alloc = self.allocator();
+  const ret = try self.create();
+  ret.* = .{.origin = orig.origin, .data = switch (orig.data) {
+    .concat => |*con| .{.concat = .{
+      .t       = con.t,
+      .content = try con.content.clone(alloc),
+    }},
+    .list => |*lst| .{.list = .{
+      .t       = lst.t,
+      .content = try lst.content.clone(alloc),
+    }},
+    .seq => |*sq| .{.seq = .{
+      .t       = sq.t,
+      .content = try sq.content.clone(alloc),
+    }},
+    .record => |*rec_val| .{.record = .{
+      .t      = rec_val.t,
+      .fields = try alloc.dupe(*Value, rec_val.fields),
+    }},
+    .hashmap => |*map| .{.hashmap = .{
+      .t     = map.t,
+      .items = try map.items.clone(),
+    }},
+    else => unreachable,
+  }};
+  self.context().data.trackValue(ret);
+  switch (ret.data) {
+    .concat => |*con| for (con.content.items) |*item| {
+      item.* = try self.copyChild(item.*, rec);
+    },
+    .list => |*lst| for (lst.content.items) |*item| {
+      item.* = try self.copyChild(item.*, rec);
+    },
+    .seq => |*sq| for (sq.content.items) |*item| {
+      item.content = try self.copyChild(item.content, rec);
+    },
+    .record => |*rec_val| for (rec_val.fields) |*field| {
+      field.* = try self.copyChild(field.*, rec);
+    },
+    .hashmap => |*map| {
+      var iter = map.items.iterator();
+      while (iter.next()) |entry| {
+        entry.value_ptr.* = try self.copyChild(entry.value_ptr.*, rec);
+      }
+    },
+    else => unreachable,
+  }
+  return ret;
+}
+
 pub fn concat(
   self: *const Self,
   pos : Position,
@@ -289,6 +369,7 @@ pub fn value(
 ) !*Value {
   const ret = try self.create();
   ret.* = .{.origin = pos, .data = data};
+  if (ret.isMutable()) self.context().data.trackValue(ret);
   return ret;
 }
 

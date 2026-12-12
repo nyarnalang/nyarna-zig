@@ -3,7 +3,7 @@
 \declare:
   a = \func:
     b: \Optional(\Text) {varargs}
-    c {borrow} = \Integer(42)
+    c {mut} = \Integer(42)
     d: \List(\Integer) {varmap}
   :body:
   \end(func)
@@ -11,7 +11,7 @@
 --- errors:expr
 5:8 - 5:24 VarargsRequiresList
   main = Optional<Text>
-6:18 - 6:30 BorrowRequiresRef
+6:15 - 6:27 MutRequiresMutable
   main = Integer
 7:8 - 7:23 VarmapRequiresMap
   main = List<Integer>

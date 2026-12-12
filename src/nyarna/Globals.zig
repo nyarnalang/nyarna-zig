@@ -7,7 +7,8 @@
 //! This is an internal API. The external interface is provided via the Context
 //! and Processor types.
 
-const std = @import("std");
+const builtin = @import("builtin");
+const std     = @import("std");
 
 const highlight = @import("highlight.zig");
 const nyarna    = @import("../nyarna.zig");
@@ -86,6 +87,76 @@ system_keywords: struct {
 } = undefined,
 /// Nyarna syntax highlighter. can be used via \highlighter.
 nyarna_syntax: highlight.NyarnaSyntax,
+/// all mutable values that have been created. Only exists in debug builds, for
+/// `checkCounters()`.
+tracked_values: if (debug_counters) std.ArrayList(*model.Value) else void =
+  if (debug_counters) .empty else {},
+
+const debug_counters = builtin.mode == .debug;
+
+/// if true, `checkCounters()` also reports values with a higher reference
+/// counter than there are holders. Set by the CLI if the environment variable
+/// NYARNA_REPORT_LEAKS is given.
+pub var report_leaks: bool = false;
+
+pub const CounterReport = struct {
+  /// values whose reference counter is lower than the number of holders.
+  /// This is a bug, since such a value might be mutated although it is shared.
+  under   : usize = 0,
+  /// values whose reference counter is higher than the number of holders. Not
+  /// a bug, but may cause unnecessary copies. Some of them are expected, e.g.
+  /// the results of static evaluation are never released.
+  over    : usize = 0,
+  /// values that are still borrowed.
+  borrowed: usize = 0,
+};
+
+/// remembers a mutable value for `checkCounters()`. No-op in release builds.
+pub fn trackValue(self: *@This(), v: *model.Value) void {
+  if (comptime !debug_counters) return;
+  self.tracked_values.append(self.backing_allocator, v) catch {};
+}
+
+/// Debug builds only. Checks the reference counters of all mutable values:
+/// the counter of a value must be at least the number of values holding it
+/// (plus its base reference if it is a constant, plus its borrows). Only values
+/// that are alive, i.e. have a counter above 0, count as holders.
+///
+/// Higher counters are leaks. They are never wrong, but cause unnecessary
+/// copies, and are only reported if `report_leaks` is set.
+pub fn checkCounters(self: *@This()) CounterReport {
+  if (comptime !debug_counters) return .{};
+  var report = CounterReport{};
+  var holders = std.AutoHashMap(*model.Value, u32).init(self.backing_allocator);
+  defer holders.deinit();
+  const Counter = struct {
+    map: *std.AutoHashMap(*model.Value, u32),
+    fn add(ctx: @This(), child: *model.Value) void {
+      const res = ctx.map.getOrPut(child) catch return;
+      if (res.found_existing) res.value_ptr.* += 1 else res.value_ptr.* = 1;
+    }
+  };
+  for (self.tracked_values.items) |v| if (v.refs > 0) {
+    v.eachChild(Counter{.map = &holders}, Counter.add);
+  };
+  for (self.tracked_values.items) |v| {
+    const expected: u32 =
+      (holders.get(v) orelse 0) + @intFromBool(v.constant) + v.borrowed;
+    if (v.borrowed > 0) report.borrowed += 1;
+    if (v.refs < expected) {
+      report.under += 1;
+      std.debug.print(
+        "{f}: reference counter of {s} is {}, but it has {} holders\n",
+        .{v.origin.formatter(), @tagName(v.data), v.refs, expected});
+    } else if (v.refs > expected) {
+      report.over += 1;
+      if (report_leaks) std.debug.print(
+        "{f}: reference counter of {s} is {}, but it has {} holders\n",
+        .{v.origin.formatter(), @tagName(v.data), v.refs, expected});
+    }
+  }
+  return report;
+}
 
 pub fn create(
   backing_allocator: std.mem.Allocator,
@@ -123,6 +194,18 @@ pub fn create(
 }
 
 pub fn destroy(self: *@This()) void {
+  if (comptime debug_counters) {
+    const report = self.checkCounters();
+    self.tracked_values.deinit(self.backing_allocator);
+    if (report.under > 0 or report.borrowed > 0) {
+      std.debug.panic(
+        "reference counter check failed: {} values with too low counter, " ++
+        "{} values still borrowed", .{report.under, report.borrowed});
+    }
+    if (report_leaks and report.over > 0) {
+      std.debug.print("{} values with too high counter\n", .{report.over});
+    }
+  }
   self.types.deinit();
   for (self.known_modules.values()) |value| switch (value) {
     .require_module, .require_options, .pushed_param => |ml| ml.destroy(),

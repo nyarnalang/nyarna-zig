@@ -1,0 +1,17 @@
+=== Mut Flag on Mutable Types
+--- input
+\declare:
+  a = \func:
+    l: \List(\Integer) {mut}
+    m: \Integer
+  :body:
+  \end(func)
+  b = \func:
+    h: \HashMap(\Text, \Integer) {mut}
+  :body:
+  \end(func)
+\end(declare)
+--- expr
++CONVERT Text
+  =VOID
+-CONVERT

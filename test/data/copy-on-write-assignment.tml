@@ -1,0 +1,25 @@
+=== Copy on Write Assignment
+--- input
+\declare:
+  Person = \Record:
+    name: \Text
+    age : \Integer
+  \end(Record)
+  Pair = \Record:
+    first : \Person
+    second: \Person
+  \end(Record)
+\end(declare)
+
+\var:
+  p = \Person(name=Karl Koch, age=23)
+  q = \p
+  pair = \Pair(first=\p, second=\q)
+\end(var)
+
+\p::name:=(Radical Edward)
+\pair::first::name:=(Spike)
+
+\p::name, \q::name, \pair::first::name, \pair::second::name
+--- output
+Radical Edward, Karl Koch, Spike, Karl Koch

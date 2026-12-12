@@ -46,7 +46,51 @@ pub fn allocateStackFrame(
   const ret = data.stack_ptr;
   data.stack_ptr += num_variables + 1;
   ret[0] = .{.frame_ref = prev_frame};
+  // empty slots are null, so that releasing the frame's variables can tell
+  // whether a variable has been assigned.
+  for (ret[1..1 + num_variables]) |*slot| slot.* = .{.frame_ref = null};
   return ret;
+}
+
+/// the value held by a stack slot, or null if the slot is empty.
+fn slotValue(slot: *const model.StackItem) ?*model.Value {
+  const raw: ?*anyopaque = @ptrCast(slot.frame_ref);
+  return if (raw) |ptr| @ptrCast(@alignCast(ptr)) else null;
+}
+
+/// releases the references held by the variables of a frame, that is, all slots
+/// that are not parameters.
+fn releaseVariables(slots: []const model.StackItem) void {
+  for (slots) |*slot| if (slotValue(slot)) |val| val.release();
+}
+
+/// releases the references held by non-`{mut}` parameters.
+/// `{mut}` parameters do not hold a reference.
+fn releaseParameters(
+  args  : [*]const model.StackItem,
+  params: []const model.Signature.Parameter,
+) void {
+  for (params, 0..) |param, i| if (param.capture != .mut) {
+    if (slotValue(&args[i])) |val| val.release();
+  };
+}
+
+/// releases the references held by a function frame. `frame` points to the
+/// frame's header, the parameters are at its end.
+fn releaseFrame(
+  frame     : [*]const model.StackItem,
+  num_values: usize,
+  params    : []const model.Signature.Parameter,
+) void {
+  const num_vars = num_values - params.len;
+  releaseVariables(frame[1..1 + num_vars]);
+  releaseParameters(frame + 1 + num_vars, params);
+}
+
+/// makes the result of a call to a builtin an owned value (the evaluation of a
+/// call increases the reference counter of its result). Keywords return nodes.
+fn ownResult(impl_ctx: anytype, result: anytype) void {
+  if (comptime @TypeOf(impl_ctx) == *Evaluator) result.retain();
 }
 
 fn setupParameterStackFrame(
@@ -71,14 +115,19 @@ pub fn resetStackFrame(
 }
 
 pub fn fillParameterStackFrame(
-  self : *Evaluator,
-  exprs: []*model.Expression,
-  frame: [*]model.StackItem,
+  self  : *Evaluator,
+  exprs : []*model.Expression,
+  params: []const model.Signature.Parameter,
+  frame : [*]model.StackItem,
 ) !bool {
+  std.debug.assert(exprs.len == params.len);
   var seen_poison = false;
-  for (exprs, 0..) |expr, i| {
+  for (exprs, params, 0..) |expr, param, i| {
+    // the evaluated value is owned. The parameter takes over that reference,
+    // except `{mut}` parameters, which do not hold a reference.
     const val = try self.evaluate(expr);
     frame[i] = .{.value = val};
+    if (param.capture == .mut) val.dropRef();
     if (val.data == .poison) seen_poison = true;
   }
   return !seen_poison;
@@ -138,9 +187,14 @@ fn callConstructor(
   var frame: ?[*]model.StackItem = try self.setupParameterStackFrame(
     callable.sig.parameters.len, false, null);
   defer self.resetStackFrame(&frame, callable.sig.parameters.len, false);
-  if (try self.fillParameterStackFrame(args, frame.? + 1)) {
+  defer releaseParameters(frame.? + 1, callable.sig.parameters);
+  if (try self.fillParameterStackFrame(
+    args, callable.sig.parameters, frame.? + 1)
+  ) {
     self.target_type = t;
-    return target_impl(impl_ctx, pos, frame.? + 1);
+    const ret = try target_impl(impl_ctx, pos, frame.? + 1);
+    ownResult(impl_ctx, ret);
+    return ret;
    } else {
     return poison(impl_ctx, pos);
    }
@@ -180,14 +234,17 @@ fn evalExtFuncCall(
   }
   defer self.resetStackFrame(
     &func.variables.cur_frame, func.variables.num_values, ef.ns_dependent);
+  defer releaseParameters(frame_ptr, func.sig().parameters);
   if (
-    try self.fillParameterStackFrame(args, frame_ptr)
+    try self.fillParameterStackFrame(args, func.sig().parameters, frame_ptr)
   ) {
     func.variables.cur_frame = target_frame;
     if (func.name) |fname| if (fname.parent_type) |ptype| {
       self.target_type = ptype;
     };
-    return target_impl(impl_ctx, pos, func.argStart(target_frame));
+    const ret = try target_impl(impl_ctx, pos, func.argStart(target_frame));
+    ownResult(impl_ctx, ret);
+    return ret;
   } else {
     // required for resetStackFrame to work properly
     func.variables.cur_frame = target_frame;
@@ -206,8 +263,9 @@ fn evalHighlightCall(
     func.variables.num_values, false, func.variables.cur_frame);
   defer self.resetStackFrame(
     &func.variables.cur_frame, func.variables.num_values, false);
+  defer releaseParameters(func.argStart(target_frame), func.sig().parameters);
   if (try self.fillParameterStackFrame(
-      args, func.argStart(target_frame))) {
+      args, func.sig().parameters, func.argStart(target_frame))) {
     func.variables.cur_frame = target_frame;
     var code = target_frame[3].value.data.text.content;
     const proc = highlight.Syntax.Processor.create(
@@ -243,10 +301,14 @@ fn evalHighlightCall(
         ).value(),
       };
       code = code[item.length..];
-      try builder.push(
-        try self.evaluate(func.data.hl.processors[item.token_index]));
+      const processed =
+        try self.evaluate(func.data.hl.processors[item.token_index]);
+      try builder.push(processed);
+      processed.release();
     }
-    return try builder.finish();
+    const result = try builder.finish();
+    result.retain();
+    return result;
   } else {
     // required for resetStackFrame to work correctly
     func.variables.cur_frame = target_frame;
@@ -271,8 +333,13 @@ fn evalCall(
           defer self.resetStackFrame(
             &fr.func.variables.cur_frame, fr.func.variables.num_values, false
           );
+          // runs before the frame is reset, i.e. after the result of the body
+          // has been evaluated, which increased its reference counter.
+          defer releaseFrame(
+            target_frame, fr.func.variables.num_values, fr.func.sig().parameters);
           if (try self.fillParameterStackFrame(
-              call.exprs, fr.func.argStart(target_frame))) {
+              call.exprs, fr.func.sig().parameters,
+              fr.func.argStart(target_frame))) {
             fr.func.variables.cur_frame = target_frame;
             const val = try self.evaluate(nf.body);
             return switch (@TypeOf(impl_ctx)) {
@@ -301,14 +368,18 @@ fn evalCall(
                 rec.constructor.sig.parameters.len, false, null);
             defer self.resetStackFrame(
               &frame, rec.constructor.sig.parameters.len, false);
+            defer releaseParameters(frame.? + 1, rec.constructor.sig.parameters);
             if (
-              try self.fillParameterStackFrame(call.exprs, frame.? + 1)
+              try self.fillParameterStackFrame(
+                call.exprs, rec.constructor.sig.parameters, frame.? + 1)
             ) {
               const ret = try self.ctx.values.record(call.expr().pos, rec);
               const first_value = frame.? + 1;
               for (ret.fields, 0..) |*field, index| {
                 field.* = first_value[index].value;
+                field.*.retain();
               }
+              ret.value().retain();
               return ret.value();
             } else return poison(impl_ctx, call.expr().pos);
           },
@@ -375,13 +446,30 @@ fn checkRange(
   } else return @intCast(index - 1);
 }
 
+/// makes sure that the value in the given slot is not shared, i.e. can be
+/// mutated. If it is shared, it is replaced by a copy.
+fn makeUnique(self: *Evaluator, slot: **model.Value) !void {
+  const orig = slot.*;
+  if (!orig.isShared()) return;
+  const copy = try self.ctx.values.copy(orig);
+  copy.retain();
+  slot.* = copy;
+  orig.release();
+}
+
+/// walks the path and returns the slot of the value it ends at. If `mutate` is
+/// true, the value is to be mutated, so every value along the path is made
+/// unique (copy-on-write), and the returned slot lies in an unshared value.
 fn walkPath(
-  self: *Evaluator,
-  base: **model.Value,
-  path: []const model.Expression.Access.PathItem,
+           self  : *Evaluator,
+           base  : **model.Value,
+           path  : []const model.Expression.Access.PathItem,
+  comptime mutate: bool,
 ) !?**model.Value {
   var cur = base;
-  for (path) |item| switch (item) {
+  for (path) |item| {
+    if (mutate) try self.makeUnique(cur);
+    switch (item) {
     .field     => |field| {
       const rval = &cur.*.data.record;
       cur = if (rval.t == field.t) (
@@ -408,7 +496,8 @@ fn walkPath(
         else => unreachable,
       }
     }
-  };
+    }
+  }
   return cur;
 }
 
@@ -417,9 +506,13 @@ fn evalAccess(
   access: *model.Expression.Access,
 ) nyarna.Error!*model.Value {
   var cur = try self.evaluate(access.subject);
+  defer cur.release();
   const res = (
-    try self.walkPath(&cur, access.path)
+    try self.walkPath(&cur, access.path, false)
   ) orelse return try self.ctx.values.poison(access.expr().pos);
+  // the result is owned. The subject is released only afterwards since it may
+  // be the only holder of the result.
+  res.*.retain();
   return res.*;
 }
 
@@ -427,11 +520,22 @@ fn evalAssignment(
   self: *Evaluator,
   ass : *model.Expression.Assignment,
 ) nyarna.Error!*model.Value {
+  // evaluated first so that the right-hand side sees the value before it is
+  // mutated. The evaluated value is owned and is taken over by the target.
+  const new_val = try self.evaluate(ass.rexpr);
   var cur_ptr = ass.target.curPtr();
-  cur_ptr = (
-    try self.walkPath(cur_ptr, ass.path)
-  ) orelse return try self.ctx.values.poison(ass.expr().pos);
-  cur_ptr.* = try self.evaluate(ass.rexpr);
+  if (ass.path.len > 0) {
+    cur_ptr = (
+      try self.walkPath(cur_ptr, ass.path, true)
+    ) orelse {
+      new_val.release();
+      return try self.ctx.values.poison(ass.expr().pos);
+    };
+  }
+  const old: *?*model.Value = @ptrCast(cur_ptr);
+  const prev = old.*;
+  cur_ptr.* = new_val;
+  if (prev) |prev_val| prev_val.release();
   return self.ctx.values.@"void"(ass.expr().pos);
 }
 
@@ -453,8 +557,14 @@ fn evalConcatenation(
 ) nyarna.Error!*model.Value {
   var builder = ConcatBuilder.init(
     self.ctx, expr.pos, expr.expected_type);
-  for (concat) |item| try builder.push(try self.evaluate(item));
-  return try builder.finish();
+  for (concat) |item| {
+    const val = try self.evaluate(item);
+    try builder.push(val);
+    val.release();
+  }
+  const ret = try builder.finish();
+  ret.retain();
+  return ret;
 }
 
 fn convertIntoConcat(
@@ -530,9 +640,12 @@ fn convertIntoSequence(
         const param = rec.constructor.sig.parameters[i];
         field.* = if (i == rec.constructor.sig.primary.?) (
           try self.doConvert(value, param.spec.t)
-        ) else if (param.default) |expr| (
-          try self.evaluate(expr)
-        ) else switch (param.spec.t) {
+        ) else if (param.default) |expr| blk: {
+          // the record's field takes its own reference below.
+          const default_val = try self.evaluate(expr);
+          default_val.dropRef();
+          break :blk default_val;
+        } else switch (param.spec.t) {
           .structural => |strct| switch (strct.*) {
             .concat, .optional, .sequence => (
               try self.ctx.values.@"void"(param.spec.pos)
@@ -550,6 +663,7 @@ fn convertIntoSequence(
             else  => unreachable,
           }
         };
+        field.*.retain();
       }
       try into.push(rec_val.value(), lf_after);
     }
@@ -648,6 +762,7 @@ fn doConvert(
             try self.doConvert(entry.key_ptr.*, map.key));
           std.debug.assert(!res.found_existing);
           res.value_ptr.* = try self.doConvert(entry.value_ptr.*, map.value);
+          res.value_ptr.*.retain();
         }
         return ret.value();
       },
@@ -655,8 +770,9 @@ fn doConvert(
       .list         => |*lst| {
         const ret = try self.ctx.values.list(value.origin, lst);
         for (value.data.list.content.items) |item| {
-          try ret.content.append(
-            self.ctx.global(), try self.doConvert(item, lst.inner));
+          const converted = try self.doConvert(item, lst.inner);
+          converted.retain();
+          try ret.content.append(self.ctx.global(), converted);
         }
         return ret.value();
       },
@@ -678,7 +794,10 @@ fn evalConversion(
   convert: *model.Expression.Conversion,
 ) nyarna.Error!*model.Value {
   const inner_val = try self.evaluate(convert.inner);
-  return self.doConvert(inner_val, convert.target_type);
+  defer inner_val.release();
+  const ret = try self.doConvert(inner_val, convert.target_type);
+  ret.retain();
+  return ret;
 }
 
 fn evalIfOpt(
@@ -692,14 +811,17 @@ fn evalIfOpt(
     } else return try self.ctx.values.void(ifopt.expr().pos),
     .poison => return cond,
     else    => {
+      // the variable, if any, takes over the owned reference. It is released
+      // after the result has been evaluated.
+      defer if (ifopt.variable) |v| {
+        releaseVariables(v.container.cur_frame.?[1..2]);
+        self.resetStackFrame(&v.container.cur_frame, 1, false);
+      } else cond.release();
       if (ifopt.variable) |v| {
         const frame = try self.allocateStackFrame(1, v.container.cur_frame);
         v.container.cur_frame = frame;
         frame[1] = .{.value = cond};
       }
-      defer if (ifopt.variable) |v| {
-        self.resetStackFrame(&v.container.cur_frame, 1, false);
-      };
       return try self.evaluate(ifopt.then);
     }
   }
@@ -726,13 +848,13 @@ fn evalLocation(
       if (add.varargs) |varargs| {
         self.ctx.logger.IncompatibleFlag("varmap", varmap, varargs);
         add.varmap = null;
-      } else if (add.borrow) |borrow| {
-        self.ctx.logger.IncompatibleFlag("varmap", varmap, borrow);
+      } else if (add.mut) |mut| {
+        self.ctx.logger.IncompatibleFlag("varmap", varmap, mut);
         add.varmap = null;
       }
-    } else if (add.varargs) |varargs| if (add.borrow) |borrow| {
-      self.ctx.logger.IncompatibleFlag("borrow", borrow, varargs);
-      add.borrow = null;
+    } else if (add.varargs) |varargs| if (add.mut) |mut| {
+      self.ctx.logger.IncompatibleFlag("mut", mut, varargs);
+      add.mut = null;
     };
     if (!spec.t.isNamed(.poison)) {
       if (add.varmap != null) if (!spec.t.isStruc(.hashmap)) {
@@ -743,20 +865,20 @@ fn evalLocation(
         self.ctx.logger.VarargsRequiresList(&[_]model.SpecType{spec});
         add.varargs = null;
       };
-      if (add.borrow != null) if (
+      if (add.mut != null) if (
         !switch (spec.t) {
           .structural => |struc| switch (struc.*) {
-            .list, .concat, .sequence, .callable => true,
+            .list, .concat, .sequence, .hashmap => true,
             else => false,
           },
           .named => |named| switch (named.data) {
-            .record, .prototype => true,
+            .record => true,
             else => false,
           },
         }
       ) {
-        self.ctx.logger.BorrowRequiresRef(&[_]model.SpecType{spec});
-        add.borrow = null;
+        self.ctx.logger.MutRequiresMutable(&[_]model.SpecType{spec});
+        add.mut = null;
       };
     }
   }
@@ -770,7 +892,7 @@ fn evalLocation(
   loc_val.primary = if (loc.additionals) |add| add.primary else null;
   loc_val.varargs = if (loc.additionals) |add| add.varargs else null;
   loc_val.varmap  = if (loc.additionals) |add| add.varmap  else null;
-  loc_val.borrow  = if (loc.additionals) |add| add.borrow  else null;
+  loc_val.mut     = if (loc.additionals) |add| add.mut     else null;
   loc_val.header  = if (loc.additionals) |add| add.header  else null;
   return loc_val.value();
 }
@@ -866,7 +988,15 @@ const Caller = struct {
       .data = .{.value = input},
       .expected_type = try self.eval.ctx.types().valueType(input),
     };
-    try pusher(target, self.eval.ctx.global(), try self.call(expr, index));
+    // input is not a constant, so the evaluation of the temporary expression
+    // must not give it a base reference.
+    const was_constant = input.constant;
+    input.constant = true;
+    defer input.constant = was_constant;
+    const result = try self.call(expr, index);
+    // the pusher takes its own reference.
+    defer result.release();
+    try pusher(target, self.eval.ctx.global(), result);
   }
 
   fn mapEach(
@@ -903,6 +1033,7 @@ fn pushIntoSeq(
   allocator: std.mem.Allocator,
   item     : *model.Value,
 ) std.mem.Allocator.Error!void {
+  item.retain();
   return arr.append(allocator, .{.content = item, .lf_after = 2});
 }
 
@@ -911,6 +1042,7 @@ fn pushIntoList(
   allocator: std.mem.Allocator,
   item     : *model.Value,
 ) std.mem.Allocator.Error!void {
+  item.retain();
   return arr.append(allocator, item);
 }
 
@@ -927,6 +1059,8 @@ fn evalMap(
   map : *model.Expression.Map,
 ) nyarna.Error!*model.Value {
   const input = try self.evaluate(map.input);
+  // the input is held during the iteration and released afterwards.
+  defer input.release();
   if (input.data == .poison) {
     return try self.ctx.values.poison(map.expr().pos);
   }
@@ -966,13 +1100,16 @@ fn evalMap(
       var builder =
         ConcatBuilder.init(self.ctx, map.expr().pos, map.expr().expected_type);
       try caller.mapEach(input, &builder, pushIntoConcat);
-      return try builder.finish();
+      const ret = try builder.finish();
+      ret.retain();
+      return ret;
     },
     .list => {
       const target = try self.ctx.values.list(
         map.expr().pos, &map.expr().expected_type.structural.list);
       try caller.mapEach(
         input, &target.content, pushIntoList);
+      target.value().retain();
       return target.value();
     },
     .sequence => {
@@ -980,6 +1117,7 @@ fn evalMap(
         map.expr().pos, &map.expr().expected_type.structural.sequence);
       try caller.mapEach(
         input, &target.content, pushIntoSeq);
+      target.value().retain();
       return target.value();
     },
   }
@@ -1001,6 +1139,13 @@ fn evalMatch(
     case.container.cur_frame = frame;
     defer self.resetStackFrame(
       &case.container.cur_frame, case.container.num_values, case.has_var);
+    // the capture variable takes over the owned reference of the subject.
+    defer if (case.has_var) {
+      releaseVariables(frame[1..2 + case.container.num_values]);
+    } else {
+      releaseVariables(frame[1..1 + case.container.num_values]);
+      subject.release();
+    };
     if (case.has_var) {
       frame[1 + case.container.num_values] = .{.value = subject};
     }
@@ -1041,13 +1186,18 @@ fn evalSequence(
   if (gen_para) {
     var builder = SequenceBuilder.init(self.ctx);
     for (paras) |para| {
-      try builder.push(try self.evaluate(para.content), para.lf_after);
+      const val = try self.evaluate(para.content);
+      try builder.push(val, para.lf_after);
+      val.release();
     }
-    return try builder.finish(expr.pos);
+    const ret = try builder.finish(expr.pos);
+    ret.retain();
+    return ret;
   } else {
     var builder = ConcatBuilder.init(self.ctx, expr.pos, expr.expected_type);
     for (paras, 0..) |para, index| {
       const value = try self.evaluate(para.content);
+      defer value.release();
       if (!(try self.ctx.types().valueType(value)).isNamed(.void)) {
         try builder.push(value);
         if (
@@ -1056,7 +1206,9 @@ fn evalSequence(
         ) try builder.pushSpace(para.lf_after);
       }
     }
-    return try builder.finish();
+    const ret = try builder.finish();
+    ret.retain();
+    return ret;
   }
 }
 
@@ -1073,16 +1225,20 @@ fn evalVarargs(
         .poison => {},
         .list => |*inner| {
           for (inner.content.items) |inner_item| {
+            inner_item.retain();
             try list.content.append(self.ctx.global(), inner_item);
           }
+          val.release();
         },
         else => unreachable,
       }
     } else switch (val.data) {
       .poison => {},
+      // the list takes over the owned reference.
       else => try list.content.append(self.ctx.global(), val),
     }
   }
+  list.value().retain();
   return list.value();
 }
 
@@ -1107,6 +1263,7 @@ fn pushIntoMap(
     self.ctx.logger.DuplicateMappingKey(
       repr, key.origin, res.key_ptr.*.origin);
   } else {
+    value.retain();
     res.value_ptr.* = value;
   }
 }
@@ -1119,6 +1276,7 @@ fn evalVarmap(
     varmap.expr().pos, &varmap.expr().expected_type.structural.hashmap);
   for (varmap.items) |item| {
     const val = try self.evaluate(item.value);
+    defer val.release();
     if (val.data == .poison) continue;
     switch (item.key) {
       .direct => {
@@ -1132,6 +1290,7 @@ fn evalVarmap(
       },
     }
   }
+  map.value().retain();
   return map.value();
 }
 
@@ -1185,6 +1344,7 @@ fn evalVarRetr(
     }
     std.debug.panic("aborting due to stack corruption", .{});
   }
+  ret.retain();
   return ret;
 }
 
@@ -1301,7 +1461,15 @@ fn doEvaluate(
     .tg_optional   => |*tgo|
       self.evalGenUnary("optional", tgo, "InvalidInnerOptionalType"),
     .tg_sequence   => |*tsq|        self.evalGenSequence(tsq),
-    .value         => |value|       return value,
+    .value         => |value|       {
+      // literals are constants, which hold a base reference.
+      if (!value.constant) {
+        value.constant = true;
+        value.retain();
+      }
+      value.retain();
+      return value;
+    },
     .varargs       => |*varargs|    self.evalVarargs(varargs),
     .varmap        => |*varmap|     self.evalVarmap(varmap),
     .var_retrieval => |*var_retr|   self.evalVarRetr(var_retr),
@@ -1333,12 +1501,14 @@ fn coerce(
         switch (value.data) {
           .void   => {},
           .concat => |*con| for (con.content.items) |item| {
-            try cv.content.append(
-              self.ctx.global(), try self.coerce(item, concat.inner));
+            const coerced = try self.coerce(item, concat.inner);
+            coerced.retain();
+            try cv.content.append(self.ctx.global(), coerced);
           },
           .definition, .location, .output, .record, .text, .@"type" => {
-            try cv.content.append(
-              self.ctx.global(), try self.coerce(value, concat.inner));
+            const coerced = try self.coerce(value, concat.inner);
+            coerced.retain();
+            try cv.content.append(self.ctx.global(), coerced);
           },
           else => unreachable,
         }
@@ -1350,6 +1520,7 @@ fn coerce(
         while (iter.next()) |entry| {
           const key = try self.coerce(entry.key_ptr.*, map.key);
           const val = try self.coerce(entry.value_ptr.*, map.value);
+          val.retain();
           try coerced.items.put(key, val);
         }
         return coerced.value();
@@ -1371,8 +1542,9 @@ fn coerce(
       .list => |*list| {
         const coerced = try self.ctx.values.list(value.origin, list);
         for (value.data.list.content.items) |item| {
-          try coerced.content.append(
-            self.ctx.global(), try self.coerce(item, list.inner));
+          const coerced_item = try self.coerce(item, list.inner);
+          coerced_item.retain();
+          try coerced.content.append(self.ctx.global(), coerced_item);
         }
         return coerced.value();
       },
@@ -1386,8 +1558,10 @@ fn coerce(
                 if (seq.direct) |direct| if (
                   self.ctx.types().lesserEqual(item_type, direct)
                 ) {
+                  const coerced = try self.coerce(item.content, direct);
+                  coerced.retain();
                   try lv.content.append(self.ctx.global(), .{
-                    .content  = try self.coerce(item.content, direct),
+                    .content  = coerced,
                     .lf_after = item.lf_after,
                   });
                   continue;
@@ -1395,6 +1569,7 @@ fn coerce(
                 std.debug.assert(for (seq.inner) |cur| {
                   if (cur.typedef().eql(item_type)) break true;
                 } else false);
+                item.content.retain();
                 try lv.content.append(self.ctx.global(), item);
               }
             },
@@ -1410,6 +1585,7 @@ fn coerce(
                 } else false);
                 break :blk value;
               };
+              seq_value.retain();
               try lv.content.append(
                 self.ctx.global(), .{.content = seq_value, .lf_after = 0});
             }
@@ -1492,10 +1668,19 @@ pub fn evaluate(
   self: *Evaluator,
   expr: *model.Expression,
 ) nyarna.Error!*model.Value {
+  // doEvaluate returns an owned value, i.e. its reference counter has been
+  // increased for the evaluation.
   const res = try self.doEvaluate(expr);
   const expected_type = self.ctx.types().expectedType(
     try self.ctx.types().valueType(res), expr.expected_type);
-  return try self.coerce(res, expected_type);
+  const coerced = try self.coerce(res, expected_type);
+  if (coerced != res) {
+    // the coerced value replaces the evaluated one, which was only held for
+    // the evaluation.
+    coerced.retain();
+    res.release();
+  }
+  return coerced;
 }
 
 pub fn processBackends(
@@ -1523,6 +1708,7 @@ pub fn processBackends(
         &backend.callable.sig.parameters[0].spec.t.named.data.record);
       doc_val.fields[0] = doc.name.value();
       doc_val.fields[1] = doc.body;
+      doc.body.retain();
 
       // now, call the backend
       call.target = try self.ctx.createValueExpr((
@@ -1617,6 +1803,9 @@ const ConcatBuilder = struct {
     const new_type = try self.ctx.types().sup(self.inner_type, vt);
     self.inner_type = new_type;
 
+    // the builder holds a reference to every item it stores. A resulting
+    // concat takes it over.
+    item.retain();
     if (self.cur_items) |*content| try content.append(self.ctx.global(), item)
     else self.cur = item;
   }
@@ -1719,18 +1908,16 @@ const ConcatBuilder = struct {
       if (self.inner_type.isNamed(.poison)) {
         return try self.ctx.values.poison(self.pos);
       }
-      const concat = try self.ctx.global().create(model.Value);
       const t = (try self.ctx.types().concat(self.inner_type)).?;
       std.debug.assert(t.isStruc(.concat));
-      concat.* = .{
-        .origin = self.pos,
-        .data   = .{.concat = .{
-          .t       = &t.structural.concat,
-          .content = cval,
-        }},
-      };
-      return concat;
+      return try self.ctx.values.value(self.pos, .{.concat = .{
+        .t       = &t.structural.concat,
+        .content = cval,
+      }});
     } else if (self.cur) |single| {
+      // the builder's reference is not needed anymore, but the value must stay
+      // alive since it is returned.
+      single.dropRef();
       return single;
     } else {
       return if (self.expected_type.isStruc(.concat)) (
@@ -1760,6 +1947,7 @@ const SequenceBuilder = struct {
   }
 
   fn enqueue(self: *@This(), item: model.Value.Seq.Item) !void {
+    item.content.retain();
     try self.content.append(self.ctx.global(), item);
     const item_type = try self.ctx.types().valueType(item.content);
     const res =
@@ -1786,16 +1974,12 @@ const SequenceBuilder = struct {
 
   pub fn finish(self: *@This(), pos: model.Position) !*model.Value {
     const res = try self.t_builder.finish(null, null);
-    const ret = try self.ctx.global().create(model.Value);
-    ret.* = .{
-      .origin = pos,
-      .data = if (res.t.isNamed(.poison)) .poison else .{
+    return try self.ctx.values.value(
+      pos, if (res.t.isNamed(.poison)) .poison else .{
         .seq = .{
           .content = self.content,
           .t = &res.t.structural.sequence,
         },
-      },
-    };
-    return ret;
+      });
   }
 };

@@ -40,7 +40,7 @@ pub const CallableReprFinder = struct {
 
   pub fn push(self: *Self, loc: *model.Value.Location) !void {
     self.count += 1;
-    try self.iter.descend(loc.spec.t, loc.borrow != null);
+    try self.iter.descend(loc.spec.t, loc.mut != null);
     if (loc.default != null or loc.primary != null or loc.varargs != null or
         loc.varmap != null or loc.header != null) {
       self.needs_different_repr = true;
@@ -228,8 +228,8 @@ pub const SigBuilder = struct {
       .pos     = loc.value().origin,
       .name    = loc.name.content,
       .spec    = loc.spec,
-      .capture = if (loc.varargs) |_| .varargs else if (loc.borrow) |_|
-        @as(@TypeOf(param.capture), .borrow) else .default,
+      .capture = if (loc.varargs) |_| .varargs else if (loc.mut) |_|
+        @as(@TypeOf(param.capture), .mut) else .default,
       .default = loc.default,
       .config  = if (loc.header) |bh| bh.config else null,
     };

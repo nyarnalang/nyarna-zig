@@ -416,7 +416,7 @@ pub const Signature = struct {
     pos    : Position,
     name   : []const u8,
     spec   : SpecType,
-    capture: enum {default, varargs, borrow},
+    capture: enum {default, varargs, mut},
     default: ?*Expression,
     config : ?BlockConfig,
   };

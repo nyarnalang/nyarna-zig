@@ -107,7 +107,7 @@
     primary = \Bool(false)
     varargs = \Bool(false)
     varmap  = \Bool(false)
-    borrow  = \Bool(false)
+    mut     = \Bool(false)
     header  : \Optional(\BlockHeader)
     default : \Optional(\Ast) {primary}
   \end(unique)
@@ -402,13 +402,13 @@
 \end(protosyms)
 
 \protosyms(\Concat):
-  len = \builtin(return=\Natural)[this: \This {borrow}]
-  item = \builtin(return=\Inner)[this : \This {borrow}; index: \Positive]
+  len = \builtin(return=\Natural)[this: \This]
+  item = \builtin(return=\Inner)[this : \This; index: \Positive]
 \end(protosyms)
 
 \protosyms(\List):
-  len = \builtin(return=\Natural)[this: \This {borrow}]
-  item = \builtin(return=\Inner)[this : \This {borrow}; index: \Positive]
+  len = \builtin(return=\Natural)[this: \This]
+  item = \builtin(return=\Inner)[this : \This; index: \Positive]
 \end(protosyms)
 
 \protosyms(\Textual):

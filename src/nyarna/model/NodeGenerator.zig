@@ -204,7 +204,7 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
           .primary = src.primary,
           .varargs = src.varargs,
           .varmap  = src.varmap,
-          .borrow  = src.borrow,
+          .mut     = src.mut,
           .header  = src.header,
         };
         break :blk val;
@@ -662,11 +662,11 @@ pub fn locationFromValue(
   });
   if (
     value.primary != null or value.varargs != null or value.varmap != null or
-    value.borrow != null or value.header != null
+    value.mut != null or value.header != null
   ) {
     const add = try self.allocator.create(Node.Location.Additionals);
     inline for ([_][]const u8{
-        "primary", "varargs", "varmap", "borrow", "header"}) |field|
+        "primary", "varargs", "varmap", "mut", "header"}) |field|
       @field(add, field) = @field(value, field);
     loc_node.additionals = add;
   }
