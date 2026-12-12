@@ -6,7 +6,7 @@ g]
 3:1[0] literal
 3:2[1] space
 3:3[2] symref
-3:7[6] locations_start
+3:7[6] bracket_open
 3:8[7] identifier
 3:9[8] space
 3:10[9] special
@@ -22,12 +22,12 @@ g]
 3:27[26] list_start
 3:28[27] literal
 3:29[28] list_end
-3:30[29] locations_start
+3:30[29] bracket_open
 3:31[30] identifier
 3:32[31] locations_end
 3:33[32] space
 3:34[33] symref
-3:36[35] locations_start
+3:36[35] bracket_open
 3:37[36] identifier
 3:38[37] locations_end
 3:39[38] closer

@@ -55,6 +55,11 @@ pub fn lexTest(data: *TestDataResolver) !void {
   const ml = loader.loader.data.known_modules.values()[1].require_module;
   defer loader.destroy();
   var expected_content = data.valueLines("tokens");
+  // the parser decides what a '[' starts. In lexer tests, the section
+  // `brackets` lists the modes (`locations` or `index`) of the brackets in
+  // order. By default, brackets in arguments are indexes, others are inline
+  // locations.
+  var bracket_modes = data.optionalLines("brackets");
   var lexer = try ml.initLexer();
   defer lexer.deinit();
   var startpos = lexer.recent_end;
@@ -79,6 +84,18 @@ pub fn lexTest(data: *TestDataResolver) !void {
     };
     try std.testing.expectEqualStrings(expected, actual);
     if (t == .end_source) break;
+    if (t == .bracket_open) {
+      const default_mode: @TypeOf(lexer).BracketMode =
+        if (lexer.paren_depth > 0) .index else .locations;
+      const mode: @TypeOf(lexer).BracketMode = if (
+        bracket_modes.next()
+      ) |line| (
+        if (std.mem.eql(u8, line, "index")) .index
+        else if (std.mem.eql(u8, line, "locations")) .locations
+        else default_mode
+      ) else default_mode;
+      try lexer.beginBracket(mode);
+    }
     startpos = lexer.recent_end;
   }
   while (expected_content.next()) |unmatched| {
@@ -269,17 +286,6 @@ const AstEmitter = struct {
           &field.t.constructor.sig.parameters[field.t.first_own + field.index];
         try self.emitLine("=FIELD {s}", .{param.name});
         t = param.spec.t;
-      },
-      .subscript => |node| {
-        const subscr = try self.push("SUBSCRIPT");
-        try self.process(node);
-        try subscr.pop();
-        t = switch (t.structural.*) {
-          .concat   => |*con| con.inner,
-          .list     => |*lst| lst.inner,
-          .sequence => |*seq| try self.data.types.seqInnerType(seq),
-          else      => unreachable,
-        };
       },
     };
   }
@@ -521,11 +527,6 @@ const AstEmitter = struct {
               field.t.first_own + field.index];
             try self.emitLine("=DESCEND {s}", .{param.name});
           },
-          .subscript => |node| {
-            const desc = try self.push("DESCEND");
-            try self.process(node);
-            try desc.pop();
-          },
         };
         try racc.pop();
       },
@@ -746,17 +747,6 @@ const AstEmitter = struct {
           &field.t.constructor.sig.parameters[field.t.first_own + field.index];
         try self.emitLine("=FIELD {s}", .{param.name});
         t = param.spec.t;
-      },
-      .subscript => |expr| {
-        const subscr = try self.push("SUBSCRIPT");
-        try self.processExpr(expr);
-        try subscr.pop();
-        t = switch (t.structural.*) {
-          .concat   => |*con| con.inner,
-          .list     => |*lst| lst.inner,
-          .sequence => |*seq| try self.data.types.seqInnerType(seq),
-          else      => unreachable,
-        };
       },
     };
   }

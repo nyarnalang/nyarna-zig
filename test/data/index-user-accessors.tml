@@ -1,0 +1,35 @@
+=== Indexing With User Defined Accessors
+--- input
+\declare:
+  Box = \Record:
+    a: \Text
+    b: \Text
+  \end(Record)
+\end(declare)
+
+\declare(\Box):
+  item {getter} = \func:
+    this : \Box
+    first: \Bool
+  :body:
+    \if(\first, \this::a, \this::b)
+  \end(func)
+  set {setter} = \func:
+    this : \Box {mut}
+    first: \Bool
+    value: \Text
+  :body:
+    \if(\first, \this::a:=(\value), \this::b:=(\value))
+  \end(func)
+\end(declare)
+
+\var:
+  x = \Box(one, two)
+  y = \x
+\end(var)
+
+\x[true]:=(changed)
+\x[true], \x[false], \y[true], \y[false]
+--- output
+
+changed, two, one, two

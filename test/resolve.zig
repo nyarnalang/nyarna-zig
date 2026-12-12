@@ -89,6 +89,15 @@ pub const TestDataResolver = struct {
       u8, self.source.items.get(name).?.content.items, '\n');
   }
 
+  /// like valueLines, but returns an empty iterator if the section is missing.
+  pub fn optionalLines(
+    self: *TestDataResolver,
+    name: []const u8,
+  ) std.mem.SplitIterator(u8, .scalar) {
+    return std.mem.splitScalar(u8, if (self.source.items.get(name)) |item|
+      item.content.items else "", '\n');
+  }
+
   pub fn paramLines(
              self : *TestDataResolver,
     comptime param: []const u8,

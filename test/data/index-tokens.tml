@@ -1,0 +1,25 @@
+=== Index tokens
+--- input
+\a[1] \f(\b[2])[3]
+--- brackets
+index
+index
+index
+--- tokens
+3:1[0] symref
+3:3[2] bracket_open
+3:4[3] literal
+3:5[4] list_end
+3:6[5] space
+3:7[6] symref
+3:9[8] list_start
+3:10[9] symref
+3:12[11] bracket_open
+3:13[12] literal
+3:14[13] list_end
+3:15[14] list_end
+3:16[15] bracket_open
+3:17[16] literal
+3:18[17] list_end
+3:19[18] ws_break
+4:1[19] end_source

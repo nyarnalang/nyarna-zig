@@ -1111,6 +1111,42 @@ pub const Impl = lib.Provider.Wrapper(struct {
     return eval.ctx.values.@"void"(pos);
   }
 
+  pub fn @"Sequence::item"(
+    eval: *nyarna.Evaluator,
+    pos : model.Position,
+    seq : *model.Value.Seq,
+    index: *model.Value.NumScalar,
+  ) nyarna.Error!*model.Value {
+    const i = intArg(index);
+    if (i > seq.content.items.len) {
+      const msg = try eval.ctx.global().print(
+        "<Sequence with {} items>: {}", .{seq.content.items.len, i});
+      defer eval.ctx.global().free(msg);
+      eval.ctx.logger.IndexError(pos, msg);
+      return eval.ctx.values.poison(pos);
+    }
+    return seq.content.items[@as(usize, @intCast(i - 1))].content;
+  }
+
+  pub fn @"Sequence::set"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    seq  : *model.Value.Seq,
+    index: *model.Value.NumScalar,
+    value: *model.Value,
+  ) nyarna.Error!*model.Value {
+    const i = intArg(index);
+    if (i > seq.content.items.len) {
+      const msg = try eval.ctx.global().print(
+        "<Sequence with {} items>: {}", .{seq.content.items.len, i});
+      defer eval.ctx.global().free(msg);
+      eval.ctx.logger.IndexError(pos, msg);
+      return eval.ctx.values.poison(pos);
+    }
+    replaceItem(&seq.content.items[@as(usize, @intCast(i - 1))].content, value);
+    return eval.ctx.values.@"void"(pos);
+  }
+
   pub fn @"HashMap::item"(
     eval: *nyarna.Evaluator,
     pos : model.Position,

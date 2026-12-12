@@ -212,6 +212,9 @@ const State = enum(i8) {
   /// as special_syntax, but linebreaks are always whitespace. Yields
   /// locations_end and transitions to after_args at the closing ']'.
   in_locations,
+  /// after a '[' that follows a call target. The parser must decide whether
+  /// it starts inline locations or an index, see `beginBracket()`.
+  pending_bracket,
 };
 
 const Level = struct {
@@ -222,6 +225,9 @@ const Level = struct {
   /// whether the level's content is read by a special syntax: either a block
   /// (linebreaks and indentation are significant) or inline locations `[…]`.
   special    : enum{disabled, @"inline", block},
+  /// whether this level is the argument list of an index `[…]`, which is
+  /// closed by ']' instead of ')'.
+  index      : bool = false,
   /// amount of open swallowing commands at this level
   num_swallow: u8 = 0,
 };
@@ -243,6 +249,9 @@ walker: Walker,
 paren_depth: u16,
 colons_disabled_at: ?ModStart,
 comments_disabled_at: ?ModStart,
+
+/// whether the pending bracket directly followed an argument list.
+bracket_after_arglist: bool = false,
 
 /// the end of the recently emitted token
 /// (the start equals the end of the previously emitted token)
@@ -947,6 +956,7 @@ pub fn next(self: *Lexer) !Token {
     .capture_start     => if (self.procCaptureParam(&cur)) |t| return t,
     .capture_param     => if (self.procCaptureNext(&cur)) |t| return t,
     .in_locations      => return try self.procLocations(&cur),
+    .pending_bracket   => unreachable, // see beginBracket().
   };
 }
 
@@ -1073,7 +1083,11 @@ fn processContent(
     '(' => if (ctx == .args) {
       return self.advanceAndReturn(.illegal_opening_parenthesis, null);
     },
-    ')' => if (ctx == .args) {
+    ']' => if (ctx == .args and self.level.index) {
+      self.paren_depth -= 1;
+      return self.advanceAndReturn(.list_end, .after_args);
+    },
+    ')' => if (ctx == .args and !self.level.index) {
       self.paren_depth -= 1;
       if (self.level.end_char == ':') {
         self.level = self.levels.pop().?;
@@ -1203,7 +1217,9 @@ fn readLiteral(
         else => {},
       },
       ',' => if (ctx == .args or ctx == .config) break,
-      '=', '(', ')' => if (ctx == .args) break,
+      '=', '(' => if (ctx == .args) break,
+      ')' => if (ctx == .args and !self.level.index) break,
+      ']' => if (ctx == .args and self.level.index) break,
       else => if (self.intpr.command_characters.contains(cur.*)) break,
     }
     cur.* = self.walker.nextInline() catch |e| {
@@ -1448,15 +1464,13 @@ fn exprContinuation(
 ) !?Token {
   switch (cur.*) {
     '[' => {
-      // inline locations can't occur inside argument lists or inside other
-      // inline locations.
-      if (!allow_locations or self.paren_depth > 0) return null;
-      if (!after_arglist) try self.pushLevel();
-      self.level.special = .@"inline";
-      self.paren_depth += 1;
+      // brackets are not special inside inline locations, nor in the value of
+      // an assignment.
+      if (!allow_locations or self.level.special == .@"inline") return null;
       self.cur_stored = self.walker.nextInline();
-      self.state = .in_locations;
-      return .locations_start;
+      self.bracket_after_arglist = after_arglist;
+      self.state = .pending_bracket;
+      return .bracket_open;
     },
     '(' => {
       if (after_arglist) {
@@ -1524,6 +1538,45 @@ fn exprContinuation(
     else => {
       return null;
     }
+  }
+}
+
+pub const BracketMode = enum {
+  /// the bracket starts an inline locations argument.
+  locations,
+  /// the bracket starts the arguments of an index. They are lexed like a list
+  /// of arguments `(…)`, but closed by ']'.
+  index,
+};
+
+/// continues after the token `bracket_open`. The parser must call this before
+/// requesting the next token.
+pub fn beginBracket(self: *Lexer, mode: BracketMode) !void {
+  std.debug.assert(self.state == .pending_bracket);
+  const after_arglist = self.bracket_after_arglist;
+  switch (mode) {
+    .locations => {
+      if (!after_arglist) try self.pushLevel();
+      self.level.special = .@"inline";
+      self.paren_depth += 1;
+      self.state = .in_locations;
+    },
+    .index => {
+      if (after_arglist) {
+        self.level = .{
+          .indentation = undefined,
+          .id = "",
+          .end_char = self.level.end_char,
+          .special = .disabled,
+          .index = true,
+        };
+      } else {
+        try self.pushLevel();
+        self.level.index = true;
+      }
+      self.paren_depth += 1;
+      self.state = .arg_start;
+    },
   }
 }
 

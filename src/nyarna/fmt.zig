@@ -428,7 +428,6 @@ pub fn IndentingFormatter(comptime T: type) type {
               try f_lvl.arg(null, "{s}", .{param.name});
               try f_lvl.close();
             },
-            .subscript => |s| try lvl.child(null, s),
           };
         },
         .resolved_call => |rc| {
@@ -562,7 +561,7 @@ pub fn IndentingFormatter(comptime T: type) type {
     }
 
     fn formatExprPath(
-      self : @This(),
+      _    : @This(),
       path : []const Expression.Access.PathItem,
       start: Type,
       lvl  : anytype,
@@ -577,16 +576,6 @@ pub fn IndentingFormatter(comptime T: type) type {
           try field_lvl.arg(null, "{s}", .{param.name});
           try field_lvl.close();
           t = param.spec.t;
-        },
-        .subscript => |expr| {
-          try lvl.child(null, expr);
-          t = switch (t.structural.*) {
-            .concat   => |con| con.inner,
-            .list     => |lst| lst.inner,
-            .sequence => |*seq|
-              self.data.types.seqInnerType(seq) catch unreachable,
-            else => unreachable,
-          };
         },
       };
     }

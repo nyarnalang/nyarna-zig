@@ -28,7 +28,6 @@ pub const Assign = struct {
       t    : *model.Type.Record,
       index: usize,
     },
-    subscript: *Node,
   };
   /// The node that is assigned to. If unresolved, is simply another node.
   /// Must be resolved to a 'path' into a variable, the path being a list of

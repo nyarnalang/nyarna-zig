@@ -58,8 +58,7 @@ fn copyPath(
 ) ![]Node.Assign.PathItem {
   const items = try self.allocator.alloc(Node.Assign.PathItem, path.len);
   for (path, 0..) |item, i| switch (item) {
-    .field     => |index| items[i] = .{.field = index},
-    .subscript => |node|  items[i] = .{.subscript = try self.copy(node)},
+    .field => |index| items[i] = .{.field = index},
   };
   return items;
 }

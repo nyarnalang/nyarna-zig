@@ -432,11 +432,49 @@ pub fn init(intpr: *Interpreter, stage: Interpreter.Stage) Resolver {
   return .{.intpr = intpr, .stage = stage};
 }
 
+/// the names of the accesses generated for indexing, see Parser.Impl.
+pub const getter_name = ":getter";
+pub const setter_name = ":setter";
+
+/// returns the `{getter}` or `{setter}` of the given type, if any.
+fn findAccessor(
+  intpr: *Interpreter,
+  t    : model.Type,
+  kind : model.Symbol.Accessor,
+) nyarna.Error!?*model.Symbol {
+  if (intpr.type_namespaces.getPtr(t)) |ns| {
+    if (ns.accessors.slot(kind).*) |sym| return sym;
+  }
+  if (try intpr.ctx.types().instanceSymsOf(t)) |isyms| {
+    var pair = try isyms.accessors(intpr.ctx);
+    if (pair.slot(kind).*) |sym| return sym;
+  }
+  switch (t) {
+    .named => |named| switch (named.data) {
+      .record => |*rec| for (rec.embeds) |embed| {
+        if (try findAccessor(intpr, embed.t.typedef(), kind)) |sym| return sym;
+      },
+      else => {},
+    },
+    else => {},
+  }
+  return null;
+}
+
 fn searchAccessible(
   intpr: *Interpreter,
   t    : model.Type,
   name : []const u8
 ) nyarna.Error!?AccessResult {
+  if (std.mem.eql(u8, name, getter_name)) {
+    return if (try findAccessor(intpr, t, .getter)) |sym| (
+      AccessResult{.symbol = sym}
+    ) else null;
+  } else if (std.mem.eql(u8, name, setter_name)) {
+    return if (try findAccessor(intpr, t, .setter)) |sym| (
+      AccessResult{.symbol = sym}
+    ) else null;
+  }
   switch (t) {
     .named => |named| switch (named.data) {
       .record => |*rec| {
@@ -681,7 +719,13 @@ fn resolveUAccess(
   // current type's namespace, so we don't poison in that case yet.
   if (self.stage.kind != .intermediate or uacc.name.data == .poison) {
     if (name_lit) |name| {
-      self.intpr.ctx.logger.UnknownSymbol(uacc.name.pos, name.content);
+      if (std.mem.eql(u8, name.content, getter_name)) {
+        self.intpr.ctx.logger.NoGetter(uacc.node().pos);
+      } else if (std.mem.eql(u8, name.content, setter_name)) {
+        self.intpr.ctx.logger.NoSetter(uacc.node().pos);
+      } else {
+        self.intpr.ctx.logger.UnknownSymbol(uacc.name.pos, name.content);
+      }
       const node = uacc.node();
       node.data = .poison;
     }
@@ -697,69 +741,11 @@ fn resolveUAccess(
   return Chain{.failed = ns};
 }
 
-pub fn trySubscript(
-  self: Resolver,
-  base: *Chain,
-  args: []model.Node.UnresolvedCall.ProtoArg,
-  end : model.Position,
-) nyarna.Error!?Chain {
-  switch (base.*) {
-    .runtime => |*rc| {
-      if (
-        switch (rc.t) {
-          .structural => |strct| switch (strct.*) {
-            .concat => |*con| blk: {
-              rc.t = con.inner;
-              break :blk @as(usize, 1);
-            },
-            .list => |*lst| blk: {
-              rc.t = lst.inner;
-              break :blk @as(usize, 1);
-            },
-            .sequence => |*seq| blk: {
-              rc.t = try self.intpr.ctx.types().seqInnerType(seq);
-              break :blk @as(usize, 1);
-            },
-            else => null,
-          },
-          else => null,
-        }
-      ) |expected_subscript| {
-        if (args.len < expected_subscript) {
-          self.intpr.ctx.logger.MissingSubscript(
-            if (args.len > 0) last(args).content.pos else end);
-        } else for (args[expected_subscript..]) |arg| {
-          if (arg.kind != .position) {
-            self.intpr.ctx.logger.NonPositionalSubscript(arg.content.pos);
-          } else {
-            self.intpr.ctx.logger.SuperfluousSubscript(arg.content.pos);
-          }
-        }
-        // if nyarna adds matrixes some time, this needs to be rewritten.
-        std.debug.assert(expected_subscript == 1);
-        if (args[0].kind != .position) {
-          self.intpr.ctx.logger.NonPositionalSubscript(args[0].content.pos);
-        }
-        try rc.indexes.append(self.intpr.allocator(),
-          .{.subscript = args[0].content});
-        return base.*;
-      }
-    },
-    else => {},
-  }
-  return null;
-}
-
 fn resolveUCall(
   self : Resolver,
   ucall: *model.Node.UnresolvedCall,
 ) nyarna.Error!Chain {
   var res = try self.resolveChain(ucall.target);
-  if (
-    try self.trySubscript(&res, ucall.proto_args, ucall.node().pos)
-  ) |subscr| {
-    return subscr;
-  }
   switch (res) {
     .function_returning => |*fr| {
       return Chain.runtimeChain(fr.ns, ucall.target, .empty, fr.returns,

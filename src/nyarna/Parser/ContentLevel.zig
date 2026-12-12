@@ -22,7 +22,7 @@ const ContentLevel = @This();
 
 /// Contains information about the current command's structure and processes
 /// arguments to that command.
-const Command = struct {
+pub const Command = struct {
   start: model.Cursor,
   info: union(enum) {
     /// This state means that the command has just been created and awaits
@@ -206,16 +206,20 @@ const Command = struct {
   /// locations syntax. null if there is none, or the target is not known.
   pub fn locationsParam(self: *Command) ?[]const u8 {
     return switch (self.info) {
-      .resolved_call => |*rc| blk: {
-        for (rc.signature.parameters) |param| {
-          if (param.config) |cfg| if (cfg.syntax) |syntax| {
-            if (syntax.index == 0) break :blk param.name;
-          };
-        }
-        break :blk null;
-      },
+      .resolved_call => |*rc| signatureLocationsParam(rc.signature),
       else => null,
     };
+  }
+
+  /// the first parameter of the given signature whose default block header
+  /// selects the locations syntax, if any.
+  pub fn signatureLocationsParam(sig: *const model.Signature) ?[]const u8 {
+    for (sig.parameters) |param| {
+      if (param.config) |cfg| if (cfg.syntax) |syntax| {
+        if (syntax.index == 0) return param.name;
+      };
+    }
+    return null;
   }
 
   pub fn choseAstNodeParam(self: *Command) bool {

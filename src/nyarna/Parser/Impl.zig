@@ -633,8 +633,14 @@ fn procCommand(self: *@This(), cur: model.TokenAt) !bool {
       self.state = .assign;
       return true;
     },
-    .list_start, .blocks_sep, .locations_start => {
+    .list_start, .blocks_sep, .bracket_open => {
       const target = lvl.command.info.unknown;
+      if (cur.token == .bracket_open) {
+        if (!try self.bracketStartsLocations(target)) {
+          try self.startIndex(cur);
+          return true;
+        }
+      }
       switch (target.data) {
         .import => |*import| {
           try lvl.command.startImportCall(self.intpr(), import);
@@ -662,7 +668,7 @@ fn procCommand(self: *@This(), cur: model.TokenAt) !bool {
       }
       switch (cur.token) {
         .list_start => self.state = .possible_start,
-        .locations_start => try self.startInlineLocations(cur),
+        .bracket_open => try self.startInlineLocations(cur),
         else => self.startBlockHeader(.{.primary = .{.guaranteed = false}}),
       }
       return true;
@@ -794,10 +800,74 @@ fn startBlockHeader(
   };
 }
 
+/// the name of the access that is generated for an index `\a[…]`. It is not a
+/// valid identifier, so that it cannot clash with any symbol. The access
+/// resolves to the `{getter}` of the type of `\a`, see Resolver.
+const getter_name = Resolver.getter_name;
+
+/// returns whether the '[' that follows the given call target starts an inline
+/// locations argument: that is the case if the target is callable and has a
+/// parameter that takes locations syntax. Otherwise, it starts an index.
+/// If the target cannot be resolved immediately, an index is assumed. If it
+/// then turns out that the target is callable and takes inline locations, an
+/// error is generated.
+fn bracketStartsLocations(self: *@This(), target: *model.Node) !bool {
+  // inside argument lists, inline locations are not possible.
+  if (self.lexer.paren_depth > 0) return false;
+  if (target.data == .import) return true;
+  const chain = try Resolver.init(
+    self.intpr(), .{.kind = .intermediate}).resolveChain(target);
+  const sig: ?*const model.Signature = switch (chain) {
+    .runtime => |rc| switch (rc.t) {
+      .structural => |strct| switch (strct.*) {
+        .callable => |*callable| callable.sig,
+        else => null,
+      },
+      else => null,
+    },
+    .sym_ref => |sr| switch (sr.sym.data) {
+      .func => |func| func.sig(),
+      .@"type" => |t| switch (try self.intpr().ctx.types().typeType(t)) {
+        .structural => |strct| switch (strct.*) {
+          .callable => |*callable| callable.sig,
+          else => null,
+        },
+        else => null,
+      },
+      .prototype => |pt| if (
+        self.intpr().ctx.types().prototypeConstructor(pt).callable
+      ) |c| c.sig else null,
+      else => null,
+    },
+    else => null,
+  };
+  return if (sig) |s| (
+    ContentLevel.Command.signatureLocationsParam(s) != null
+  ) else false;
+}
+
+/// starts an index `[…]` on the current command's target. This is a call of
+/// the target's `{getter}`, which is resolved later. The arguments are
+/// parsed like the arguments of a call `(…)`.
+fn startIndex(self: *@This(), cur: model.TokenAt) !void {
+  const lvl = self.curLevel();
+  const target = lvl.command.info.unknown;
+  const pos = self.lexer.walker.posFrom(cur.start);
+  const name = try self.intpr().node_gen.literal(pos, .text, getter_name);
+  const access = try self.intpr().node_gen.uAccess(
+    self.lexer.walker.posFrom(target.pos.start), target, name.node(),
+    self.lexer.ns);
+  lvl.command.info.unknown = access.node();
+  try lvl.command.startUnresolvedCall(self.intpr());
+  try self.lexer.beginBracket(.index);
+  self.state = .possible_start;
+}
+
 /// starts the inline locations argument `[…]` of the current command. It is
 /// mapped to the first parameter that uses the locations syntax, and its
 /// content is given to that syntax.
 fn startInlineLocations(self: *@This(), cur: model.TokenAt) !void {
+  try self.lexer.beginBracket(.locations);
   const pos = self.lexer.walker.posFrom(cur.start);
   {
     const lvl = self.curLevel();
@@ -832,9 +902,16 @@ fn procAfterFlowList(self: *@This(), cur: model.TokenAt) !bool {
     // call continues
     self.startBlockHeader(.{.primary = .{.guaranteed = false}});
     return true;
-  } else if (cur.token == .locations_start) {
-    try self.startInlineLocations(cur);
-    return true;
+  } else if (cur.token == .bracket_open) {
+    const lvl = self.curLevel();
+    if (lvl.command.locationsParam() != null) {
+      try self.startInlineLocations(cur);
+      return true;
+    }
+    // an index into the result of the call.
+    try lvl.command.shift(self.intpr(), self.source(), cur.start, lvl.fullast);
+    self.state = .command;
+    return false;
   } else {
     const lvl = self.curLevel();
     if (lvl.command.checkAutoSwallow()) |swallow_depth| {

@@ -186,27 +186,22 @@ fn bindMutArgument(
   borrowed: *Borrowed,
 ) !*model.Value {
   const alloc = self.ctx.data.backing_allocator;
-  var base: ?*model.Symbol.Variable = null;
-  var path: []const model.Expression.Access.PathItem = &.{};
-  switch (expr.data) {
-    .var_retrieval => |*retr| base = retr.variable,
-    .access => |*access| switch (access.subject.data) {
-      .var_retrieval => |*retr| {
-        base = retr.variable;
-        path = access.path;
-      },
-      else => {},
-    },
-    else => {},
+  if (!isChain(expr)) {
+    if (isUserGetterCall(expr)) {
+      // the value would be mutated, but the mutation cannot be written back.
+      self.ctx.logger.UserAccessorInMutChain(expr.pos);
+      return try self.ctx.values.poison(expr.pos);
+    }
+    return try self.bindTemporary(expr, borrowed);
   }
-  const anchor = base orelse return try self.bindTemporary(expr, borrowed);
 
   // determine the chain. This does not change anything.
   var chain: std.ArrayList(*model.Value) = .empty;
   defer chain.deinit(alloc);
-  _ = (
-    try self.walkPath(anchor.curPtr(), path, false, &chain)
+  const first_slot = (
+    try self.chainSlot(expr, false, &chain)
   ) orelse return try self.ctx.values.poison(expr.pos);
+  try chain.append(alloc, first_slot.*);
   // a value that is borrowed by an enclosing call may be held by other
   // arguments. They get a copy, so that the callee's mutations don't show.
   for (chain.items) |val| if (val.borrowed > 0) {
@@ -226,7 +221,7 @@ fn bindMutArgument(
   // make the chain unique.
   chain.clearRetainingCapacity();
   const slot = (
-    try self.walkPath(anchor.curPtr(), path, true, &chain)
+    try self.chainSlot(expr, true, &chain)
   ) orelse return try self.ctx.values.poison(expr.pos);
   try self.makeUnique(slot);
   try chain.append(alloc, slot.*);
@@ -597,13 +592,15 @@ fn makeUnique(self: *Evaluator, slot: **model.Value) !void {
 /// walks the path and returns the slot of the value it ends at. If `mutate` is
 /// true, the value is to be mutated, so every value along the path is made
 /// unique (copy-on-write), and the returned slot lies in an unshared value.
+/// If `collect` is given, the values along the path are appended to it, except
+/// for the last one.
 fn walkPath(
            self   : *Evaluator,
            base   : **model.Value,
            path   : []const model.Expression.Access.PathItem,
   comptime mutate : bool,
            collect: ?*std.ArrayList(*model.Value),
-) !?**model.Value {
+) !**model.Value {
   var cur = base;
   for (path) |item| {
     if (mutate) try self.makeUnique(cur);
@@ -611,38 +608,120 @@ fn walkPath(
       try list.append(self.ctx.data.backing_allocator, cur.*);
     }
     switch (item) {
-    .field     => |field| {
-      const rval = &cur.*.data.record;
-      cur = if (rval.t == field.t) (
-        &rval.fields[rval.t.first_own + field.index]
-      ) else for (rval.t.embeds) |embed| {
-        if (embed.t == field.t) {
-          break &rval.fields[embed.first_field + field.index];
-        }
-      } else unreachable;
-    },
-    .subscript => |expr| {
-      const value = try self.evaluate(expr);
-      if (value.data == .poison) return null;
-      switch (cur.*.data) {
-        .concat => |*con| if (try self.checkRange(value, con)) |index| {
-          cur = &con.content.items[index];
-        } else return null,
-        .list => |*lst| if (try self.checkRange(value, lst)) |index| {
-          cur = &lst.content.items[index];
-        } else return null,
-        .seq => |*seq| if (try self.checkRange(value, seq)) |index| {
-          cur = &seq.content.items[index].content;
-        } else return null,
-        else => unreachable,
-      }
+      .field => |field| {
+        const rval = &cur.*.data.record;
+        cur = if (rval.t == field.t) (
+          &rval.fields[rval.t.first_own + field.index]
+        ) else for (rval.t.embeds) |embed| {
+          if (embed.t == field.t) {
+            break &rval.fields[embed.first_field + field.index];
+          }
+        } else unreachable;
+      },
     }
-    }
-  }
-  if (collect) |list| {
-    if (!mutate) try list.append(self.ctx.data.backing_allocator, cur.*);
   }
   return cur;
+}
+
+/// whether the call is a call of a `{getter}` that is implemented natively
+/// for lists, concats and hashmaps. Their values can be accessed as slots.
+fn isBuiltinGetterCall(call: *const model.Expression.Call) bool {
+  if (call.exprs.len != 2) return false;
+  const func = switch (call.target.data) {
+    .value => |val| switch (val.data) {
+      .funcref => |fr| fr.func,
+      else => return false,
+    },
+    else => return false,
+  };
+  const sym = func.name orelse return false;
+  if (sym.accessor != .getter or func.data != .ext) return false;
+  return switch (sym.parent_type orelse return false) {
+    .structural => |strct| switch (strct.*) {
+      .list, .concat, .hashmap => true,
+      else => false,
+    },
+    else => false,
+  };
+}
+
+/// whether the expression is a chain of field accesses and builtin indexing
+/// that is anchored on a variable, i.e. denotes a place that can be mutated.
+fn isChain(expr: *const model.Expression) bool {
+  return switch (expr.data) {
+    .var_retrieval => true,
+    .access        => |a| isChain(a.subject),
+    .call          => |*c| isBuiltinGetterCall(c) and isChain(c.exprs[0]),
+    else           => false,
+  };
+}
+
+/// whether the expression is a call to a `{getter}` that is not builtin, so it
+/// cannot be used as a place that is mutated.
+fn isUserGetterCall(expr: *const model.Expression) bool {
+  return switch (expr.data) {
+    .access => |a| isUserGetterCall(a.subject),
+    .call   => |*c| blk: {
+      if (c.exprs.len == 0) break :blk false;
+      const func = switch (c.target.data) {
+        .value => |val| switch (val.data) {
+          .funcref => |fr| fr.func,
+          else => break :blk false,
+        },
+        else => break :blk false,
+      };
+      const sym = func.name orelse break :blk false;
+      break :blk (sym.accessor == .getter and !isBuiltinGetterCall(c)) or
+        isUserGetterCall(c.exprs[0]);
+    },
+    else => false,
+  };
+}
+
+/// returns the slot of the value denoted by the chain. If `mutate` is true, all
+/// values on the way to the slot are made unique. `collect` is handled like in
+/// `walkPath`. returns null (after logging an error) if an index is invalid.
+fn chainSlot(
+           self   : *Evaluator,
+           expr   : *model.Expression,
+  comptime mutate : bool,
+           collect: ?*std.ArrayList(*model.Value),
+) nyarna.Error!?**model.Value {
+  switch (expr.data) {
+    .var_retrieval => |*retr| return retr.variable.curPtr(),
+    .access => |*access| {
+      const base = (
+        try self.chainSlot(access.subject, mutate, collect)
+      ) orelse return null;
+      return try self.walkPath(base, access.path, mutate, collect);
+    },
+    .call => |*call| {
+      const parent = (
+        try self.chainSlot(call.exprs[0], mutate, collect)
+      ) orelse return null;
+      if (mutate) try self.makeUnique(parent);
+      if (collect) |list| {
+        try list.append(self.ctx.data.backing_allocator, parent.*);
+      }
+      const index = try self.evaluate(call.exprs[1]);
+      defer index.release();
+      switch (parent.*.data) {
+        .concat => |*con| {
+          if (try self.checkRange(index, con)) |i| return &con.content.items[i];
+        },
+        .list => |*lst| {
+          if (try self.checkRange(index, lst)) |i| return &lst.content.items[i];
+        },
+        .hashmap => |*map| {
+          if (map.items.getPtr(index)) |slot| return slot;
+          self.ctx.logger.IndexError(call.exprs[1].pos, "<HashMap>: key");
+        },
+        else => unreachable,
+      }
+      return null;
+    },
+    else => unreachable,
+  }
 }
 
 fn evalAccess(
@@ -651,9 +730,7 @@ fn evalAccess(
 ) nyarna.Error!*model.Value {
   var cur = try self.evaluate(access.subject);
   defer cur.release();
-  const res = (
-    try self.walkPath(&cur, access.path, false, null)
-  ) orelse return try self.ctx.values.poison(access.expr().pos);
+  const res = try self.walkPath(&cur, access.path, false, null);
   // the result is owned. The subject is released only afterwards since it may
   // be the only holder of the result.
   res.*.retain();
@@ -669,12 +746,7 @@ fn evalAssignment(
   const new_val = try self.evaluate(ass.rexpr);
   var cur_ptr = ass.target.curPtr();
   if (ass.path.len > 0) {
-    cur_ptr = (
-      try self.walkPath(cur_ptr, ass.path, true, null)
-    ) orelse {
-      new_val.release();
-      return try self.ctx.values.poison(ass.expr().pos);
-    };
+    cur_ptr = try self.walkPath(cur_ptr, ass.path, true, null);
   }
   const old: *?*model.Value = @ptrCast(cur_ptr);
   const prev = old.*;

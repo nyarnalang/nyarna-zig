@@ -1333,7 +1333,7 @@ pub fn suffixEnumOf(
   return se;
 }
 
-fn instanceArgs(self: Self, t: model.Type) ![]*model.Value.TypeVal {
+fn instanceArgs(self: *Self, t: model.Type) ![]*model.Value.TypeVal {
   return try switch (t) {
     .structural => |struc| switch (struc.*) {
       .callable     => self.typeArr(&.{t}),
@@ -1342,7 +1342,7 @@ fn instanceArgs(self: Self, t: model.Type) ![]*model.Value.TypeVal {
       .intersection => self.typeArr(&.{t}),
       .list         => |*lst| self.typeArr(&.{t, lst.inner}),
       .optional     => |*opt| self.typeArr(&.{t, opt.inner}),
-      .sequence     => self.typeArr(&.{t}), // TODO
+      .sequence     => |*seq| self.typeArr(&.{t, try self.seqInnerType(seq)}),
     },
     .named => |named| switch (named.data) {
       .numeric => |*num| self.typeArr(&.{t, num.dimension.typedef()}),

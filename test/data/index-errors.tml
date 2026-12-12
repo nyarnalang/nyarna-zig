@@ -1,0 +1,50 @@
+=== Indexing Errors
+--- input
+\declare:
+  Box = \Record:
+    a: \List(\Text)
+  \end(Record)
+  Getonly = \Record:
+    a: \Text
+  \end(Record)
+  mutate = \func:
+    t: \List(\Text) {mut}
+  :body:
+  \end(func)
+\end(declare)
+
+\declare(\Getonly):
+  item {getter} = \func:
+    this: \Getonly
+    index: \Integer
+  :body:
+    \this::a
+  \end(func)
+\end(declare)
+
+\declare(\Box):
+  item {getter} = \func:
+    this: \Box
+    index: \Integer
+  :body:
+    \this::a
+  \end(func)
+  set {setter} = \func:
+    this: \Box {mut}
+    index: \Integer
+    value: \List(\Text)
+  :body:
+  \end(func)
+\end(declare)
+
+\var:
+  t = \Text(abc)
+  g = \Getonly(a)
+  b = \Box(\List(\Text)(a))
+\end(var)
+
+\t[1]
+\g[1]:=(x)
+--- errors:expr
+46:1 - 46:4 NoGetter
+47:1 - 47:4 NoSetter

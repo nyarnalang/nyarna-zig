@@ -20,7 +20,6 @@ pub const Access = struct {
       /// index into that type's fields, with 0 being the first_own field.
       index: usize,
     },
-    subscript: *Expression,
   };
 
   subject: *Expression,

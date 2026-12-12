@@ -423,6 +423,13 @@
   ]
 \end(protosyms)
 
+\protosyms(\Sequence):
+  item {getter} = \builtin(return=\Inner)[this : \This; index: \Positive]
+  set {setter} = \builtin(return=\Void)[
+    this: \This {mut}; index: \Positive; value: \Inner
+  ]
+\end(protosyms)
+
 \protosyms(\HashMap):
   item {getter} = \builtin(return=\Value)[this: \This; key: \Key]
   set  {setter} = \builtin(return=\Void)[

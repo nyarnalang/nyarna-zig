@@ -543,54 +543,70 @@ const PathResult = union(enum) {
     path: []model.Expression.Access.PathItem,
     t   : model.Type,
   },
-  poison, unfinished
 };
 
 fn tryInterpretPath(
   self        : *Interpreter,
   subject_type: model.Type,
   path        : []const model.Node.Assign.PathItem,
-  stage       : Stage,
 ) !PathResult {
   var cur_t = subject_type;
-  var seen_poison = false;
-  var seen_unfinished = false;
-  for (path) |item| switch (item) {
-    .field     => |field| cur_t = Types.descend(field.t.typedef(), field.index),
-    .subscript => |node| {
-      const req_t = switch (cur_t.structural.*) {
-        .concat => |*con| blk: {
-          cur_t = con.inner;
-          break :blk self.ctx.types().system.positive;
-        },
-        .list => |*lst| blk: {
-          cur_t = lst.inner;
-          break :blk self.ctx.types().system.positive;
-        },
-        .sequence => |*seq| blk: {
-          cur_t = try self.ctx.types().seqInnerType(seq);
-          break :blk self.ctx.types().system.positive;
-        },
-        else => unreachable,
-      };
-      if (try self.associate(node, req_t.predef(), stage)) |s_expr| {
-        node.data = .{.expression = s_expr};
-        if (s_expr.expected_type.isNamed(.poison)) seen_poison = true;
-      } else seen_unfinished = true;
-    }
-  };
-  if (seen_unfinished) return PathResult.unfinished;
-  if (seen_poison) return PathResult.poison;
-
   const expr_path = try self.ctx.global().alloc(
     model.Expression.Access.PathItem, path.len);
   for (path, 0..) |item, i| switch (item) {
-    .field => |field| expr_path[i] = .{
-      .field = .{.index = field.index, .t = field.t},
+    .field => |field| {
+      cur_t = Types.descend(field.t.typedef(), field.index);
+      expr_path[i] = .{.field = .{.index = field.index, .t = field.t}};
     },
-    .subscript => |node| expr_path[i] = .{.subscript = node.data.expression},
   };
   return PathResult{.success = .{.path = expr_path, .t = cur_t}};
+}
+
+/// if the target of the assignment is an index `\a[…]`, replaces the assignment
+/// by a call of the `{setter}`, which takes the assigned value as additional
+/// last argument. returns the node (now a call) if it did.
+fn rewriteIndexAssignment(
+  self: *Interpreter,
+  ass : *model.Node.Assign,
+) !?*model.Node {
+  const node = switch (ass.target) {
+    .unresolved => |n| n,
+    .resolved   => return null,
+  };
+  const uc = switch (node.data) {
+    .unresolved_call => |*c| c,
+    else => return null,
+  };
+  const acc = switch (uc.target.data) {
+    .unresolved_access => |*a| a,
+    else => return null,
+  };
+  switch (acc.name.data) {
+    .literal => |*lit| if (
+      !std.mem.eql(u8, lit.content, Resolver.getter_name)
+    ) return null,
+    else => return null,
+  }
+  const args = try self.allocator().alloc(
+    model.Node.UnresolvedCall.ProtoArg, uc.proto_args.len + 1);
+  @memcpy(args[0..uc.proto_args.len], uc.proto_args);
+  args[uc.proto_args.len] = .{
+    .kind                     = .position,
+    .content                  = ass.replacement,
+    .had_explicit_block_config = false,
+  };
+  const name = try self.node_gen.literal(
+    acc.name.pos, .text, Resolver.setter_name);
+  const access = try self.node_gen.uAccess(
+    acc.node().pos, acc.subject, name.node(), acc.ns);
+  const call = try self.node_gen.uCall(ass.node().pos, .{
+    .target          = access.node(),
+    .proto_args      = args,
+    .first_block_arg = uc.first_block_arg,
+  });
+  const ret = ass.node();
+  ret.data = call.node().data;
+  return ret;
 }
 
 fn tryInterpretAss(
@@ -598,6 +614,9 @@ fn tryInterpretAss(
   ass  : *model.Node.Assign,
   stage: Stage,
 ) nyarna.Error!?*model.Expression {
+  if (try self.rewriteIndexAssignment(ass)) |call| {
+    return try self.tryInterpret(call, stage);
+  }
   const target = switch (ass.target) {
     .resolved => |*val| val,
     .unresolved => |node| innerblk: {
@@ -653,7 +672,12 @@ fn tryInterpretAss(
       }
     }
   };
-  if (target.target.kind != .assignable) {
+  // parameters and captures cannot be assigned, but their content can be
+  // mutated.
+  if (
+    target.target.kind == .static or
+    (target.target.kind != .assignable and target.path.len == 0)
+  ) {
     const sym = target.target.sym();
     self.ctx.logger.CannotAssignToConst(
       sym.name, target.pos, sym.defined_at);
@@ -665,28 +689,19 @@ fn tryInterpretAss(
   ) orelse return null;
 
   const res =
-    try self.tryInterpretPath(target.target.spec.t, target.path, stage);
-  if (res == .unfinished) return null;
+    try self.tryInterpretPath(target.target.spec.t, target.path);
 
   const expr = try self.ctx.global().create(model.Expression);
-  expr.* = switch (res) {
-    .poison => .{
-      .pos = ass.node().pos,
-      .data = .poison,
-      .expected_type = self.ctx.types().poison(),
-    },
-    .success => |s| .{
-      .pos  = ass.node().pos,
-      .data = .{
-        .assignment = .{
-          .target = target.target,
-          .path   = s.path,
-          .rexpr  = target_expr,
-        },
+  expr.* = .{
+    .pos  = ass.node().pos,
+    .data = .{
+      .assignment = .{
+        .target = target.target,
+        .path   = res.success.path,
+        .rexpr  = target_expr,
       },
-      .expected_type = self.ctx.types().void(),
     },
-    .unfinished => unreachable,
+    .expected_type = self.ctx.types().void(),
   };
   return expr;
 }
@@ -1351,25 +1366,16 @@ fn tryInterpretRAccess(
 ) nyarna.Error!?*model.Expression {
   std.debug.assert(racc.base != racc.node());
   const base = (try self.tryInterpret(racc.base, stage)) orelse return null;
-  const res = try self.tryInterpretPath(base.expected_type, racc.path, stage);
-  if (res == .unfinished) return null;
+  const res = try self.tryInterpretPath(base.expected_type, racc.path);
 
   const expr = try self.ctx.global().create(model.Expression);
-  expr.* = switch (res) {
-    .poison => .{
-      .pos           = racc.node().pos,
-      .data          = .poison,
-      .expected_type = self.ctx.types().poison(),
-    },
-    .success => |s| .{
-      .pos = racc.node().pos,
-      .data = .{.access = .{
-        .subject = base,
-        .path    = s.path,
-      }},
-      .expected_type = s.t,
-    },
-    .unfinished => unreachable,
+  expr.* = .{
+    .pos = racc.node().pos,
+    .data = .{.access = .{
+      .subject = base,
+      .path    = res.success.path,
+    }},
+    .expected_type = res.success.t,
   };
   return expr;
 }
@@ -2268,20 +2274,8 @@ fn tryInterpretUCall(
   stage: Stage,
 ) nyarna.Error!?*model.Expression {
   const resolver = Resolver.init(self, stage);
-  var res = try resolver.resolveChain(uc.target);
-  if (
-    try resolver.trySubscript(&res, uc.proto_args, uc.node().pos)
-  ) |subscr| {
-    const node = uc.node();
-    const rc = &subscr.runtime; // always a runtime chain
-    node.data = .{.resolved_access = .{
-      .base = rc.base,
-      .path = rc.indexes.items,
-      .last_name_pos = rc.last_name_pos,
-      .ns = rc.ns,
-    }};
-    return self.tryInterpretRAccess(&node.data.resolved_access, stage);
-  } else return self.interpretCallToChain(uc, res, stage);
+  const res = try resolver.resolveChain(uc.target);
+  return self.interpretCallToChain(uc, res, stage);
 }
 
 fn tryInterpretVarargs(
@@ -4678,13 +4672,7 @@ pub fn probeType(
     .resolved_access => |*ra| {
       var t = (try self.probeType(ra.base, stage, sloppy)).?;
       for (ra.path) |item| t = switch(item) {
-        .field     => |field| Types.descend(field.t.typedef(), field.index),
-        .subscript => switch (t.structural.*) {
-          .concat    => |*con| con.inner,
-          .list      => |*lst| lst.inner,
-          .sequence  => |*seq| try self.ctx.types().seqInnerType(seq),
-          else       => unreachable,
-        },
+        .field => |field| Types.descend(field.t.typedef(), field.index),
       };
       return t;
     },

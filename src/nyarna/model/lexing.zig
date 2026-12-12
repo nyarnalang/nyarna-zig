@@ -41,9 +41,11 @@ pub const Token = enum(u16) {
   /// ')' that is closing a list of arguments [7.9]
   /// or '):' that is closing a block name expression
   list_end,
-  /// '[' that is starting an inline locations argument. It directly follows
-  /// the call target or the list of arguments.
-  locations_start,
+  /// '[' that directly follows a call target, the list of arguments, or another
+  /// index. The parser decides whether it starts an inline locations argument
+  /// or an index, and tells the lexer via `Lexer.beginBracket()`. The lexer
+  /// cannot continue before that.
+  bracket_open,
   /// ']' that is closing an inline locations argument.
   locations_end,
   /// ',' separating list arguments [7.9]

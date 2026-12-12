@@ -14,7 +14,7 @@ pub const LexerError = enum {
 
 pub const GenericParserError = enum {
   NamedArgumentInAssignment, MissingBlockNameEnd, NonLocationFlag,
-  AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
+  NoGetter, NoSetter, UserAccessorInMutChain, AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
   AccessorWrongThisType, AccessorWrongThisMutability,
   AccessorParametersMismatch, AccessorValueTypeMismatch,
   NonDefinitionFlag, BlockHeaderNotAllowedForDefinition, MissingSymbolName,
@@ -31,7 +31,6 @@ pub const GenericParserError = enum {
   BlockNameAtTopLevel, KeywordMustBeCalled, NotAllowedForOption,
   CannotCallLibraryImport, UnexpectedBlockNameExpr, NotABackend, EmptyBackend,
   BackendOutsideSchemaDef, InvalidCollector, UnexpectedCaptureVars,
-  SuperfluousSubscript, MissingSubscript, NonPositionalSubscript,
   MergeNotAllowedHere, CannotMergeThisDefinitionKind,  MultipleBlockConfigs,
   MissingBlockName, InvalidRelationSide, RelationOnNumber,
   DimensionOnBothSides, InverseIsSquare, NothingToOverride,

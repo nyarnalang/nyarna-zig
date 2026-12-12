@@ -58,8 +58,8 @@ pub const PrototypeSyms = struct {
   /// InstanceSyms.derivedArgs), which are not available in the constructor.
   pub fn varNames(prototype: model.Prototype) []const []const u8 {
     return switch (prototype) {
-      .@"enum", .intersection, .sequence, .record, .textual => &.{"This"},
-      .concat, .list, .optional => &.{"This", "Inner"},
+      .@"enum", .intersection, .record, .textual => &.{"This"},
+      .concat, .list, .optional, .sequence => &.{"This", "Inner"},
       .dimension => &.{"This", "Inverse", "Suffix"},
       .numeric => &.{"This", "Base", "Suffix"},
       .hashmap => &.{"This", "Key", "Value"},

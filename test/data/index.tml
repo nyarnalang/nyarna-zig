@@ -1,0 +1,39 @@
+=== Indexing
+--- input
+\declare:
+  Person = \Record:
+    name: \Text
+    tags: \List(\Text)
+  \end(Record)
+  fill = \func:
+    l: \List(\Text) {mut}
+  :body:
+    \l::set(1, filled)
+  \end(func)
+\end(declare)
+
+\var:
+  l = \List(\Text)(x, y)
+  m = \l
+  h = \HashMap(\Text, \Text)(k=v)
+  ll = \List(\List(\Text))(\List(\Text)(a, b))
+  mm = \ll
+  p = \Person(n, \List(\Text)(t1, t2))
+  q = \p
+\end(var)
+
+\l[1]:=(changed)
+\h[k]:=(w)
+\h[new]:=(n)
+\ll[1][2]:=(deep)
+\p::tags[2]:=(t3)
+\fill(\ll[1])
+\l[1], \m[1], \h[k], \h[new], \ll[1][1], \ll[1][2], \mm[1][1], \mm[1][2], \p::tags[2], \q::tags[2]
+--- output
+
+
+
+
+
+
+changed, x, w, n, filled, deep, a, b, t3, t2
