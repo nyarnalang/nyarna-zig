@@ -7,7 +7,7 @@
   Frequency = \Duration::Inverse
   Speed = \Dimension(mps=1u, kmh=1/3.6u)
   Short = \Numeric(\Length, max=10km)
-  Kmh = \Numeric(\Speed, exp=0, rounding=half_up)
+  Kmh = \Numeric(\Speed, exp=0, rounding=halfUp)
   dist = \func:
     s: \Speed
     t: \Duration
@@ -28,7 +28,7 @@
 2: \mult(2, \Length(3km)) \mult(\Length(3km), 2, 3) \mult(\Length(5km))
 3: \div(\Length(100km), \Duration(2h)) \div(\Area(1ha), \Length(50m))
 4: \div(\Length(10m), \Length(4m)) \div(1, \Duration(4sec))
-5: \div(\Length(10m), \Duration(3sec), exp=-2, rounding=half_up)
+5: \div(\Length(10m), \Duration(3sec), exp=-2, rounding=halfUp)
 6: \dist(\Speed(3mps), \Duration(1min)) \pace(\Length(1km), \Duration(7min))
 7: \mult(\Short(2km), 3) \mult(\Short(2km), \Frequency(2Hz))
 8: \div(\Length(1km), \Speed(4mps)) \Duration(5sec)::invert()

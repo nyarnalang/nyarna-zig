@@ -260,7 +260,7 @@
 
   Bool = \Enum(false, true)
   RoundingPolicy = \Enum(
-    floor, ceil, half_up, half_down, half_even, zero, error
+    floor, ceil, halfUp, halfDown, halfEven, zero, error
   )
   # the dimension of dimensionless numbers. It has no suffixes.
   Number = \Dimension()
@@ -324,7 +324,7 @@
   \end(builtin)
   # multiplies the base value with each of the factors. If `exp` is given, or
   # the result is of a decimal Numeric type, the result is rounded via
-  # `rounding` (default: the Numeric type's rounding, else half_even). The
+  # `rounding` (default: the Numeric type's rounding, else halfEven). The
   # result keeps the unit of `base` if it has the result's dimension.
   scale = \builtin(return=\This):
     base    : \This
@@ -361,7 +361,7 @@
   value = \builtin(return=\Number):
     value          : \This
     exp            : \Optional(\Exp)
-    rounding       = \RoundingPolicy(half_even)
+    rounding       = \RoundingPolicy(halfEven)
     forceDecimals  = \Bool(false)
   \end(builtin)
   # renders the value with the given suffix, or with the value's current
@@ -371,7 +371,7 @@
     value          : \This
     suffix         : \Optional(\Suffix)
     exp            : \Optional(\Exp)
-    rounding       = \RoundingPolicy(half_even)
+    rounding       = \RoundingPolicy(halfEven)
     forceDecimals  = \Bool(false)
   \end(builtin)
 \end(protosyms)
@@ -417,7 +417,7 @@
   value = \builtin(return=\Number):
     value          : \This
     exp            : \Optional(\Exp)
-    rounding       = \RoundingPolicy(half_even)
+    rounding       = \RoundingPolicy(halfEven)
     forceDecimals  = \Bool(false)
   \end(builtin)
   # renders the value with the given suffix, or with the value's current
@@ -427,7 +427,7 @@
     value          : \This
     suffix         : \Optional(\Suffix)
     exp            : \Optional(\Exp)
-    rounding       = \RoundingPolicy(half_even)
+    rounding       = \RoundingPolicy(halfEven)
     forceDecimals  = \Bool(false)
   \end(builtin)
 \end(protosyms)

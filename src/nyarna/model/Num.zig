@@ -317,7 +317,7 @@ pub const Unit = struct {
 
 pub const RenderOptions = struct {
   exp           : ?i8 = null,
-  rounding      : model.RoundingPolicy = .half_even,
+  rounding      : model.RoundingPolicy = .halfEven,
   force_decimals: bool = true,
 };
 
@@ -549,15 +549,15 @@ const Wide = struct {
       const sign: i256 =
         if (rem != 0) std.math.sign(rem) else std.math.sign(num);
       const away = switch (policy) {
-        .@"error"  => return .inexact,
-        .zero      => false,
-        .floor     => sign < 0,
-        .ceil      => sign > 0,
-        .half_up   => if (rem == 0) false
+        .@"error" => return .inexact,
+        .zero     => false,
+        .floor    => sign < 0,
+        .ceil     => sign > 0,
+        .halfUp   => if (rem == 0) false
           else half == .gt or (half == .eq and sign > 0),
-        .half_down => if (rem == 0) false
+        .halfDown => if (rem == 0) false
           else half == .gt or (half == .eq and sign < 0),
-        .half_even => if (rem == 0) false
+        .halfEven => if (rem == 0) false
           else half == .gt or (half == .eq and q & 1 != 0),
       };
       if (away) q += sign;

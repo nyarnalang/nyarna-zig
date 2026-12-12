@@ -1,9 +1,9 @@
 === Numeric target rounding
 --- input
 \declare:
-  Even   = \Numeric(\Number, exp=0, rounding=half_even)
+  Even   = \Numeric(\Number, exp=0, rounding=halfEven)
   Length = \Dimension(m=1u, km=1000u)
-  Cm     = \Numeric(\Length, exp=-2, rounding=half_up)
+  Cm     = \Numeric(\Length, exp=-2, rounding=halfUp)
   even = \func:
     v: \Even
   :body:

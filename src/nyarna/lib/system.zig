@@ -814,7 +814,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
       else if (numeric) |n| n.exp else null;
     const res: ?model.Num.Result = if (eff_exp) |e| blk: {
       const policy = if (rounding) |r| roundingPolicy(r)
-        else if (numeric) |n| n.rounding else .half_even;
+        else if (numeric) |n| n.rounding else .halfEven;
       switch (prod.finishFitted(e, policy)) {
         .ok       => |num| break :blk .{.num = num, .inexact = false},
         .inexact  => {

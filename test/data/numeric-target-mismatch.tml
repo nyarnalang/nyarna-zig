@@ -4,7 +4,7 @@
   Length   = \Dimension(m=1u)
   Duration = \Dimension(sec=1u)
   Speed    = \Dimension(mps=1u)
-  Cm       = \Numeric(\Length, exp=-2, rounding=half_up)
+  Cm       = \Numeric(\Length, exp=-2, rounding=halfUp)
   cm = \func:
     v: \Cm
   :body:
