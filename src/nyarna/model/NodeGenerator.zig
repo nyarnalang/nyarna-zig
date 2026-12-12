@@ -191,10 +191,12 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         if (ifn.@"else") |en| try self.copy(en) else null)
     ).node(),
     .import  => unreachable, // not allowed inside of schemadef /extensiondef
-    .literal => |*lit| (
-      try self.literal(
-        node.pos, lit.kind, try self.allocator.dupe(u8, lit.content))
-    ).node(),
+    .literal => |*lit| blk: {
+      const ret = try self.literal(
+        node.pos, lit.kind, try self.allocator.dupe(u8, lit.content));
+      ret.untyped_default = lit.untyped_default;
+      break :blk ret.node();
+    },
     .location => |*loc| {
       const additionals = if (loc.additionals) |src| blk: {
         const val = try self.allocator.create(Node.Location.Additionals);

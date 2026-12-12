@@ -282,7 +282,7 @@ fn tokenRole(self: *@This(), token: model.Token) ?SyntaxItem.Role {
     .comment => .comment,
     .escape  => .escape,
     .closer, .ns_char, .access, .assign, .list_start, .list_end, .comma,
-    .name_sep, .id_set, .blocks_sep, .block_name_sep, .diamond_open,
+    .locations_start, .locations_end, .name_sep, .id_set, .blocks_sep, .block_name_sep, .diamond_open,
     .diamond_close, .pipe, .special => .special,
     .symref => self.symrefRole(),
     .identifier, .call_id, .swallow_depth => .tag,

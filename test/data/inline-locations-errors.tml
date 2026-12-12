@@ -1,0 +1,18 @@
+=== Inline locations errors
+--- input
+\Text(a)[x: \Natural]
+\var[a: \Natural = \Natural(1) b: \Natural = \Natural(2)]
+\var[c: \Natural = \Natural(1), d: \Natural = \Natural(2)]
+\var[e: \Natural, f]
+--- errors:expr
+3:9 - 3:10 NoInlineLocationsParameter
+4:35 - 4:43 IncompatibleTypes
+  main = [type] (Literal) -> Natural
+  other = input(4:20) Natural
+5:31 - 5:32 UnescapedCommaInDefaultValue
+6:19 - 6:20 IllegalItem
+  expected = {'{'}
+  got = identifier
+6:20 - 6:20 PrematureToken
+  expected = {'{'}
+  got = ws_break

@@ -22,6 +22,10 @@ pub const SpecialSyntax = struct {
   pub const Processor = struct {
     pub const Action = enum {none, read_block_header};
 
+    /// true if the syntax is used in an inline argument `[…]`. Linebreaks
+    /// are whitespace there, and items can only be separated by `;`.
+    inline_mode: bool = false,
+
     push: *const fn(
       self: *@This(),
       pos : model.Position,
@@ -38,7 +42,6 @@ pub const SpecialSyntax = struct {
     intpr: *Interpreter,
     source: *const model.Source,
   ) std.mem.Allocator.Error!*Processor,
-  comments_include_newline: bool,
 };
 
 pub const SymbolDefs = struct {
@@ -70,11 +73,25 @@ pub const SymbolDefs = struct {
   @"type": ?*model.Node = null,
   expr   : ?*model.Node = null,
   surplus_flags_start: ?model.Position = null, // more than one {…} in line.
+  // the default value of a location is text and commands (like the value of
+  // an argument), which are collected here until its end.
+  expr_parts   : std.ArrayList(*model.Node) = .empty,
+  text         : std.ArrayList(u8) = .empty,
+  /// length of `text` without trailing whitespace.
+  text_nonspace: usize = 0,
+  text_start   : model.Cursor = undefined,
+  /// end of the last item added to `text`, and of the last one that isn't
+  /// whitespace.
+  text_end      : model.Cursor = undefined,
+  text_end_nonspace: model.Cursor = undefined,
   // -------------------------
 
   const after_name_items_arr = [_]errors.WrongItemError.ItemDescr{
     .{.character = ','}, .{.character = '{'}, .{.character = '='},
     .{.character = ':'}
+  };
+  const at_end_items_arr = [_]errors.WrongItemError.ItemDescr{
+    .{.character = ';'}, .{.token = .ws_break},
   };
   const after_flags_items_arr = [_]errors.WrongItemError.ItemDescr{
     .{.character = '='}, .{.character = ';'}, .{.character = ':'},
@@ -89,14 +106,12 @@ pub const SymbolDefs = struct {
   pub fn locations() SpecialSyntax {
     return .{
       .init = SymbolDefs.initLocations,
-      .comments_include_newline = false,
     };
   }
 
   pub fn definitions() SpecialSyntax {
     return .{
       .init = SymbolDefs.initDefinitions,
-      .comments_include_newline = false,
     };
   }
 
@@ -151,6 +166,9 @@ pub const SymbolDefs = struct {
     l.@"type" = null;
     l.expr    = null;
     l.surplus_flags_start = null;
+    l.expr_parts.clearRetainingCapacity();
+    l.text.clearRetainingCapacity();
+    l.text_nonspace = 0;
     l.names.clearRetainingCapacity();
   }
 
@@ -200,7 +218,20 @@ pub const SymbolDefs = struct {
         return .none;
       },
       .special_char => |c| switch (c) {
-        '|', '=', '{' => {
+        // a comma behind a name may also precede the flags, which is the
+        // same as having no comma.
+        '{' => if (self.variant == .locs and self.names.items.len > 0) {
+          self.state = flags;
+          return .none;
+        } else {
+          self.logger().PrematureToken(
+            pos.before(),
+            &[_]errors.WrongItemError.ItemDescr{.{.token = .identifier}},
+            .{.character = c});
+          self.state = afterName;
+          return null;
+        },
+        '|', '=' => {
           self.logger().PrematureToken(
             pos.before(),
             &[_]errors.WrongItemError.ItemDescr{.{.token = .identifier}},
@@ -411,6 +442,11 @@ pub const SymbolDefs = struct {
           self.state = flags;
           return .none;
         },
+        // the comma is optional and may be given to explicitly end the type.
+        ',' => {
+          self.state = beforeFlags;
+          return .none;
+        },
         '=' => {
           self.state = atExpr;
           return .none;
@@ -440,6 +476,40 @@ pub const SymbolDefs = struct {
       },
       .block_header => unreachable,
     }
+  }
+
+  /// after a comma that follows the type. The only thing that may follow are
+  /// flags.
+  fn beforeFlags(
+    self: *SymbolDefs,
+    pos : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    switch (item) {
+      .space => return .none,
+      .special_char => |c| if (c == '{') {
+        self.state = flags;
+        return .none;
+      },
+      .newlines => {
+        self.logger().PrematureToken(
+          pos, &[_]errors.WrongItemError.ItemDescr{.{.character = '{'}},
+          .{.token = .ws_break});
+        self.state = atEnd;
+        return null;
+      },
+      else => {},
+    }
+    const got: errors.WrongItemError.ItemDescr = switch (item) {
+      .literal      => .{.token = .identifier},
+      .escaped      => .{.token = .escape},
+      .special_char => |c| .{.character = c},
+      .node         => .node,
+      else          => unreachable,
+    };
+    self.logger().IllegalItem(
+      pos, &[_]errors.WrongItemError.ItemDescr{.{.character = '{'}}, got);
+    return .none;
   }
 
   fn flags(
@@ -664,11 +734,134 @@ pub const SymbolDefs = struct {
     return .none;
   }
 
+  /// adds text to the default value that is currently read.
+  fn addDefaultText(
+    self: *SymbolDefs,
+    pos : model.Position,
+    text: []const u8,
+    space: bool,
+  ) std.mem.Allocator.Error!void {
+    if (self.text.items.len == 0) self.text_start = pos.start;
+    try self.text.appendSlice(self.intpr.allocator(), text);
+    self.text_end = pos.end;
+    if (!space) {
+      self.text_nonspace = self.text.items.len;
+      self.text_end_nonspace = pos.end;
+    }
+  }
+
+  /// turns the collected text into a node. If `trim` is set, trailing
+  /// whitespace is dropped; this is the case at the end of the value.
+  fn flushDefaultText(
+    self: *SymbolDefs,
+    trim: bool,
+  ) std.mem.Allocator.Error!void {
+    if (self.text.items.len == 0) return;
+    if (trim) self.text.shrinkRetainingCapacity(self.text_nonspace);
+    if (self.text.items.len > 0) {
+      const alloc = self.intpr.allocator();
+      const node = try self.intpr.node_gen.literal(
+        self.source.between(
+          self.text_start,
+          if (trim) self.text_end_nonspace else self.text_end),
+        if (self.text_nonspace > 0) .text else .space,
+        try alloc.dupe(u8, self.text.items));
+      try self.expr_parts.append(alloc, node.node());
+    }
+    self.text.clearRetainingCapacity();
+    self.text_nonspace = 0;
+  }
+
+  /// the default value that has been read, if any.
+  fn defaultValue(
+    self: *SymbolDefs,
+  ) std.mem.Allocator.Error!?*model.Node {
+    try self.flushDefaultText(true);
+    const parts = self.expr_parts.items;
+    return switch (parts.len) {
+      0 => null,
+      1 => blk: {
+        // plain text without explicit type has its type chosen by its content.
+        switch (parts[0].data) {
+          .literal => |*lit| if (self.@"type" == null and lit.kind == .text) {
+            lit.untyped_default = true;
+          },
+          else => {},
+        }
+        break :blk parts[0];
+      },
+      else => (try self.intpr.node_gen.concat(
+        self.source.between(parts[0].pos.start, last(parts).*.pos.end),
+        try self.intpr.allocator().dupe(*model.Node, parts))).node(),
+    };
+  }
+
+  /// the default value of a location is read like the value of an argument:
+  /// text and commands up to the end of the item. Whitespace around it is
+  /// dropped. `;` ends the item and a comma must be escaped.
+  fn atDefault(
+    self: *SymbolDefs,
+    pos : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    switch (item) {
+      .space => |content| {
+        // leading whitespace is dropped.
+        if (self.text.items.len > 0 or self.expr_parts.items.len > 0) {
+          try self.addDefaultText(pos, content, true);
+        }
+        return .none;
+      },
+      .literal, .escaped => |content| {
+        try self.addDefaultText(pos, content, false);
+        return .none;
+      },
+      .special_char => |c| switch (c) {
+        ';' => return try self.endDefault(pos, .{.character = ';'}),
+        ',' => {
+          self.logger().UnescapedCommaInDefaultValue(pos);
+          self.expr = try self.defaultValue();
+          self.state = skipToEnd;
+          return .none;
+        },
+        else => {
+          var buffer: [4]u8 = undefined;
+          const len = std.unicode.utf8Encode(c, &buffer) catch unreachable;
+          try self.addDefaultText(pos, buffer[0..len], false);
+          return .none;
+        },
+      },
+      .node => |n| {
+        try self.flushDefaultText(false);
+        try self.expr_parts.append(self.intpr.allocator(), n);
+        return .none;
+      },
+      .newlines => return try self.endDefault(pos, .{.token = .ws_break}),
+      .block_header => unreachable,
+    }
+  }
+
+  fn endDefault(
+    self: *SymbolDefs,
+    pos : model.Position,
+    got : errors.WrongItemError.ItemDescr,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    self.expr = try self.defaultValue();
+    if (self.expr == null) {
+      self.logger().PrematureToken(
+        pos, &[_]errors.WrongItemError.ItemDescr{.node}, got);
+    }
+    // atEnd finishes the item.
+    self.state = atEnd;
+    return null;
+  }
+
   fn atExpr(
     self: *SymbolDefs,
     pos : model.Position,
     item: SpecialSyntax.Item,
   ) std.mem.Allocator.Error!?Processor.Action {
+    if (self.variant == .locs) return self.atDefault(pos, item);
     switch (item) {
       .space => return .none,
       .literal => {
@@ -714,6 +907,12 @@ pub const SymbolDefs = struct {
     }
   }
 
+  /// what may follow a finished item. Linebreaks only end items outside of
+  /// inline locations.
+  fn atEndItems(self: *SymbolDefs) []const errors.WrongItemError.ItemDescr {
+    return at_end_items_arr[0..if (self.proc.inline_mode) @as(usize, 1) else 2];
+  }
+
   fn atEnd(
     self: *SymbolDefs,
     pos : model.Position,
@@ -722,15 +921,15 @@ pub const SymbolDefs = struct {
     switch (item) {
       .space => return .none,
       .literal => {
-        self.logger().IllegalItem(pos, &[_]errors.WrongItemError.ItemDescr{
-            .{.character = ';'}, .{.token = .ws_break}
-          }, .{.token = .identifier});
+        self.logger().IllegalItem(
+          pos, self.atEndItems(), .{.token = .identifier});
+        self.state = skipToEnd;
         return .none;
       },
       .escaped => {
-        self.logger().IllegalItem(pos, &[_]errors.WrongItemError.ItemDescr{
-            .{.character = ';'}, .{.token = .ws_break}
-          }, .{.token = .escape});
+        self.logger().IllegalItem(
+          pos, self.atEndItems(), .{.token = .escape});
+        self.state = skipToEnd;
         return .none;
       },
       .special_char => |c| switch (c) {
@@ -741,16 +940,14 @@ pub const SymbolDefs = struct {
         },
         else => {
           self.logger().IllegalItem(
-            pos, &[_]errors.WrongItemError.ItemDescr{
-              .{.character = ';'}, .{.token = .ws_break}
-            }, .{.character = c});
+            pos, self.atEndItems(), .{.character = c});
+          self.state = skipToEnd;
           return .none;
         },
       },
       .node => {
-        self.logger().IllegalItem(pos, &[_]errors.WrongItemError.ItemDescr{
-            .{.character = ';'}, .{.token = .ws_break}
-          }, .node);
+        self.logger().IllegalItem(pos, self.atEndItems(), .node);
+        self.state = skipToEnd;
         return .none;
       } ,
       .newlines => {
@@ -760,6 +957,28 @@ pub const SymbolDefs = struct {
       },
       .block_header => unreachable,
     }
+  }
+
+  /// after an item that contains something illegal at its end: ignores
+  /// everything until the item ends, so that only the first problem is
+  /// reported.
+  fn skipToEnd(
+    self: *SymbolDefs,
+    pos : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    switch (item) {
+      .special_char => |c| if (c == ';') {
+        try self.finishLine(pos);
+        self.state = initial;
+      },
+      .newlines => {
+        try self.finishLine(pos);
+        self.state = initial;
+      },
+      else => {},
+    }
+    return .none;
   }
 
   fn afterNodeVal(
@@ -938,7 +1157,6 @@ pub const RelationDefs = struct {
   pub fn syntax() SpecialSyntax {
     return .{
       .init = init,
-      .comments_include_newline = false,
     };
   }
 
@@ -1077,6 +1295,16 @@ pub const RelationDefs = struct {
           self.state = flags;
           return .none;
         },
+        // the comma is optional and may be given before the flags.
+        ',' => if (self.num_sides == 3) {
+          self.state = beforeFlags;
+          return .none;
+        },
+        ';' => if (self.num_sides == 3) {
+          try self.finishLine();
+          self.state = initial;
+          return .none;
+        },
         else => {},
       },
       .newlines => if (self.num_sides == 3) {
@@ -1089,6 +1317,23 @@ pub const RelationDefs = struct {
     return self.illegal(pos, expected, item);
   }
 
+  /// after a comma that has been given before the flags.
+  fn beforeFlags(
+    self: *RelationDefs,
+    pos : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    switch (item) {
+      .space => return .none,
+      .special_char => |c| if (c == '{') {
+        self.state = flags;
+        return .none;
+      },
+      else => {},
+    }
+    return self.illegal(pos, &.{.{.character = '{'}}, item);
+  }
+
   fn atFactor(
     self: *RelationDefs,
     pos : model.Position,
@@ -1097,13 +1342,23 @@ pub const RelationDefs = struct {
     switch (item) {
       .space => return .none,
       .literal => {},
-      .special_char => |c| if (c == '{') {
-        if (self.factor_start == null) {
-          return self.illegal(
-            pos, &.{.{.token = .identifier}}, item);
-        }
-        self.state = flags;
-        return .none;
+      .special_char => |c| switch (c) {
+        '{', ',', ';' => {
+          if (self.factor_start == null) {
+            return self.illegal(
+              pos, &.{.{.token = .identifier}}, item);
+          }
+          switch (c) {
+            '{' => self.state = flags,
+            ',' => self.state = beforeFlags,
+            else => {
+              try self.finishLine();
+              self.state = initial;
+            },
+          }
+          return .none;
+        },
+        else => {},
       },
       .newlines => {
         if (self.factor_start == null) {
@@ -1174,8 +1429,14 @@ pub const RelationDefs = struct {
         self.state = initial;
         return .none;
       },
-      else => return self.illegal(pos, &.{.{.token = .ws_break}}, item),
+      .special_char => |c| if (c == ';') {
+        try self.finishLine();
+        self.state = initial;
+        return .none;
+      },
+      else => {},
     }
+    return self.illegal(pos, &.{.{.token = .ws_break}}, item);
   }
 
   fn skipLine(

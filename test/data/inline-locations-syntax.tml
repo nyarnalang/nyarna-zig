@@ -1,0 +1,57 @@
+=== Inline locations syntax
+--- input
+\var[spam : \Text, {primary}; egg, sausage = \Integer(42);
+  baked : \List(\Text), {varargs}; beans {primary} = \Integer(1);]
+--- rawast
++RCALL
+  =SYMREF .std.system.var
+  >ARG defs
+  +AST
+    +LOC
+      =LIT text "spam"
+      =SYMREF .std.system.Text
+      =FLAGS {primary}
+    -LOC
+    +LOC
+      =LIT text "egg"
+      =TYPE <none>
+      +DEFAULT
+        +RCALL
+          =SYMREF .std.system.Integer
+          >ARG input
+          =TEXT Literal "42"
+        -RCALL
+      -DEFAULT
+    -LOC
+    +LOC
+      =LIT text "sausage"
+      =TYPE <none>
+      +DEFAULT
+        +RCALL
+          =SYMREF .std.system.Integer
+          >ARG input
+          =TEXT Literal "42"
+        -RCALL
+      -DEFAULT
+    -LOC
+    +LOC
+      =LIT text "baked"
+      +TYPE List
+        =TYPE textual .std.system.Text
+      -TYPE
+      =FLAGS {varargs}
+    -LOC
+    +LOC
+      =LIT text "beans"
+      =TYPE <none>
+      =FLAGS {primary}
+      +DEFAULT
+        +RCALL
+          =SYMREF .std.system.Integer
+          >ARG input
+          =TEXT Literal "1"
+        -RCALL
+      -DEFAULT
+    -LOC
+  -AST
+-RCALL

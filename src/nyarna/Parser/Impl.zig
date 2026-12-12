@@ -633,7 +633,7 @@ fn procCommand(self: *@This(), cur: model.TokenAt) !bool {
       self.state = .assign;
       return true;
     },
-    .list_start, .blocks_sep => {
+    .list_start, .blocks_sep, .locations_start => {
       const target = lvl.command.info.unknown;
       switch (target.data) {
         .import => |*import| {
@@ -660,9 +660,11 @@ fn procCommand(self: *@This(), cur: model.TokenAt) !bool {
           }
         },
       }
-      if (cur.token == .list_start) {
-        self.state = .possible_start;
-      } else self.startBlockHeader(.{.primary = .{.guaranteed = false}});
+      switch (cur.token) {
+        .list_start => self.state = .possible_start,
+        .locations_start => try self.startInlineLocations(cur),
+        else => self.startBlockHeader(.{.primary = .{.guaranteed = false}}),
+      }
       return true;
     },
     .closer => {
@@ -792,10 +794,46 @@ fn startBlockHeader(
   };
 }
 
+/// starts the inline locations argument `[…]` of the current command. It is
+/// mapped to the first parameter that uses the locations syntax, and its
+/// content is given to that syntax.
+fn startInlineLocations(self: *@This(), cur: model.TokenAt) !void {
+  const pos = self.lexer.walker.posFrom(cur.start);
+  {
+    const lvl = self.curLevel();
+    if (lvl.command.locationsParam()) |name| {
+      try lvl.command.pushName(pos, name, false, .block_no_config);
+    } else {
+      self.logger().NoInlineLocationsParameter(pos);
+      lvl.command.cur_cursor = .failed;
+    }
+  }
+  try self.pushLevel(
+    if (self.curLevel().command.choseAstNodeParam()) false
+    else self.curLevel().fullast);
+  const parent = &self.levels.items[self.levels.items.len - 2];
+  const lvl = self.curLevel();
+  lvl.syntax_inline = true;
+  if (parent.implicitBlockConfig()) |config| {
+    try self.applyBlockConfig(pos, config);
+  }
+  if (lvl.syntax_proc == null) {
+    // the argument cannot be mapped. we still parse its content as
+    // locations to skip it.
+    lvl.syntax_proc =
+      try self.intpr().syntax_registry[0].init(self.intpr(), self.source());
+  }
+  lvl.syntax_proc.?.inline_mode = true;
+  self.state = .special;
+}
+
 fn procAfterFlowList(self: *@This(), cur: model.TokenAt) !bool {
   if (cur.token == .blocks_sep) {
     // call continues
     self.startBlockHeader(.{.primary = .{.guaranteed = false}});
+    return true;
+  } else if (cur.token == .locations_start) {
+    try self.startInlineLocations(cur);
     return true;
   } else {
     const lvl = self.curLevel();
@@ -930,6 +968,17 @@ fn procAfterId(self: *@This(), cur: model.TokenAt) !bool {
   }
 }
 
+fn pushSpecialNewline(
+  self: *@This(),
+  proc: *syntaxes.SpecialSyntax.Processor,
+  cur : model.TokenAt,
+) !bool {
+  const result = try proc.push(
+    proc, self.lexer.walker.posFrom(cur.start), .{.newlines = 1});
+  std.debug.assert(result == .none);
+  return true;
+}
+
 fn procSpecial(self: *@This(), cur: model.TokenAt) !bool {
   const proc = self.curLevel().syntax_proc.?;
   const result = try switch (cur.token) {
@@ -939,8 +988,11 @@ fn procSpecial(self: *@This(), cur: model.TokenAt) !bool {
       self.enterSpecialWhitespace();
       return false;
     },
-    .ws_break =>
-      proc.push(proc, self.lexer.walker.posFrom(cur.start), .{.newlines = 1}),
+    .ws_break => {
+      // inline locations don't have significant newlines.
+      if (self.curLevel().syntax_inline) return true;
+      return try self.pushSpecialNewline(proc, cur);
+    },
     .escape =>
       proc.push(proc, self.lexer.walker.posFrom(cur.start),
         .{.escaped = self.lexer.recent_id}),
@@ -950,7 +1002,8 @@ fn procSpecial(self: *@This(), cur: model.TokenAt) !bool {
     .special =>
       proc.push(proc, self.lexer.walker.posFrom(cur.start),
         .{.special_char = self.lexer.code_point}),
-    .end_source, .block_name_sep, .list_start, .block_end_open => {
+    .end_source, .block_name_sep, .list_start, .block_end_open,
+    .locations_end => {
       const res =
         try proc.push(proc, self.source().at(cur.start), .{.newlines = 1});
       std.debug.assert(res == .none);
@@ -991,6 +1044,9 @@ fn enterSpecialWhitespace(self: *@This()) void {
 fn procSpecialAfterSpace(self: *@This(), cur: model.TokenAt) !bool {
   switch (cur.token) {
     .comment => {
+      // inline locations don't have significant newlines, and therefore a
+      // comment doesn't end anything either.
+      if (self.curLevel().syntax_inline) return true;
       self.special.whitespace = &.{};
       if (self.special.newlines == 0) {
         self.special.newlines = 1;
@@ -998,6 +1054,11 @@ fn procSpecialAfterSpace(self: *@This(), cur: model.TokenAt) !bool {
       return true;
     },
     .space => {
+      // inline locations may contain several whitespace tokens in a row, since
+      // linebreaks and comments between them are skipped.
+      if (self.curLevel().syntax_inline and self.special.whitespace.len > 0) {
+        return true;
+      }
       std.debug.assert(self.special.whitespace.len == 0);
       self.special.whitespace =
         self.lexer.walker.contentFrom(cur.start.byte_offset);
@@ -1005,13 +1066,15 @@ fn procSpecialAfterSpace(self: *@This(), cur: model.TokenAt) !bool {
       return true;
     },
     .ws_break, .parsep => {
+      if (self.curLevel().syntax_inline) return true;
       self.special.whitespace = &.{};
       self.special.newlines =
         if (cur.token == .ws_break) 1 else self.lexer.newline_count;
       self.special.nl_pos = self.lexer.walker.posFrom(cur.start);
       return true;
     },
-    .end_source, .block_name_sep, .list_start, .block_end_open => {
+    .end_source, .block_name_sep, .list_start, .block_end_open,
+    .locations_end => {
       if (self.special.newlines == 0) {
         self.special.newlines = 1;
         self.special.nl_pos = self.source().at(cur.start);
@@ -1080,6 +1143,11 @@ pub fn push(
         try self.leaveLevel();
         self.logger().MissingColon(self.source().at(cur.start));
         if (try self.endList()) return false;
+      },
+      .locations_end => {
+        try self.leaveLevel();
+        self.state = .after_flow_list;
+        return false;
       },
       .parsep           => {
         self.procParagraphEnd();
@@ -1715,7 +1783,7 @@ fn applyBlockConfig(
   if (config.syntax) |s| {
     const syntax = self.intpr().syntax_registry[s.index];
     lvl.syntax_proc = try syntax.init(self.intpr(), self.source());
-    self.lexer.enableSpecialSyntax(syntax.comments_include_newline);
+    self.lexer.enableSpecialSyntax();
   }
 
   if (config.map.len > 0) {

@@ -1,0 +1,5 @@
+=== Unterminated inline locations
+--- input
+\var[a: \Natural = 1
+--- errors:expr
+4:1 - 4:1 MissingClosingParenthesis

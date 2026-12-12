@@ -3572,7 +3572,15 @@ pub fn tryInterpret(
     .@"if" => self.tryProbeAndInterpret(input, stage),
     .import => unreachable, // this must always be handled directly
                             // by the parser.
-    .literal => |lit| return switch (stage.kind) {
+    // the type of a default value without explicit type is known right away,
+    // so it can be interpreted in every stage. Otherwise, \declare could not
+    // finish the definitions that use it.
+    .literal => |lit| if (lit.untyped_default) {
+      const t = try self.untypedDefaultType(input);
+      return if (t.isNamed(.poison)) try self.ctx.createValueExpr(
+        try self.ctx.values.poison(input.pos))
+      else try self.associate(input, t.predef(), stage);
+    } else return switch (stage.kind) {
       .keyword, .final => try self.ctx.createValueExpr(
         (try self.ctx.values.textScalar(
             input.pos, if (lit.kind == .space) self.ctx.types().space()
@@ -4160,6 +4168,29 @@ pub fn interpretAs(
   else try self.ctx.createValueExpr(try self.ctx.values.poison(input.pos));
 }
 
+/// the type of the plain text that is the default value of a location without
+/// explicit type (see Node.Literal.untyped_default). Text that looks like a
+/// number (see Parser.LiteralNumber) is a value of the dimension given by its
+/// suffix, which is Number if there is none. It is an error if the suffix does
+/// not belong to a dimension in scope; to get text that looks like a number,
+/// the default must be given as `\Text(…)`. Any other text is of type Text.
+/// Errors are logged once and turn the node into poison.
+fn untypedDefaultType(
+  self : *Interpreter,
+  input: *model.Node,
+) nyarna.Error!model.Type {
+  const lit = &input.data.literal;
+  return switch (Parser.LiteralNumber.from(lit.content)) {
+    .success, .too_large => if (
+      try self.literalDimension(input)
+    ) |dim| dim.typedef() else blk: {
+      input.data = .poison;
+      break :blk self.ctx.types().poison();
+    },
+    .invalid => self.ctx.types().text(),
+  };
+}
+
 pub fn resolveSymbol(
   self      : *Interpreter,
   pos       : model.Position,
@@ -4443,6 +4474,8 @@ pub fn probeType(
     },
     .literal       => |l| if (l.kind == .space) {
       return self.ctx.types().space();
+    } else if (l.untyped_default) {
+      return try self.untypedDefaultType(node);
     } else {
       return self.ctx.types().literal();
     },

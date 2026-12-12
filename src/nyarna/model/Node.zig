@@ -212,6 +212,11 @@ pub const Literal = struct {
 
   kind   : Kind,
   content: []const u8,
+  /// set by the locations syntax on the plain text that is the default value of
+  /// a location without explicit type. Such a text is not of type Literal:
+  /// If it looks like a number, it has the dimension given by its suffix, else
+  /// it is Text. See Interpreter.untypedDefaultType().
+  untyped_default: bool = false,
 
   pub fn node(self: *@This()) *Node {
     return Node.parent(self);

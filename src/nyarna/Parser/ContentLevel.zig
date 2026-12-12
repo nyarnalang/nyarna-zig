@@ -201,6 +201,23 @@ const Command = struct {
     self.cur_cursor = .not_pushed;
   }
 
+  /// the name of the parameter that an unnamed inline locations argument is
+  /// mapped to: the first parameter whose default block header selects the
+  /// locations syntax. null if there is none, or the target is not known.
+  pub fn locationsParam(self: *Command) ?[]const u8 {
+    return switch (self.info) {
+      .resolved_call => |*rc| blk: {
+        for (rc.signature.parameters) |param| {
+          if (param.config) |cfg| if (cfg.syntax) |syntax| {
+            if (syntax.index == 0) break :blk param.name;
+          };
+        }
+        break :blk null;
+      },
+      else => null,
+    };
+  }
+
   pub fn choseAstNodeParam(self: *Command) bool {
     return switch (self.cur_cursor) {
       .mapped => |cursor|
@@ -233,6 +250,8 @@ block_config: ?*const model.BlockConfig = null,
 capture: []model.Value.Ast.VarDef,
 /// syntax that parses this level. only applicable to block arguments.
 syntax_proc: ?*syntaxes.SpecialSyntax.Processor = null,
+/// true if this level is an inline locations argument `[…]`.
+syntax_inline: bool = false,
 /// recently parsed whitespace. might be either added to nodes to discarded
 /// depending on the following item.
 dangling: union(enum) {

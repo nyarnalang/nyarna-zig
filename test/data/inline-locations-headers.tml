@@ -1,0 +1,30 @@
+=== Block headers in inline locations
+--- input
+\var[a: \Text {primary}:<fullast>; b: \Natural {}:<map \ @, fullast>:3>;
+  c: \Text {varargs}:<syntax locations>; d: \Text]
+--- rawast
++RCALL
+  =SYMREF .std.system.var
+  >ARG defs
+  +AST
+    +LOC
+      =LIT text "a"
+      =SYMREF .std.system.Text
+      =FLAGS {primary}:<fullast>
+    -LOC
+    +LOC
+      =LIT text "b"
+      =SYMREF .std.system.Natural
+      =FLAGS {}:<map \ @, fullast>:3>
+    -LOC
+    +LOC
+      =LIT text "c"
+      =SYMREF .std.system.Text
+      =FLAGS {varargs}:<syntax locations>
+    -LOC
+    +LOC
+      =LIT text "d"
+      =SYMREF .std.system.Text
+    -LOC
+  -AST
+-RCALL

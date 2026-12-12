@@ -14,6 +14,3 @@
 6:8 - 6:15 IllegalItem
   expected = {';', ws_break}
   got = <node>
-6:15 - 6:16 IllegalItem
-  expected = {';', ws_break}
-  got = ')'

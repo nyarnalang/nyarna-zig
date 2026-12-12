@@ -208,6 +208,10 @@ const State = enum(i8) {
   /// inline whitespace, ws_break for breaks, special for non-identifier
   /// non-whitespace characters (one for each). can start commands.
   special_syntax,
+  /// the content of an inline locations argument `[…]`. Emits the same items
+  /// as special_syntax, but linebreaks are always whitespace. Yields
+  /// locations_end and transitions to after_args at the closing ']'.
+  in_locations,
 };
 
 const Level = struct {
@@ -215,7 +219,9 @@ const Level = struct {
   tabs       : ?bool = null,
   id         : []const u8,
   end_char   : u21,
-  special    : enum{disabled, standard_comments, comments_without_newline},
+  /// whether the level's content is read by a special syntax: either a block
+  /// (linebreaks and indentation are significant) or inline locations `[…]`.
+  special    : enum{disabled, @"inline", block},
   /// amount of open swallowing commands at this level
   num_swallow: u8 = 0,
 };
@@ -333,7 +339,7 @@ fn readComment(self: *Lexer, cur: *u21) bool {
         }
       },
       '\r' => {
-        if (self.level.special == .comments_without_newline) {
+        if (self.level.special != .disabled) {
           self.cur_stored = cur.*;
           return false;
         } else {
@@ -342,7 +348,7 @@ fn readComment(self: *Lexer, cur: *u21) bool {
         }
       },
       '\n' => {
-        if (self.level.special == .comments_without_newline) {
+        if (self.level.special != .disabled) {
           self.cur_stored = cur.*;
           return false;
         } else {
@@ -593,6 +599,20 @@ fn procArg(self: *Lexer, cur: *u21) !Token {
   return if (res.token) |t| t else .ws_break;
 }
 
+fn procLocations(self: *Lexer, cur: *u21) !Token {
+  if (cur.* == ']') {
+    self.cur_stored = self.walker.nextInline();
+    self.recent_end = self.walker.before;
+    self.paren_depth -= 1;
+    self.level.special = .disabled;
+    self.state = .after_args;
+    return .locations_end;
+  }
+  const res = try self.processContent(.locations, cur);
+  self.recent_end = self.walker.before;
+  return if (res.token) |t| t else .ws_break;
+}
+
 fn procArgStart(self: *Lexer, cur: *u21) !?Token {
   if (try self.readDumpableSpace(cur, true)) {
     self.recent_end = self.walker.before;
@@ -644,7 +664,7 @@ fn procAfterAccessColons(self: *Lexer, cur: *u21) ?Token {
 }
 
 fn procAfterAssign(self: *Lexer, cur: *u21) !?Token {
-  if (try self.exprContinuation(cur, false)) |t| {
+  if (try self.exprContinuation(cur, false, false)) |t| {
     self.recent_end = self.walker.before;
     return t;
   }
@@ -669,7 +689,7 @@ fn procReadBlockName(self: *Lexer, cur: *u21) !Token {
 }
 
 fn procAfterId(self: *Lexer, cur: *u21) !?Token {
-  if (try self.exprContinuation(cur, false)) |t| {
+  if (try self.exprContinuation(cur, false, true)) |t| {
     self.recent_end = self.walker.before;
     return t;
   } else {
@@ -679,7 +699,7 @@ fn procAfterId(self: *Lexer, cur: *u21) !?Token {
 }
 
 fn procAfterArgs(self: *Lexer, cur: *u21) !?Token {
-  if (try self.exprContinuation(cur, true)) |t| {
+  if (try self.exprContinuation(cur, true, true)) |t| {
     self.recent_end = self.walker.before;
     return t;
   } else {
@@ -698,12 +718,8 @@ fn procAfterBlocksColon(self: *Lexer, cur: *u21) ?Token {
       return .diamond_open;
     },
     '>' => {
-      if (self.level.special == .disabled) {
-        self.state = .at_header;
-        self.enterSwallow();
-      } else {
-        self.state = .special_syntax;
-      }
+      self.state = self.afterHeaderState();
+      if (self.level.special == .disabled) self.enterSwallow();
       self.cur_stored = self.walker.nextInline();
       self.recent_end = self.walker.before;
       return .diamond_close;
@@ -721,8 +737,7 @@ fn procAfterBlocksColon(self: *Lexer, cur: *u21) ?Token {
       return .pipe;
     },
     else => {
-      self.state =
-        if (self.level.special == .disabled) .at_header else .special_syntax;
+      self.state = self.afterHeaderState();
       return null;
     },
   }
@@ -794,8 +809,7 @@ fn procAfterConfig(self: *Lexer, cur: *u21) ?Token {
     self.recent_end = self.walker.before;
     return .blocks_sep;
   } else {
-    self.state =
-      if (self.level.special == .disabled) .at_header else .special_syntax;
+    self.state = self.afterHeaderState();
     return null;
   }
 }
@@ -817,8 +831,7 @@ fn procCaptureNext(self: *Lexer, cur: *u21) ?Token {
     ',' => self.advanceAndReturn(.comma, .capture_start),
     ' ', '\t' => self.hitWhitespace(cur),
     else => {
-      self.state =
-        if (self.level.special == .disabled) .at_header else .special_syntax;
+      self.state = self.afterHeaderState();
       return null;
     },
   };
@@ -850,8 +863,7 @@ fn enterSwallow(self: *Lexer) void {
 }
 
 fn procAfterDepth(self: *Lexer, cur: *u21) ?Token {
-  self.state =
-    if (self.level.special == .disabled) .at_header else .special_syntax;
+  self.state = self.afterHeaderState();
   if (cur.* == '>') {
     self.cur_stored = self.walker.nextInline();
     self.recent_end = self.walker.before;
@@ -934,10 +946,13 @@ pub fn next(self: *Lexer) !Token {
     .after_end_id      => if (self.procAfterEndId(&cur)) |t| return t,
     .capture_start     => if (self.procCaptureParam(&cur)) |t| return t,
     .capture_param     => if (self.procCaptureNext(&cur)) |t| return t,
+    .in_locations      => return try self.procLocations(&cur),
   };
 }
 
-const Surrounding = enum {block, args, config, block_name, special, capture};
+const Surrounding = enum {
+  block, args, config, block_name, special, capture, locations,
+};
 const ContentResult = struct {
   hit_line_end: bool = false,
   token: ?Token = null
@@ -961,7 +976,7 @@ fn hitCommentChar(
       self.cur_stored = self.walker.nextInline();
       return ContentResult{.token = .comment};
     },
-    .special => {
+    .special, .locations => {
       if (self.comments_disabled_at != null) {
         self.code_point =  cur.*;
         self.cur_stored = self.walker.nextInline();
@@ -1101,14 +1116,14 @@ fn processContent(
     else => if (self.intpr.command_characters.get(cur.*)) |ns| {
       self.ns = ns;
       if (ctx != .capture) {
-        return self.genCommand(cur, ctx != .args);
+        return self.genCommand(cur, ctx != .args and ctx != .locations);
       } else {
         const ret = self.genCommand(cur, false);
         self.state = .capture_param;
         return ret;
       }
     } else if (cur.* == self.level.end_char and self.checkEndCommand()) {
-      return self.genCommand(cur, ctx != .args);
+      return self.genCommand(cur, ctx != .args and ctx != .locations);
     },
   }
 
@@ -1133,7 +1148,7 @@ fn processContent(
       self.cur_stored = cur.*;
       return ContentResult{.token = .illegal_characters};
     },
-    .special => {
+    .special, .locations => {
       if (self.readIdentifier(cur)) {
         return ContentResult{.token = .identifier};
       }
@@ -1425,8 +1440,24 @@ fn matchEndCommand(self: *Lexer, search_skipped: bool) Token {
   return ret;
 }
 
-fn exprContinuation(self: *Lexer, cur: *u21, after_arglist: bool) !?Token {
+fn exprContinuation(
+  self          : *Lexer,
+  cur           : *u21,
+  after_arglist : bool,
+  allow_locations: bool,
+) !?Token {
   switch (cur.*) {
+    '[' => {
+      // inline locations can't occur inside argument lists or inside other
+      // inline locations.
+      if (!allow_locations or self.paren_depth > 0) return null;
+      if (!after_arglist) try self.pushLevel();
+      self.level.special = .@"inline";
+      self.paren_depth += 1;
+      self.cur_stored = self.walker.nextInline();
+      self.state = .in_locations;
+      return .locations_start;
+    },
     '(' => {
       if (after_arglist) {
         self.level = .{
@@ -1508,7 +1539,9 @@ fn pushLevel(self: *Lexer) !void {
 }
 
 fn curBaseState(self: *Lexer) State {
-  return if (self.paren_depth > 0) (
+  return if (self.level.special == .@"inline") (
+    State.in_locations
+  ) else if (self.paren_depth > 0) (
     State.in_arg
   ) else if (self.level.special == .disabled) (
     State.in_block
@@ -1533,13 +1566,20 @@ pub fn disableComments(self: *Lexer) void {
   }
 }
 
-pub fn enableSpecialSyntax(
-  self                    : *Lexer,
-  comments_include_newline: bool,
-) void {
-  self.level.special =
-    if (comments_include_newline) .standard_comments
-    else .comments_without_newline;
+/// the state of the lexer after a block header has ended. Block headers are
+/// read in all kinds of content; the lexer continues with that content.
+fn afterHeaderState(self: *Lexer) State {
+  return switch (self.level.special) {
+    .disabled  => .at_header,
+    .block     => .special_syntax,
+    .@"inline" => .in_locations,
+  };
+}
+
+pub fn enableSpecialSyntax(self: *Lexer) void {
+  // inline locations are already being lexed in their own mode.
+  if (self.level.special == .@"inline") return;
+  self.level.special = .block;
   if (self.state != .check_indent and (self.cur_stored catch 0) != 4) {
     std.debug.panic(
       "{}: enableSpecialSyntax called in state .{s} (should be .check_indent)",
@@ -1549,7 +1589,8 @@ pub fn enableSpecialSyntax(
 }
 
 pub fn readBlockHeader(self: *Lexer) void {
-  std.debug.assert(self.state == .special_syntax);
+  std.debug.assert(
+    self.state == .special_syntax or self.state == .in_locations);
   self.state = .after_blocks_colon;
 }
 
@@ -1558,13 +1599,11 @@ pub fn readBlockHeader(self: *Lexer) void {
 pub fn abortBlockHeader(self: *Lexer, had_newline: bool) void {
   self.state = if (self.level.special == .disabled) (
     if (had_newline) State.indent_capture else State.at_header
-  ) else State.special_syntax;
+  ) else self.afterHeaderState();
 }
 
 pub fn abortCaptureList(self: *Lexer) void {
-  self.state = if (self.level.special == .disabled) (
-    .at_header
-  ) else .special_syntax;
+  self.state = self.afterHeaderState();
 }
 
 /// must be called when a structure imposes implicit swallowing.

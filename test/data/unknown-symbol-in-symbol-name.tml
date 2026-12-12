@@ -16,9 +16,6 @@ Lorem ipsum
 4:8 - 4:9 IllegalItem
   expected = {';', ws_break}
   got = '='
-4:10 - 7:13 IllegalItem
-  expected = {';', ws_break}
-  got = <node>
 8:5 - 8:9 IllegalItem
   expected = {',', '{', '='}
   got = <node>

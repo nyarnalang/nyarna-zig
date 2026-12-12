@@ -1,0 +1,36 @@
+=== Default values of locations
+--- input
+\declare:
+  Length = \Dimension(m=1u, km=1000u)
+  Rec = \Record[name = bob; age = 30; hello = \Text(3 apples)]
+  f = \func[x = 4; y = hi there]:
+  :body:
+    \x \y
+  \end(func)
+\end(declare)
+\var[a = 5; b = 2.5; c = hello world; d = 3 km; e: \Text = 12; g: \Natural = 8]
+\var[h = x\;y; i = p\,q; j = u\]v;
+  k =   spaced out   ;
+  l = a \Natural(1) b;]
+\var:
+  m = 7 # a comment
+  n = first line\
+  second line
+  o = \Natural(9)
+\end(var)
+1: \a \b \c \d \e \g
+2: \add(\a, 0.5) \add(\b, 1) \add(\d, 500m)
+3: \h \i \j [\k] \l
+4: \m [\n] \o
+5: \Rec()::name \Rec()::age \Rec()::hello \f() \add(\Rec()::age, 1)
+--- output
+
+
+
+
+1: 5 2.5 hello world 3km 12 8
+2: 5.5 3.5 3.500km
+3: x;y p,q u]v [spaced out] a 1 b
+4: 7 [first line
+second line] 9
+5: bob 30 3 apples 4 hi there 31

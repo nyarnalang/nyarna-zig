@@ -32,7 +32,10 @@ pub const GenericParserError = enum {
   MergeNotAllowedHere, CannotMergeThisDefinitionKind,  MultipleBlockConfigs,
   MissingBlockName, InvalidRelationSide, RelationOnNumber,
   DimensionOnBothSides, InverseIsSquare, NothingToOverride,
-  MultWithoutFactors, AddWithoutSummands,
+  MultWithoutFactors, AddWithoutSummands, NoInlineLocationsParameter,
+  /// a ',' in the default value of a location. Locations are separated by
+  /// ';', and a comma that is part of the value must be escaped.
+  UnescapedCommaInDefaultValue,
 };
 
 pub const WrongItemError = enum {

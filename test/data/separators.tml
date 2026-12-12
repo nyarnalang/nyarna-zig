@@ -1,0 +1,17 @@
+=== Semicolons separate definitions and relations
+--- input
+\declare:
+  A = \Natural; B = \Text;
+  C = \Natural
+  Length = \Dimension(m=1u)
+  Area = \Dimension(sqm=1u)
+  Volume = \Dimension(cbm=1u)
+:relations:
+  \Area = \Length * \Length; \Volume = \Length * \Area, {private};
+\end(declare)
+\A(1) \B(x) \C(2)
+\mult(\Length(2m), \Length(3m)) \mult(\Length(1m), \Area(2sqm))
+--- output
+
+1 x 2
+6sqm 2cbm

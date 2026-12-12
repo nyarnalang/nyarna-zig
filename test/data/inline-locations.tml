@@ -1,0 +1,31 @@
+=== Inline locations
+--- input
+\declare:
+  Rec = \Record[a: \Text, {primary}; b: \Natural]
+  Pair = \Record:
+    x: \Text; y: \Text;
+  \end(Record)
+  twice = \func(return=\Natural)[n: \Natural]:
+  :body:
+    \n::add(\n)
+  \end(func)
+\end(declare)
+\var[count: \Natural = \Natural(5); name = \Text(world); c, d: \Natural = \Natural(1);]
+\var[
+  e = \Natural(2); # a comment
+  f = \Natural(3) # another one
+]
+\var:
+  g = \Natural(9); h = \Natural(10);
+\end(var)
+1: \Rec(x, 3)::a \Rec(x, 3)::b \Pair(p, q)::y
+2: \twice(4) \count \name \c \d
+3: \e \f \g \h
+--- output
+
+
+
+
+1: x 3 q
+2: 8 5 world 1 1
+3: 2 3 9 10

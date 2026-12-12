@@ -41,6 +41,11 @@ pub const Token = enum(u16) {
   /// ')' that is closing a list of arguments [7.9]
   /// or '):' that is closing a block name expression
   list_end,
+  /// '[' that is starting an inline locations argument. It directly follows
+  /// the call target or the list of arguments.
+  locations_start,
+  /// ']' that is closing an inline locations argument.
+  locations_end,
   /// ',' separating list arguments [7.9]
   comma,
   /// '=' or ':=' separating argument name from value [7.9]

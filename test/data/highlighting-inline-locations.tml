@@ -1,0 +1,26 @@
+=== Highlighting inline locations
+--- input
+\declare:
+  hl = \highlighter(nyarna):
+  :text:|\t|
+    \t
+  :comment:|\c|
+    <comment \c>
+  :escape:|\e|
+    <escape \e>
+  :keyword:|\k|
+    <keyword \k>
+  :symref:|\s|
+    <symref \s>
+  :special:|\s|
+    <special \s>
+  :tag:|\t|
+    <tag \t>
+  \end(highlighter)
+\end(declare)
+
+\hl:<off>
+  \var[a: \Natural; b, c = \Natural(1)]
+\end(hl)
+--- output
+<keyword \var><special [><tag a><special :> <symref \Natural><special ;> <tag b><special ,> <tag c> <special => <symref \Natural><special (>1<special )><special ]>
