@@ -1,0 +1,36 @@
+=== Mut Parameter Aliasing
+--- input
+\declare:
+  touch = \func:
+    snapshot: \List(\Text)
+    l       : \List(\Text) {mut}
+  :body:
+    \l::set(1, changed)
+    \snapshot::item(1)
+  \end(func)
+  inner = \func:
+    a: \List(\Text)
+    b: \List(\Text) {mut}
+  :body:
+    \b::set(1, changed)
+    \a::item(1)
+  \end(func)
+  outer = \func:
+    l: \List(\Text) {mut}
+  :body:
+    \inner(\l, \l)
+  \end(func)
+\end(declare)
+
+\var:
+  l = \List(\Text)(a, b)
+  m = \List(\Text)(x, y)
+\end(var)
+
+\touch(\l, \l), \l::item(1)
+\outer(\m), \m::item(1)
+--- output
+
+a, changed
+
+x, changed

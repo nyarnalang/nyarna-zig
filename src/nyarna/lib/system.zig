@@ -1073,6 +1073,95 @@ pub const Impl = lib.Provider.Wrapper(struct {
     return try naturalValue(eval, pos, concat.content.items.len);
   }
 
+  pub fn @"List::set"(
+    eval  : *nyarna.Evaluator,
+    pos   : model.Position,
+    list  : *model.Value.List,
+    index : *model.Value.NumScalar,
+    value : *model.Value,
+  ) nyarna.Error!*model.Value {
+    const i = intArg(index);
+    if (i > list.content.items.len) {
+      const msg = try eval.ctx.global().print(
+        "<List with {} items>: {}", .{list.content.items.len, i});
+      defer eval.ctx.global().free(msg);
+      eval.ctx.logger.IndexError(pos, msg);
+      return eval.ctx.values.poison(pos);
+    }
+    replaceItem(&list.content.items[@as(usize, @intCast(i - 1))], value);
+    return eval.ctx.values.@"void"(pos);
+  }
+
+  pub fn @"Concat::set"(
+    eval  : *nyarna.Evaluator,
+    pos   : model.Position,
+    concat: *model.Value.Concat,
+    index : *model.Value.NumScalar,
+    value : *model.Value,
+  ) nyarna.Error!*model.Value {
+    const i = intArg(index);
+    if (i > concat.content.items.len) {
+      const msg = try eval.ctx.global().print(
+        "<Concat with {} items>: {}", .{concat.content.items.len, i});
+      defer eval.ctx.global().free(msg);
+      eval.ctx.logger.IndexError(pos, msg);
+      return eval.ctx.values.poison(pos);
+    }
+    replaceItem(&concat.content.items[@as(usize, @intCast(i - 1))], value);
+    return eval.ctx.values.@"void"(pos);
+  }
+
+  pub fn @"HashMap::item"(
+    eval: *nyarna.Evaluator,
+    pos : model.Position,
+    hm  : *model.Value.HashMap,
+    key : *model.Value,
+  ) nyarna.Error!*model.Value {
+    return hm.items.get(key) orelse {
+      var buffer: [64]u8 = undefined;
+      const msg = try eval.ctx.global().print(
+        "<HashMap>: key '{s}'", .{keyRepr(&buffer, key)});
+      defer eval.ctx.global().free(msg);
+      eval.ctx.logger.IndexError(pos, msg);
+      return eval.ctx.values.poison(pos);
+    };
+  }
+
+  pub fn @"HashMap::set"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    hm   : *model.Value.HashMap,
+    key  : *model.Value,
+    value: *model.Value,
+  ) nyarna.Error!*model.Value {
+    const res = try hm.items.getOrPut(key);
+    if (res.found_existing) {
+      replaceItem(res.value_ptr, value);
+    } else {
+      value.retain();
+      res.value_ptr.* = value;
+    }
+    return eval.ctx.values.@"void"(pos);
+  }
+
+  /// replaces the value in the given slot, which is held by a mutated
+  /// container. The container holds a reference to its content.
+  fn replaceItem(slot: **model.Value, value: *model.Value) void {
+    const old = slot.*;
+    value.retain();
+    slot.* = value;
+    old.release();
+  }
+
+  fn keyRepr(buffer: []u8, key: *model.Value) []const u8 {
+    return switch (key.data) {
+      .text => |*txt| txt.content,
+      .num  => |*num| std.mem.print(buffer, "{f}", .{num.formatter()}) catch "?",
+      .@"enum" => |*en| en.t.values.entries.items(.key)[en.index],
+      else => "?",
+    };
+  }
+
   pub fn @"Concat::item"(
     eval  : *nyarna.Evaluator,
     pos   : model.Position,
@@ -1199,6 +1288,7 @@ pub const Checker = struct {
   }
 
   const ExpectedDataInst = ExpectedData(.{
+    .{"Accessor",        .@"enum"},
     .{"Ast",             .ast},
     .{"Bool",            .@"enum", .boolean},
     .{"Concat",          .prototype},

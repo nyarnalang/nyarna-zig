@@ -1,5 +1,6 @@
 const std = @import("std");
 
+const Accessors        = @import("../Interpreter/Accessors.zig");
 const nyarna           = @import("../../nyarna.zig");
 const SigBuilderResult = @import("sigs.zig").SigBuilderResult;
 
@@ -24,6 +25,8 @@ pub const PrototypeSyms = struct {
     /// expression that returns a type, may reference prototype variables.
     returns   : *model.Expression,
     impl_index: usize,
+    /// whether this function is the `{getter}` or `{setter}` of the instances.
+    accessor  : model.Symbol.Accessor = .none,
   };
   /// a type that exists in the namespace of every instance of the prototype.
   pub const TypeItem = struct {
@@ -111,6 +114,9 @@ pub const InstanceSyms = struct {
   /// arguments for the variables derived from the instance, computed lazily.
   derived    : ?[]*model.Value.TypeVal = null,
   constructor: ?*model.Type.Callable,
+  /// the instance's getter and setter, computed lazily by `accessors()`.
+  accessor_syms: ?Accessors.Pair = null,
+  building_accessors: bool = false,
 
   pub fn create(
     pt       : *PrototypeSyms,
@@ -218,7 +224,7 @@ pub const InstanceSyms = struct {
     self: *InstanceSyms,
     ctx : nyarna.Context,
     name: []const u8,
-  ) !?*model.Symbol {
+  ) nyarna.Error!?*model.Symbol {
     const index = self.pt.findFunc(name) orelse return null;
     try self.ensureSymLists(ctx.global());
     if (self.func_syms[index]) |sym| return sym;
@@ -256,7 +262,44 @@ pub const InstanceSyms = struct {
     };
     sym.data = .{.func = func};
     self.func_syms[index] = sym;
+    // the signatures of the accessors are checked when the first one is used.
+    if (
+      def.accessor != .none and !self.building_accessors and
+      self.accessor_syms == null
+    ) _ = try self.accessors(ctx);
     return sym;
+  }
+
+  /// returns the `{getter}` and `{setter}` of the instance, if the prototype
+  /// declares them. Checks their signatures when called first.
+  pub fn accessors(
+    self: *InstanceSyms,
+    ctx : nyarna.Context,
+  ) nyarna.Error!Accessors.Pair {
+    if (self.accessor_syms) |cached| return cached;
+    self.building_accessors = true;
+    defer self.building_accessors = false;
+    var ret = Accessors.Pair{};
+    for (self.pt.funcs) |item| {
+      if (item.accessor == .none) continue;
+      const sym = (try self.findFunc(ctx, item.name.content)).?;
+      sym.accessor = item.accessor;
+      const slot = ret.slot(item.accessor);
+      slot.* = sym;
+    }
+    const t = self.arguments[0].t;
+    // validate. the functions are declared in the stdlib, so violations are
+    // reported at the declaration.
+    if (ret.getter) |sym| {
+      if (!Accessors.check(
+        ctx, t, sym, .getter, null, sym.defined_at)) ret.getter = null;
+    }
+    if (ret.setter) |sym| {
+      if (!Accessors.check(
+        ctx, t, sym, .setter, ret.getter, sym.defined_at)) ret.setter = null;
+    }
+    self.accessor_syms = ret;
+    return ret;
   }
 
   /// returns the symbol of the member type with the given name, if the

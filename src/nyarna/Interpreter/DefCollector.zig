@@ -96,6 +96,8 @@ fn appendValue(
             try ctx.createValueExpr(content_value)
           ),
           .merge  = def.merge,
+          .getter = def.getter,
+          .setter = def.setter,
           .public = pdef,
         });
         self.defs[self.count] = def_node;

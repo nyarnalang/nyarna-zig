@@ -30,8 +30,11 @@ fn extFuncSymbol(
   p           : *const lib.Provider,
 ) !?*model.Symbol {
   const ret = try ctx.global().create(model.Symbol);
-  ret.defined_at = model.Position.intrinsic();
-  ret.name = name;
+  ret.* = .{
+    .defined_at = model.Position.intrinsic(),
+    .name       = name,
+    .data       = undefined,
+  };
   switch (
     try lib.extFunc(
       ctx, name, bres, ns_dependent, p, model.Position.intrinsic())
@@ -213,6 +216,7 @@ const Impl = lib.Provider.Wrapper(struct {
     var funcs: std.ArrayList(Types.PrototypeSyms.FuncItem) = .empty;
     var mtypes: std.ArrayList(Types.PrototypeSyms.TypeItem) = .empty;
     var names: std.StringHashMapUnmanaged(model.Position) = .empty;
+    var seen_accessors: [3]?model.Position = @splat(null);
     for (decls) |decl| {
       const name = decl.name.content;
       const name_pos = decl.name.node().pos;
@@ -246,7 +250,21 @@ const Impl = lib.Provider.Wrapper(struct {
               intpr, bg.params.resolved.locations),
             .returns    = bg.returns.expr,
             .impl_index = impl_index,
+            .accessor   =
+              if (decl.getter != null) .getter
+              else if (decl.setter != null) .setter
+              else .none,
           });
+          if (decl.getter != null or decl.setter != null) {
+            const acc_kind: model.Symbol.Accessor =
+              if (decl.getter != null) .getter else .setter;
+            if (seen_accessors[@intFromEnum(acc_kind)]) |prev| {
+              intpr.ctx.logger.DuplicateAccessor(
+                name, decl.getter orelse decl.setter.?, prev);
+              funcs.items[funcs.items.len - 1].accessor = .none;
+            } else seen_accessors[@intFromEnum(acc_kind)] =
+              decl.getter orelse decl.setter.?;
+          }
         } else {
           _ = try intpr.tryInterpretBuiltin(bg, .{.kind = .final});
         },

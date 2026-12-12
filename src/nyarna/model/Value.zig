@@ -69,6 +69,9 @@ pub const Definition = struct {
     @"type": model.Type,
   },
   merge: ?model.Position = null,
+  /// position of the `{getter}` / `{setter}` flag, see Node.Definition.
+  getter: ?model.Position = null,
+  setter: ?model.Position = null,
 
   pub fn value(self: *@This()) *Value {
     return Value.parent(self);

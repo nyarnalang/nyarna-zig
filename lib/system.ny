@@ -113,9 +113,10 @@
   \end(unique)
 
   Definition = \unique:
-    name  : \Literal
-    merge = \Bool(false)
-    item  : \Ast {primary}
+    name     : \Literal
+    merge    = \Bool(false)
+    accessor = \Accessor(none)
+    item     : \Ast {primary}
   \end(unique)
 
   Schema = \unique()
@@ -264,6 +265,7 @@
   ]
 
   Bool = \Enum(false, true)
+  Accessor = \Enum(none, getter, setter)
   RoundingPolicy = \Enum(
     floor, ceil, halfUp, halfDown, halfEven, zero, error
   )
@@ -403,12 +405,31 @@
 
 \protosyms(\Concat):
   len = \builtin(return=\Natural)[this: \This]
-  item = \builtin(return=\Inner)[this : \This; index: \Positive]
+  item {getter} = \builtin(return=\Inner)[this : \This; index: \Positive]
+  set {setter} = \builtin(return=\Void)[
+    this : \This {mut};
+    index: \Positive;
+    value: \Inner;
+  ]
 \end(protosyms)
 
 \protosyms(\List):
-  len = \builtin(return=\Natural)[this: \This]
-  item = \builtin(return=\Inner)[this : \This; index: \Positive]
+  len           = \builtin(return=\Natural)[this: \This]
+  item {getter} = \builtin(return=\Inner)[this : \This; index: \Positive]
+  set  {setter} = \builtin(return=\Void)[
+    this : \This {mut};
+    index: \Positive;
+    value: \Inner;
+  ]
+\end(protosyms)
+
+\protosyms(\HashMap):
+  item {getter} = \builtin(return=\Value)[this: \This; key: \Key]
+  set  {setter} = \builtin(return=\Void)[
+    this: \This {mut};
+    key : \Key;
+    value: \Value;
+  ]
 \end(protosyms)
 
 \protosyms(\Textual):

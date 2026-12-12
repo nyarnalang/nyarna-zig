@@ -1027,6 +1027,33 @@ pub fn execute(self: *CycleResolution) !void {
       }
     }
   }
+  try self.registerAccessors(ns_data);
+}
+
+/// registers the definitions flagged `{getter}` or `{setter}` as accessors of
+/// the type whose namespace is declared.
+fn registerAccessors(
+  self   : *CycleResolution,
+  ns_data: *Interpreter.Namespace,
+) !void {
+  for (self.defs) |def| {
+    const kind: model.Symbol.Accessor =
+      if (def.getter != null) .getter else if (def.setter != null) .setter
+      else continue;
+    const pos = def.getter orelse def.setter.?;
+    const t = switch (self.in) {
+      .t  => |t| t,
+      .ns => {
+        self.intpr.ctx.logger.AccessorOutsideType(pos);
+        continue;
+      },
+    };
+    // errors have been logged when the symbol was generated.
+    const sym = ns_data.data.get(def.name.content) orelse continue;
+    if (sym.data == .poison) continue;
+    sym.accessor = kind;
+    self.intpr.registerAccessor(ns_data, t, sym, pos);
+  }
 }
 
 //----------------

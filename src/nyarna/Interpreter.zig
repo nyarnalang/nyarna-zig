@@ -11,6 +11,7 @@
 
 const std = @import("std");
 
+const Accessors           = @import("Interpreter/Accessors.zig");
 const CycleResolution     = @import("Interpreter/CycleResolution.zig");
 const graph               = @import("Interpreter/graph.zig");
 const IntersectionChecker = @import("Interpreter/IntersectionChecker.zig");
@@ -70,6 +71,8 @@ pub const Stage = struct {
 pub const Namespace = struct {
   index: ?usize,
   data : std.array_hash_map.String(*model.Symbol) = .empty,
+  /// the `{getter}` and `{setter}` of the type whose namespace this is.
+  accessors: Accessors.Pair = .{},
 
   pub fn tryRegister(
     self : *Namespace,
@@ -328,7 +331,42 @@ fn registerImported(
 ) !void {
   if (try ns.tryRegister(self, sym)) {
     if (ns.index != null) last(self.symbols.items).state = .imported;
+    if (sym.accessor != .none) {
+      // checked when it has been declared.
+      const slot = ns.accessors.slot(sym.accessor);
+      if (slot.*) |prev| {
+        self.ctx.logger.DuplicateAccessor(
+          sym.name, sym.defined_at, prev.defined_at);
+      } else slot.* = sym;
+    }
   }
+}
+
+/// registers the accessor `sym` (a function whose `accessor` field is set)
+/// in the namespace of the type `t`. Logs an error and resets `sym.accessor`
+/// if there already is an accessor of that kind, or if the signature is
+/// invalid.
+pub fn registerAccessor(
+  self: *Interpreter,
+  ns  : *Namespace,
+  t   : model.Type,
+  sym : *model.Symbol,
+  pos : model.Position,
+) void {
+  const kind = sym.accessor;
+  const slot = ns.accessors.slot(kind);
+  if (slot.*) |prev| {
+    self.ctx.logger.DuplicateAccessor(sym.name, pos, prev.defined_at);
+    sym.accessor = .none;
+    return;
+  }
+  const other = ns.accessors.slot(
+    if (kind == .getter) .setter else .getter).*;
+  if (!Accessors.check(self.ctx, t, sym, kind, other, pos)) {
+    sym.accessor = .none;
+    return;
+  }
+  slot.* = sym;
 }
 
 /// establishes relationships exported by another module.

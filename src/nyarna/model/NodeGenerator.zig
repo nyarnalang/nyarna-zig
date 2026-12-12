@@ -129,6 +129,8 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         .content = try self.copy(def.content),
         .public  = def.public,
         .merge   = def.merge,
+        .getter  = def.getter,
+        .setter  = def.setter,
       })
     ).node(),
     .expression => |expr| blk: {

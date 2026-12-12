@@ -14,6 +14,9 @@ pub const LexerError = enum {
 
 pub const GenericParserError = enum {
   NamedArgumentInAssignment, MissingBlockNameEnd, NonLocationFlag,
+  AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
+  AccessorWrongThisType, AccessorWrongThisMutability,
+  AccessorParametersMismatch, AccessorValueTypeMismatch,
   NonDefinitionFlag, BlockHeaderNotAllowedForDefinition, MissingSymbolName,
   MissingSymbolType, MissingSymbolEntity, PrefixedSymbolMustBeCalled,
   AstNodeInNonKeyword, CannotResolveImmediately, InvalidLvalue, CantBeCalled,
@@ -124,7 +127,7 @@ pub const PreviousOccurenceError = enum {
   MergeSubjectsIncompatible, DuplicateProtosyms, RelationshipConflict,
   OverrideInSameBlock, OverriddenLivesShorter, OutlivesHidingRelationship,
   ExportedRelationshipConflict,
-  RelationHidden, DuplicateMutParam,
+  RelationHidden, DuplicateMutParam, DuplicateAccessor,
 };
 
 pub const PositionChainError = enum {

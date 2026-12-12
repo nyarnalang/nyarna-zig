@@ -240,6 +240,8 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           " would outlive the relationship that hides one of its relations",
         .RelationHidden => " has been hidden by an overriding relationship",
         .DuplicateMutParam => " cannot be `mut`, only one parameter may be",
+        .DuplicateAccessor =>
+          " is a second accessor of this kind in the type's namespace",
       };
 
       const entity_name: []const u8 = switch (id) {
@@ -264,6 +266,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           "relationship",
         .RelationHidden => "relation",
         .DuplicateMutParam => "parameter",
+        .DuplicateAccessor => "definition",
       };
 
       const prev_kind: []const u8 = switch (id) {
@@ -288,6 +291,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .OutlivesHidingRelationship, .RelationHidden =>
           "overriding relationship",
         .DuplicateMutParam => "other `mut` parameter",
+        .DuplicateAccessor => "other accessor",
       };
 
       self.renderError("{s} '{s}'{s}", .{entity_name, repr, msg});

@@ -1,0 +1,26 @@
+=== Mut Argument
+--- input
+\declare:
+  Person = \Record:
+    name: \Text
+    tags: \List(\Text)
+  \end(Record)
+\end(declare)
+
+\var:
+  l = \List(\Text)(a, b)
+  m = \l
+  p = \Person(x, \List(\Text)(t1))
+  q = \p
+  h = \HashMap(\Text, \Text)(k=v)
+  g = \h
+\end(var)
+
+\l::set(1, c)
+\p::tags::set(1, t2)
+\h::set(k, w)
+\h::set(n, new)
+
+\l::item(1), \m::item(1), \p::tags::item(1), \q::tags::item(1), \h::item(k), \g::item(k), \h::item(n)
+--- output
+c, a, t2, t1, w, v, new

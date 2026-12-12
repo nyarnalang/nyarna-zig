@@ -56,6 +56,10 @@ data: Data,
 /// the type in whose namespace this symbol is declared. null if the symbol is
 /// not declared in the namespace of a type.
 parent_type: ?Type = null,
+/// whether this symbol is the `{getter}` or `{setter}` of its parent type.
+accessor: Accessor = .none,
+
+pub const Accessor = enum {none, getter, setter};
 
 fn parent(it: anytype) *Symbol {
   const t = @typeInfo(@TypeOf(it)).pointer.child;

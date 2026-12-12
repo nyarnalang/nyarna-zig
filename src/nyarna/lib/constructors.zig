@@ -27,11 +27,12 @@ fn relationItems(
 pub const Types = lib.Provider.Wrapper(struct {
 
   pub fn @"Definition"(
-    intpr: *Interpreter,
-    pos  : model.Position,
-    name : *model.Value.TextScalar,
-    merge: *model.Value.Enum,
-    node : *model.Value.Ast,
+    intpr   : *Interpreter,
+    pos     : model.Position,
+    name    : *model.Value.TextScalar,
+    merge   : *model.Value.Enum,
+    accessor: *model.Value.Enum,
+    node    : *model.Value.Ast,
   ) nyarna.Error!*model.Node {
     const expr = try intpr.interpret(node.root);
     var eval = intpr.ctx.evaluator();
@@ -55,6 +56,11 @@ pub const Types = lib.Provider.Wrapper(struct {
         }
       }, val.origin);
     def_val.merge = if (merge.index == 1) merge.value().origin else null;
+    switch (accessor.index) {
+      1 => def_val.getter = accessor.value().origin,
+      2 => def_val.setter = accessor.value().origin,
+      else => {},
+    }
     return intpr.genValueNode(def_val.value());
   }
 

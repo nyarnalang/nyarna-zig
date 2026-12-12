@@ -1,0 +1,26 @@
+=== Accessors
+--- input
+\declare:
+  Box = \Record:
+    v: \Text
+  \end(Record)
+\end(declare)
+
+\declare(\Box):
+  item {getter} = \func:
+    this : \Box
+    index: \Integer
+  :body:
+    \this::v
+  \end(func)
+  set {setter} = \func:
+    this : \Box {mut}
+    index: \Integer
+    value: \Text
+  :body:
+  \end(func)
+\end(declare)
+
+\Box(a)::v
+--- output
+a

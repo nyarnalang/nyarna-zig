@@ -114,23 +114,148 @@ pub fn resetStackFrame(
   if (ns_dependent) self.ctx.data.stack_ptr -= 1;
 }
 
+/// the values that are `borrowed` by a call, because they are in the chain of
+/// the argument given to its `{mut}` parameter. Must be ended after the call.
+pub const Borrowed = struct {
+  values: std.ArrayList(*model.Value) = .empty,
+
+  pub fn end(self: *Borrowed, allocator: std.mem.Allocator) void {
+    for (self.values.items) |val| val.unborrow();
+    self.values.deinit(allocator);
+  }
+};
+
 pub fn fillParameterStackFrame(
-  self  : *Evaluator,
-  exprs : []*model.Expression,
-  params: []const model.Signature.Parameter,
-  frame : [*]model.StackItem,
+  self    : *Evaluator,
+  exprs   : []*model.Expression,
+  params  : []const model.Signature.Parameter,
+  frame   : [*]model.StackItem,
+  borrowed: *Borrowed,
 ) !bool {
   std.debug.assert(exprs.len == params.len);
   var seen_poison = false;
+  var mut_index: ?usize = null;
   for (exprs, params, 0..) |expr, param, i| {
-    // the evaluated value is owned. The parameter takes over that reference,
-    // except `{mut}` parameters, which do not hold a reference.
+    if (param.capture == .mut) {
+      mut_index = i;
+      continue;
+    }
+    // the evaluated value is owned. The parameter takes over that reference.
     const val = try self.evaluate(expr);
     frame[i] = .{.value = val};
-    if (param.capture == .mut) val.dropRef();
+    if (val.data == .poison) seen_poison = true;
+  }
+  // the argument for the `{mut}` parameter is evaluated after all others.
+  if (mut_index) |i| {
+    const val = try self.bindMutArgument(exprs[i], frame, params, i, borrowed);
+    frame[i] = .{.value = val};
     if (val.data == .poison) seen_poison = true;
   }
   return !seen_poison;
+}
+
+/// returns whether the value `v`, or any value reachable from it via
+/// `borrowed` values, is one of `targets`.
+fn holdsBorrowed(v: *model.Value, targets: []const *model.Value) bool {
+  if (v.borrowed == 0) return false;
+  for (targets) |target| if (target == v) return true;
+  const Search = struct {
+    targets: []const *model.Value,
+    found  : *bool,
+    fn check(ctx: @This(), child: *model.Value) void {
+      if (!ctx.found.* and holdsBorrowed(child, ctx.targets)) ctx.found.* = true;
+    }
+  };
+  var found = false;
+  v.eachChild(Search{.targets = targets, .found = &found}, Search.check);
+  return found;
+}
+
+/// evaluates the argument for a `{mut}` parameter. If it is a chain of field
+/// accesses anchored on a variable, the value is made unique (copying it and
+/// its predecessors in the chain if necessary) so that it may be mutated in
+/// place by the callee, and all values in the chain are borrowed during the
+/// call. Otherwise, the argument is not observable and is evaluated as
+/// temporary value.
+fn bindMutArgument(
+  self    : *Evaluator,
+  expr    : *model.Expression,
+  frame   : [*]model.StackItem,
+  params  : []const model.Signature.Parameter,
+  mut_i   : usize,
+  borrowed: *Borrowed,
+) !*model.Value {
+  const alloc = self.ctx.data.backing_allocator;
+  var base: ?*model.Symbol.Variable = null;
+  var path: []const model.Expression.Access.PathItem = &.{};
+  switch (expr.data) {
+    .var_retrieval => |*retr| base = retr.variable,
+    .access => |*access| switch (access.subject.data) {
+      .var_retrieval => |*retr| {
+        base = retr.variable;
+        path = access.path;
+      },
+      else => {},
+    },
+    else => {},
+  }
+  const anchor = base orelse return try self.bindTemporary(expr, borrowed);
+
+  // determine the chain. This does not change anything.
+  var chain: std.ArrayList(*model.Value) = .empty;
+  defer chain.deinit(alloc);
+  _ = (
+    try self.walkPath(anchor.curPtr(), path, false, &chain)
+  ) orelse return try self.ctx.values.poison(expr.pos);
+  // a value that is borrowed by an enclosing call may be held by other
+  // arguments. They get a copy, so that the callee's mutations don't show.
+  for (chain.items) |val| if (val.borrowed > 0) {
+    for (params, 0..) |param, j| {
+      if (j == mut_i or param.capture == .mut) continue;
+      const arg = slotValue(&frame[j]) orelse continue;
+      if (holdsBorrowed(arg, chain.items)) {
+        const copied = try self.ctx.values.copyBorrowed(arg);
+        copied.retain();
+        frame[j] = .{.value = copied};
+        arg.release();
+      }
+    }
+    break;
+  };
+
+  // make the chain unique.
+  chain.clearRetainingCapacity();
+  const slot = (
+    try self.walkPath(anchor.curPtr(), path, true, &chain)
+  ) orelse return try self.ctx.values.poison(expr.pos);
+  try self.makeUnique(slot);
+  try chain.append(alloc, slot.*);
+  const val = slot.*;
+  // the argument is coerced if its type does not match exactly. That is not
+  // observable, so it is treated like a temporary.
+  const target = self.ctx.types().expectedType(
+    try self.ctx.types().valueType(val), expr.expected_type);
+  if (!(try self.ctx.types().valueType(val)).eql(target)) {
+    return try self.bindTemporary(expr, borrowed);
+  }
+  for (chain.items) |item| {
+    item.borrow();
+    try borrowed.values.append(alloc, item);
+  }
+  return val;
+}
+
+fn bindTemporary(
+  self    : *Evaluator,
+  expr    : *model.Expression,
+  borrowed: *Borrowed,
+) !*model.Value {
+  const val = try self.evaluate(expr);
+  // the temporary is held by the borrow only.
+  val.borrow();
+  val.dropRef();
+  try borrowed.values.append(self.ctx.data.backing_allocator, val);
+  return val;
 }
 
 fn RetTypeForCtx(comptime ImplCtx: type) type {
@@ -188,8 +313,10 @@ fn callConstructor(
     callable.sig.parameters.len, false, null);
   defer self.resetStackFrame(&frame, callable.sig.parameters.len, false);
   defer releaseParameters(frame.? + 1, callable.sig.parameters);
+  var borrowed = Borrowed{};
+  defer borrowed.end(self.ctx.data.backing_allocator);
   if (try self.fillParameterStackFrame(
-    args, callable.sig.parameters, frame.? + 1)
+    args, callable.sig.parameters, frame.? + 1, &borrowed)
   ) {
     self.target_type = t;
     const ret = try target_impl(impl_ctx, pos, frame.? + 1);
@@ -235,8 +362,11 @@ fn evalExtFuncCall(
   defer self.resetStackFrame(
     &func.variables.cur_frame, func.variables.num_values, ef.ns_dependent);
   defer releaseParameters(frame_ptr, func.sig().parameters);
+  var borrowed = Borrowed{};
+  defer borrowed.end(self.ctx.data.backing_allocator);
   if (
-    try self.fillParameterStackFrame(args, func.sig().parameters, frame_ptr)
+    try self.fillParameterStackFrame(
+      args, func.sig().parameters, frame_ptr, &borrowed)
   ) {
     func.variables.cur_frame = target_frame;
     if (func.name) |fname| if (fname.parent_type) |ptype| {
@@ -264,8 +394,10 @@ fn evalHighlightCall(
   defer self.resetStackFrame(
     &func.variables.cur_frame, func.variables.num_values, false);
   defer releaseParameters(func.argStart(target_frame), func.sig().parameters);
+  var borrowed = Borrowed{};
+  defer borrowed.end(self.ctx.data.backing_allocator);
   if (try self.fillParameterStackFrame(
-      args, func.sig().parameters, func.argStart(target_frame))) {
+      args, func.sig().parameters, func.argStart(target_frame), &borrowed)) {
     func.variables.cur_frame = target_frame;
     var code = target_frame[3].value.data.text.content;
     const proc = highlight.Syntax.Processor.create(
@@ -337,9 +469,11 @@ fn evalCall(
           // has been evaluated, which increased its reference counter.
           defer releaseFrame(
             target_frame, fr.func.variables.num_values, fr.func.sig().parameters);
+          var borrowed = Borrowed{};
+          defer borrowed.end(self.ctx.data.backing_allocator);
           if (try self.fillParameterStackFrame(
               call.exprs, fr.func.sig().parameters,
-              fr.func.argStart(target_frame))) {
+              fr.func.argStart(target_frame), &borrowed)) {
             fr.func.variables.cur_frame = target_frame;
             const val = try self.evaluate(nf.body);
             return switch (@TypeOf(impl_ctx)) {
@@ -369,9 +503,12 @@ fn evalCall(
             defer self.resetStackFrame(
               &frame, rec.constructor.sig.parameters.len, false);
             defer releaseParameters(frame.? + 1, rec.constructor.sig.parameters);
+            var borrowed = Borrowed{};
+            defer borrowed.end(self.ctx.data.backing_allocator);
             if (
               try self.fillParameterStackFrame(
-                call.exprs, rec.constructor.sig.parameters, frame.? + 1)
+                call.exprs, rec.constructor.sig.parameters, frame.? + 1,
+                &borrowed)
             ) {
               const ret = try self.ctx.values.record(call.expr().pos, rec);
               const first_value = frame.? + 1;
@@ -461,14 +598,18 @@ fn makeUnique(self: *Evaluator, slot: **model.Value) !void {
 /// true, the value is to be mutated, so every value along the path is made
 /// unique (copy-on-write), and the returned slot lies in an unshared value.
 fn walkPath(
-           self  : *Evaluator,
-           base  : **model.Value,
-           path  : []const model.Expression.Access.PathItem,
-  comptime mutate: bool,
+           self   : *Evaluator,
+           base   : **model.Value,
+           path   : []const model.Expression.Access.PathItem,
+  comptime mutate : bool,
+           collect: ?*std.ArrayList(*model.Value),
 ) !?**model.Value {
   var cur = base;
   for (path) |item| {
     if (mutate) try self.makeUnique(cur);
+    if (collect) |list| {
+      try list.append(self.ctx.data.backing_allocator, cur.*);
+    }
     switch (item) {
     .field     => |field| {
       const rval = &cur.*.data.record;
@@ -498,6 +639,9 @@ fn walkPath(
     }
     }
   }
+  if (collect) |list| {
+    if (!mutate) try list.append(self.ctx.data.backing_allocator, cur.*);
+  }
   return cur;
 }
 
@@ -508,7 +652,7 @@ fn evalAccess(
   var cur = try self.evaluate(access.subject);
   defer cur.release();
   const res = (
-    try self.walkPath(&cur, access.path, false)
+    try self.walkPath(&cur, access.path, false, null)
   ) orelse return try self.ctx.values.poison(access.expr().pos);
   // the result is owned. The subject is released only afterwards since it may
   // be the only holder of the result.
@@ -526,7 +670,7 @@ fn evalAssignment(
   var cur_ptr = ass.target.curPtr();
   if (ass.path.len > 0) {
     cur_ptr = (
-      try self.walkPath(cur_ptr, ass.path, true)
+      try self.walkPath(cur_ptr, ass.path, true, null)
     ) orelse {
       new_val.release();
       return try self.ctx.values.poison(ass.expr().pos);
