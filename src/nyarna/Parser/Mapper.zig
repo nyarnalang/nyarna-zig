@@ -392,11 +392,19 @@ pub const ToSignature = struct {
           ).value());
         },
         else => {
+          // the type of a `{mut}` argument must be known before it is
+          // associated since association replaces its expected type.
+          const orig_type = if (param.capture == .mut) (
+            try self.intpr.probeType(content, .{.kind = .intermediate}, false)
+          ) else null;
           if (
             try self.intpr.associate(
               content, target_spec, .{.kind = .intermediate})
           ) |expr| {
             content.data = .{.expression = expr};
+            if (param.capture == .mut) {
+              try self.intpr.checkMutArgument(content, target_spec, orig_type);
+            }
           }
           break :blk content;
         }

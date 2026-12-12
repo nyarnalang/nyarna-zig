@@ -14,7 +14,7 @@ pub const LexerError = enum {
 
 pub const GenericParserError = enum {
   NamedArgumentInAssignment, MissingBlockNameEnd, NonLocationFlag,
-  NoGetter, NoSetter, UserAccessorInMutChain, AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
+  NoGetter, NoSetter, MutArgumentNotAPlace, AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
   AccessorWrongThisType, AccessorWrongThisMutability,
   AccessorParametersMismatch, AccessorValueTypeMismatch,
   NonDefinitionFlag, BlockHeaderNotAllowedForDefinition, MissingSymbolName,
@@ -175,6 +175,8 @@ pub const TypeError = enum {
    VarargsRequiresList,
    /// gives one type.
    MutRequiresMutable,
+   /// gives two types: first the one currently given, then the expected one.
+   MutArgumentTypeMismatch,
    /// gives two types: first the one currently given, then the previous one.
    TypesNotDisjoint,
    /// gives two types: first the one currently given, then the previous one.

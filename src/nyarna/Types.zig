@@ -25,8 +25,9 @@
 
 const std = @import("std");
 
-const nyarna  = @import("../nyarna.zig");
-const unicode = @import("unicode.zig");
+const Accessors = @import("Interpreter/Accessors.zig");
+const nyarna    = @import("../nyarna.zig");
+const unicode   = @import("unicode.zig");
 
 const model   = nyarna.model;
 
@@ -334,6 +335,12 @@ prototype_syms: struct {
 /// subject type.
 instance_syms: std.HashMapUnmanaged(
   model.Type, *syms.InstanceSyms, model.Type.HashContext,
+  std.hash_map.default_max_load_percentage,
+) = .{},
+/// the accessors (`{getter}` and `{setter}`) declared in the namespaces of
+/// types. Accessors of prototype instances are found via their InstanceSyms.
+accessor_pairs: std.HashMapUnmanaged(
+  model.Type, Accessors.Pair, model.Type.HashContext,
   std.hash_map.default_max_load_percentage,
 ) = .{},
 /// set to true if we're currently instantiating instance symbols.
@@ -1362,6 +1369,28 @@ pub fn dimensionOf(t: model.Type) ?*const model.Type.Dimension {
     },
     .structural => null,
   };
+}
+
+/// remembers the accessor `sym` of the type `t`.
+pub fn registerAccessor(
+  self: *Self,
+  t   : model.Type,
+  sym : *model.Symbol,
+) !void {
+  const res = try self.accessor_pairs.getOrPut(self.allocator, t);
+  if (!res.found_existing) res.value_ptr.* = .{};
+  res.value_ptr.slot(sym.accessor).* = sym;
+}
+
+/// returns the accessors of the given type.
+pub fn accessorsOf(
+  self: *Self,
+  ctx : nyarna.Context,
+  t   : model.Type,
+) !Accessors.Pair {
+  if (self.accessor_pairs.get(t)) |pair| return pair;
+  if (try self.instanceSymsOf(t)) |isyms| return try isyms.accessors(ctx);
+  return .{};
 }
 
 /// returns the prototype of which the given type is an instance, or null if the

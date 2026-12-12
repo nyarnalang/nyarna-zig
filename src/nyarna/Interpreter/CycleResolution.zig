@@ -1052,7 +1052,7 @@ fn registerAccessors(
     const sym = ns_data.data.get(def.name.content) orelse continue;
     if (sym.data == .poison) continue;
     sym.accessor = kind;
-    self.intpr.registerAccessor(ns_data, t, sym, pos);
+    try self.intpr.registerAccessor(ns_data, t, sym, pos);
   }
 }
 

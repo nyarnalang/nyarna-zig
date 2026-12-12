@@ -1,0 +1,28 @@
+=== Mut Getter Without Setter
+--- input
+\declare:
+  Getonly = \Record:
+    a: \List(\Text)
+  \end(Record)
+  fill = \func:
+    l: \List(\Text) {mut}
+  :body:
+  \end(func)
+\end(declare)
+
+\declare(\Getonly):
+  item {getter} = \func:
+    this: \Getonly
+    index: \Integer
+  :body:
+    \this::a
+  \end(func)
+\end(declare)
+
+\var:
+  g = \Getonly(\List(\Text)(a))
+\end(var)
+
+\fill(\g[1])
+--- errors:document
+26:7 - 26:12 NoSetter

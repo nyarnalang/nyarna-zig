@@ -337,7 +337,10 @@ fn registerImported(
       if (slot.*) |prev| {
         self.ctx.logger.DuplicateAccessor(
           sym.name, sym.defined_at, prev.defined_at);
-      } else slot.* = sym;
+      } else {
+        slot.* = sym;
+        if (sym.parent_type) |t| try self.ctx.types().registerAccessor(t, sym);
+      }
     }
   }
 }
@@ -352,7 +355,7 @@ pub fn registerAccessor(
   t   : model.Type,
   sym : *model.Symbol,
   pos : model.Position,
-) void {
+) !void {
   const kind = sym.accessor;
   const slot = ns.accessors.slot(kind);
   if (slot.*) |prev| {
@@ -367,6 +370,7 @@ pub fn registerAccessor(
     return;
   }
   slot.* = sym;
+  try self.ctx.types().registerAccessor(t, sym);
 }
 
 /// establishes relationships exported by another module.
@@ -755,6 +759,35 @@ fn tryInterpretSymref(
   }
 }
 
+/// checks the argument for a `{mut}` parameter: the argument must denote a place
+/// (a variable, field or index) so that mutations are observable after the
+/// call, and its type must be exactly the type of the parameter. If not, an
+/// error is logged and the argument is replaced by poison.
+pub fn checkMutArgument(
+  self     : *Interpreter,
+  node     : *model.Node,
+  spec     : model.SpecType,
+  orig_type: ?model.Type,
+) !void {
+  const expr = node.data.expression;
+  if (expr.expected_type.isNamed(.poison)) return;
+  const ok = if (nyarna.Evaluator.isChain(expr)) blk: {
+    if (orig_type) |ot| if (!ot.eql(spec.t) and !ot.isNamed(.poison)) {
+      self.ctx.logger.MutArgumentTypeMismatch(
+        &.{ot.at(node.pos), spec});
+      break :blk false;
+    };
+    break :blk true;
+  } else blk: {
+    self.ctx.logger.MutArgumentNotAPlace(node.pos);
+    break :blk false;
+  };
+  if (!ok) {
+    node.data = .{.expression = try self.ctx.createValueExpr(
+      try self.ctx.values.poison(node.pos))};
+  }
+}
+
 fn tryInterpretCall(
   self : *Interpreter,
   rc   : *model.Node.ResolvedCall,
@@ -779,13 +812,22 @@ fn tryInterpretCall(
   // originate from calls of compile-time functions.
   for (rc.args, 0..) |*arg, i| {
     if (arg.*.data != .expression) {
+      const param = &rc.sig.parameters[i];
+      // the type of a `{mut}` argument must be known before it is associated
+      // since association replaces its expected type.
+      const orig_type = if (param.capture == .mut) (
+        try self.probeType(arg.*, arg_stage, false)
+      ) else null;
       arg.*.data = if (
-        try self.associate(arg.*, rc.sig.parameters[i].spec, arg_stage)
+        try self.associate(arg.*, param.spec, arg_stage)
       ) |e| .{.expression = e}
       else {
         args_failed_to_interpret = true;
         continue;
       };
+      if (param.capture == .mut) {
+        try self.checkMutArgument(arg.*, param.spec, orig_type);
+      }
     }
   }
 

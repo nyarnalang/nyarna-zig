@@ -1,0 +1,29 @@
+=== Mut Argument Errors
+--- input
+\declare:
+  fill = \func:
+    l: \List(\Integer) {mut}
+  :body:
+  \end(func)
+  Box = \Record:
+    a: \List(\Integer)
+  \end(Record)
+\end(declare)
+
+\var:
+  n = \List(\Natural)(1)
+  i = \List(\Integer)(1)
+  b = \Box(\List(\Integer)(2))
+\end(var)
+
+\fill(\List(\Integer)(1))
+\fill(\n)
+\fill(\Box(\List(\Integer)(3))::a)
+\fill(\i)
+\fill(\b::a)
+--- errors:expr
+19:7 - 19:25 MutArgumentNotAPlace
+20:7 - 20:9 MutArgumentTypeMismatch
+  main = List<Natural>
+  other = input(5:8) List<Integer>
+21:7 - 21:34 MutArgumentNotAPlace

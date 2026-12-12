@@ -421,6 +421,16 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .VarargsRequiresList => {
           self.renderError("`varargs` requires list type, got '{f}'", .{main});
         },
+        .MutArgumentTypeMismatch => {
+          self.renderError(
+            "argument for `mut` parameter must have exactly the type " ++
+            "of the parameter: got '{f}'", .{main});
+          const spec = types[1].t.formatter();
+          self.writer.print(
+            "  {f} specified type: {f}\n",
+            .{types[1].pos.startFormatter(), spec}
+          ) catch unreachable;
+        },
         .MutRequiresMutable => {
           self.renderError(
             "`mut` requires mutable type " ++

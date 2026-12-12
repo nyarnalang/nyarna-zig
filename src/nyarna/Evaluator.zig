@@ -115,15 +115,114 @@ pub fn resetStackFrame(
 }
 
 /// the values that are `borrowed` by a call, because they are in the chain of
-/// the argument given to its `{mut}` parameter. Must be ended after the call.
+/// the argument given to its `{mut}` parameter. Also holds the steps of the
+/// chain that go through user-defined accessors, which must be written back
+/// after the call. Must be ended after the call.
 pub const Borrowed = struct {
-  values: std.ArrayList(*model.Value) = .empty,
+  /// a step of the chain through a user-defined `{getter}`. The result of the
+  /// getter is held by `cell` and may be mutated by the call. Afterwards, the
+  /// `{setter}` is called to write the value back.
+  const Step = struct {
+    setter: *model.Function,
+    parent: *model.Value,
+    /// the index arguments given to the getter and to be given to the setter.
+    args  : []*model.Value,
+    cell  : **model.Value,
+  };
 
-  pub fn end(self: *Borrowed, allocator: std.mem.Allocator) void {
+  values: std.ArrayList(*model.Value) = .empty,
+  steps : std.ArrayList(Step) = .empty,
+  /// index arguments, which are released at the end.
+  owned : std.ArrayList(*model.Value) = .empty,
+  arena : ?std.heap.ArenaAllocator = null,
+
+  fn allocator(self: *Borrowed, backing: std.mem.Allocator) std.mem.Allocator {
+    if (self.arena == null) self.arena = std.heap.ArenaAllocator.init(backing);
+    return self.arena.?.allocator();
+  }
+
+  /// writes the values back via the user-defined setters, bottom-up. Must be
+  /// called after a successful call, before `release()`.
+  pub fn finish(self: *Borrowed, eval: *Evaluator) nyarna.Error!void {
+    var i = self.steps.items.len;
+    while (i > 0) {
+      i -= 1;
+      try eval.applySetter(self, self.steps.items[i]);
+    }
+  }
+
+  /// ends the borrows and releases everything.
+  pub fn release(self: *Borrowed, eval: *Evaluator) void {
+    const backing = eval.ctx.data.backing_allocator;
     for (self.values.items) |val| val.unborrow();
-    self.values.deinit(allocator);
+    for (self.steps.items) |step| step.cell.*.release();
+    for (self.owned.items) |val| val.release();
+    self.values.deinit(backing);
+    self.steps.deinit(backing);
+    self.owned.deinit(backing);
+    if (self.arena) |*arena| arena.deinit();
   }
 };
+
+/// calls the given function with the given values as arguments. Returns the
+/// owned result.
+fn callWithValues(
+  self    : *Evaluator,
+  borrowed: *Borrowed,
+  func    : *model.Function,
+  values  : []const *model.Value,
+) !*model.Value {
+  const arena = borrowed.allocator(self.ctx.data.backing_allocator);
+  const exprs = try arena.alloc(*model.Expression, values.len);
+  const saved = try arena.alloc(bool, values.len);
+  for (values, 0..) |val, i| {
+    // the values are not constants. Evaluating them must not give them a base
+    // reference.
+    saved[i] = val.constant;
+    val.constant = true;
+    const expr = try arena.create(model.Expression);
+    expr.* = .{
+      .pos           = val.origin,
+      .data          = .{.value = val},
+      .expected_type = try self.ctx.types().valueType(val),
+    };
+    exprs[i] = expr;
+  }
+  defer for (values, 0..) |val, i| {
+    val.constant = saved[i];
+  };
+  const pos = if (values.len > 0) values[0].origin else model.Position.intrinsic();
+  const fval = try arena.create(model.Value);
+  fval.* = .{.origin = pos, .data = .{.funcref = .{.func = func}}};
+  const target = try arena.create(model.Expression);
+  target.* = .{
+    .pos           = pos,
+    .data          = .{.value = fval},
+    .expected_type = func.callable.typedef(),
+  };
+  const call = try arena.create(model.Expression);
+  call.* = .{
+    .pos  = pos,
+    .data = .{.call = .{.ns = 0, .target = target, .exprs = exprs}},
+    .expected_type = func.sig().returns,
+  };
+  return try self.evalCall(self, &call.data.call);
+}
+
+/// calls the setter that writes back the child of a user-defined getter.
+fn applySetter(
+  self    : *Evaluator,
+  borrowed: *Borrowed,
+  step    : Borrowed.Step,
+) !void {
+  const arena = borrowed.allocator(self.ctx.data.backing_allocator);
+  const values = try arena.alloc(*model.Value, step.args.len + 2);
+  values[0] = step.parent;
+  @memcpy(values[1..1 + step.args.len], step.args);
+  values[values.len - 1] = step.cell.*;
+  const result = try self.callWithValues(borrowed, step.setter, values);
+  result.release();
+}
 
 pub fn fillParameterStackFrame(
   self    : *Evaluator,
@@ -186,20 +285,15 @@ fn bindMutArgument(
   borrowed: *Borrowed,
 ) !*model.Value {
   const alloc = self.ctx.data.backing_allocator;
-  if (!isChain(expr)) {
-    if (isUserGetterCall(expr)) {
-      // the value would be mutated, but the mutation cannot be written back.
-      self.ctx.logger.UserAccessorInMutChain(expr.pos);
-      return try self.ctx.values.poison(expr.pos);
-    }
-    return try self.bindTemporary(expr, borrowed);
-  }
+  if (!isChain(expr)) return try self.bindTemporary(expr, borrowed);
 
-  // determine the chain. This does not change anything.
+  // determine the chain. This does not change anything. The part of the chain
+  // behind a user-defined getter cannot be determined without calling it, so
+  // it is not considered.
   var chain: std.ArrayList(*model.Value) = .empty;
   defer chain.deinit(alloc);
   const first_slot = (
-    try self.chainSlot(expr, false, &chain)
+    try self.chainSlot(lowestUserParent(expr) orelse expr, false, &chain, null)
   ) orelse return try self.ctx.values.poison(expr.pos);
   try chain.append(alloc, first_slot.*);
   // a value that is borrowed by an enclosing call may be held by other
@@ -221,7 +315,7 @@ fn bindMutArgument(
   // make the chain unique.
   chain.clearRetainingCapacity();
   const slot = (
-    try self.chainSlot(expr, true, &chain)
+    try self.chainSlot(expr, true, &chain, borrowed)
   ) orelse return try self.ctx.values.poison(expr.pos);
   try self.makeUnique(slot);
   try chain.append(alloc, slot.*);
@@ -309,13 +403,14 @@ fn callConstructor(
   defer self.resetStackFrame(&frame, callable.sig.parameters.len, false);
   defer releaseParameters(frame.? + 1, callable.sig.parameters);
   var borrowed = Borrowed{};
-  defer borrowed.end(self.ctx.data.backing_allocator);
+  defer borrowed.release(self);
   if (try self.fillParameterStackFrame(
     args, callable.sig.parameters, frame.? + 1, &borrowed)
   ) {
     self.target_type = t;
     const ret = try target_impl(impl_ctx, pos, frame.? + 1);
     ownResult(impl_ctx, ret);
+    try borrowed.finish(self);
     return ret;
    } else {
     return poison(impl_ctx, pos);
@@ -358,7 +453,7 @@ fn evalExtFuncCall(
     &func.variables.cur_frame, func.variables.num_values, ef.ns_dependent);
   defer releaseParameters(frame_ptr, func.sig().parameters);
   var borrowed = Borrowed{};
-  defer borrowed.end(self.ctx.data.backing_allocator);
+  defer borrowed.release(self);
   if (
     try self.fillParameterStackFrame(
       args, func.sig().parameters, frame_ptr, &borrowed)
@@ -369,6 +464,7 @@ fn evalExtFuncCall(
     };
     const ret = try target_impl(impl_ctx, pos, func.argStart(target_frame));
     ownResult(impl_ctx, ret);
+    try borrowed.finish(self);
     return ret;
   } else {
     // required for resetStackFrame to work properly
@@ -390,7 +486,7 @@ fn evalHighlightCall(
     &func.variables.cur_frame, func.variables.num_values, false);
   defer releaseParameters(func.argStart(target_frame), func.sig().parameters);
   var borrowed = Borrowed{};
-  defer borrowed.end(self.ctx.data.backing_allocator);
+  defer borrowed.release(self);
   if (try self.fillParameterStackFrame(
       args, func.sig().parameters, func.argStart(target_frame), &borrowed)) {
     func.variables.cur_frame = target_frame;
@@ -465,12 +561,13 @@ fn evalCall(
           defer releaseFrame(
             target_frame, fr.func.variables.num_values, fr.func.sig().parameters);
           var borrowed = Borrowed{};
-          defer borrowed.end(self.ctx.data.backing_allocator);
+          defer borrowed.release(self);
           if (try self.fillParameterStackFrame(
               call.exprs, fr.func.sig().parameters,
               fr.func.argStart(target_frame), &borrowed)) {
             fr.func.variables.cur_frame = target_frame;
             const val = try self.evaluate(nf.body);
+            try borrowed.finish(self);
             return switch (@TypeOf(impl_ctx)) {
               *Evaluator => val,
               *Interpreter => val.data.ast.root,
@@ -499,7 +596,7 @@ fn evalCall(
               &frame, rec.constructor.sig.parameters.len, false);
             defer releaseParameters(frame.? + 1, rec.constructor.sig.parameters);
             var borrowed = Borrowed{};
-            defer borrowed.end(self.ctx.data.backing_allocator);
+            defer borrowed.release(self);
             if (
               try self.fillParameterStackFrame(
                 call.exprs, rec.constructor.sig.parameters, frame.? + 1,
@@ -512,6 +609,7 @@ fn evalCall(
                 field.*.retain();
               }
               ret.value().retain();
+              try borrowed.finish(self);
               return ret.value();
             } else return poison(impl_ctx, call.expr().pos);
           },
@@ -623,85 +721,94 @@ fn walkPath(
   return cur;
 }
 
-/// whether the call is a call of a `{getter}` that is implemented natively
-/// for lists, concats and hashmaps. Their values can be accessed as slots.
-fn isBuiltinGetterCall(call: *const model.Expression.Call) bool {
-  if (call.exprs.len != 2) return false;
+/// returns the function if the call is a call of a `{getter}` accessor.
+fn getterOf(call: *const model.Expression.Call) ?*model.Function {
+  if (call.exprs.len == 0) return null;
   const func = switch (call.target.data) {
     .value => |val| switch (val.data) {
       .funcref => |fr| fr.func,
-      else => return false,
+      else => return null,
     },
-    else => return false,
+    else => return null,
   };
-  const sym = func.name orelse return false;
-  if (sym.accessor != .getter or func.data != .ext) return false;
-  return switch (sym.parent_type orelse return false) {
+  const sym = func.name orelse return null;
+  return if (sym.accessor == .getter) func else null;
+}
+
+/// whether the call is a call of a `{getter}` that is implemented natively
+/// for lists, concats, sequences and hashmaps. Their values can be accessed as
+/// slots.
+fn isBuiltinGetterCall(call: *const model.Expression.Call) bool {
+  const func = getterOf(call) orelse return false;
+  if (call.exprs.len != 2 or func.data != .ext) return false;
+  return switch (func.name.?.parent_type orelse return false) {
     .structural => |strct| switch (strct.*) {
-      .list, .concat, .hashmap => true,
+      .list, .concat, .hashmap, .sequence => true,
       else => false,
     },
     else => false,
   };
 }
 
-/// whether the expression is a chain of field accesses and builtin indexing
-/// that is anchored on a variable, i.e. denotes a place that can be mutated.
-fn isChain(expr: *const model.Expression) bool {
+/// whether the expression is a chain of field accesses and indexing that is
+/// anchored on a variable, i.e. denotes a place that can be mutated.
+pub fn isChain(expr: *const model.Expression) bool {
   return switch (expr.data) {
     .var_retrieval => true,
     .access        => |a| isChain(a.subject),
-    .call          => |*c| isBuiltinGetterCall(c) and isChain(c.exprs[0]),
+    .call          => |*c| getterOf(c) != null and isChain(c.exprs[0]),
     else           => false,
   };
 }
 
-/// whether the expression is a call to a `{getter}` that is not builtin, so it
-/// cannot be used as a place that is mutated.
-fn isUserGetterCall(expr: *const model.Expression) bool {
-  return switch (expr.data) {
-    .access => |a| isUserGetterCall(a.subject),
-    .call   => |*c| blk: {
-      if (c.exprs.len == 0) break :blk false;
-      const func = switch (c.target.data) {
-        .value => |val| switch (val.data) {
-          .funcref => |fr| fr.func,
-          else => break :blk false,
-        },
-        else => break :blk false,
-      };
-      const sym = func.name orelse break :blk false;
-      break :blk (sym.accessor == .getter and !isBuiltinGetterCall(c)) or
-        isUserGetterCall(c.exprs[0]);
+/// returns the expression that is the subject of the first user-defined getter
+/// in the chain (counted from the variable the chain is anchored on), or null
+/// if there is none.
+fn lowestUserParent(expr: *const model.Expression) ?*model.Expression {
+  switch (expr.data) {
+    .access => |a| return lowestUserParent(a.subject),
+    .call   => |*c| {
+      if (c.exprs.len == 0) return null;
+      return lowestUserParent(c.exprs[0]) orelse (
+        if (getterOf(c) != null and !isBuiltinGetterCall(c)) c.exprs[0]
+        else null
+      );
     },
-    else => false,
-  };
+    else => return null,
+  }
 }
 
 /// returns the slot of the value denoted by the chain. If `mutate` is true, all
 /// values on the way to the slot are made unique. `collect` is handled like in
 /// `walkPath`. returns null (after logging an error) if an index is invalid.
+/// If `mutate` is true, `borrowed` must be given, which receives the steps
+/// through user-defined accessors. Otherwise, the chain must not contain such.
 fn chainSlot(
-           self   : *Evaluator,
-           expr   : *model.Expression,
-  comptime mutate : bool,
-           collect: ?*std.ArrayList(*model.Value),
+           self    : *Evaluator,
+           expr    : *model.Expression,
+  comptime mutate  : bool,
+           collect : ?*std.ArrayList(*model.Value),
+           borrowed: ?*Borrowed,
 ) nyarna.Error!?**model.Value {
   switch (expr.data) {
     .var_retrieval => |*retr| return retr.variable.curPtr(),
     .access => |*access| {
       const base = (
-        try self.chainSlot(access.subject, mutate, collect)
+        try self.chainSlot(access.subject, mutate, collect, borrowed)
       ) orelse return null;
       return try self.walkPath(base, access.path, mutate, collect);
     },
     .call => |*call| {
       const parent = (
-        try self.chainSlot(call.exprs[0], mutate, collect)
+        try self.chainSlot(call.exprs[0], mutate, collect, borrowed)
       ) orelse return null;
       if (mutate) try self.makeUnique(parent);
       if (collect) |list| {
         try list.append(self.ctx.data.backing_allocator, parent.*);
+      }
+      if (!isBuiltinGetterCall(call)) {
+        if (!mutate) unreachable;
+        return try self.userGetterStep(call, parent, borrowed.?);
       }
       const index = try self.evaluate(call.exprs[1]);
       defer index.release();
@@ -711,6 +818,11 @@ fn chainSlot(
         },
         .list => |*lst| {
           if (try self.checkRange(index, lst)) |i| return &lst.content.items[i];
+        },
+        .seq => |*seq| {
+          if (try self.checkRange(index, seq)) |i| {
+            return &seq.content.items[i].content;
+          }
         },
         .hashmap => |*map| {
           if (map.items.getPtr(index)) |slot| return slot;
@@ -722,6 +834,45 @@ fn chainSlot(
     },
     else => unreachable,
   }
+}
+
+/// calls the user-defined getter for a chain that is to be mutated. The result
+/// is held by a cell that serves as slot for the rest of the chain. The
+/// setter is registered to be called after the call that gets the chain.
+fn userGetterStep(
+  self    : *Evaluator,
+  call    : *model.Expression.Call,
+  parent  : **model.Value,
+  borrowed: *Borrowed,
+) nyarna.Error!?**model.Value {
+  const getter = getterOf(call).?;
+  const accessors = try self.ctx.types().accessorsOf(
+    self.ctx, getter.name.?.parent_type.?);
+  const setter_sym = accessors.setter orelse {
+    self.ctx.logger.NoSetter(call.expr().pos);
+    return null;
+  };
+  const arena = borrowed.allocator(self.ctx.data.backing_allocator);
+  const backing = self.ctx.data.backing_allocator;
+  const args = try arena.alloc(*model.Value, call.exprs.len - 1);
+  for (call.exprs[1..], 0..) |arg_expr, i| {
+    args[i] = try self.evaluate(arg_expr);
+    try borrowed.owned.append(backing, args[i]);
+  }
+  const values = try arena.alloc(*model.Value, args.len + 1);
+  values[0] = parent.*;
+  @memcpy(values[1..], args);
+  const result = try self.callWithValues(borrowed, getter, values);
+  // the cell takes over the reference of the result.
+  const cell = try arena.create(*model.Value);
+  cell.* = result;
+  try borrowed.steps.append(backing, .{
+    .setter = setter_sym.data.func,
+    .parent = parent.*,
+    .args   = args,
+    .cell   = cell,
+  });
+  return cell;
 }
 
 fn evalAccess(
