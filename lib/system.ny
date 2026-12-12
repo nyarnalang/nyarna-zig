@@ -36,40 +36,34 @@
 \predefine(Ast, FrameRoot, HashMap, List, Optional, Type, keyword)
 
 \magic:
-  declare = \keyword:
-    namespace: \Optional(\Type)
-    public   : \Optional(\Ast) {primary}:<syntax definitions>
-    private  : \Optional(\Ast) {}:<syntax definitions>
-    relations: \Optional(\Ast) {}:<syntax relations>
-  \end(keyword)
+  declare = \keyword[
+    namespace: \Optional(\Type);
+    public   : \Optional(\Ast) {primary}:<syntax definitions>;
+    private  : \Optional(\Ast) {}:<syntax definitions>;
+    relations: \Optional(\Ast) {}:<syntax relations>;
+  ]
 
-  func = \keyword:
-    return: \Optional(\Ast)
-    params: \Optional(\Ast) {primary}:<syntax locations>
-    body  : \FrameRoot
-  \end(keyword)
+  func = \keyword[
+    return: \Optional(\Ast);
+    params: \Optional(\Ast) {primary}:<syntax locations>;
+    body  : \FrameRoot;
+  ]
 
-  import = \keyword:
-    locator: \Ast
-  \end(keyword)
+  import = \keyword[locator: \Ast]
 
-  var = \keyword:
-    defs: \Ast {primary}:<syntax locations>
-  \end(keyword)
+  var = \keyword[defs: \Ast {primary}:<syntax locations>]
 \end(magic)
 
 # These symbols are defined in an initial declare block so that their block
 # configurations are available in the following declare block.
 \declare:
   Ast = \unique()
-  keyword = \keyword:
-    params: \Ast {primary}:<syntax locations>
-  \end(keyword)
+  keyword = \keyword[params: \Ast {primary}:<syntax locations>]
 
-  builtin = \keyword:
-    return: \Ast
-    params: \Ast {primary}:<syntax locations>
-  \end(keyword)
+  builtin = \keyword[
+    return: \Ast;
+    params: \Ast {primary}:<syntax locations>;
+  ]
 \end(declare)
 
 \declare:
@@ -195,83 +189,79 @@
     input: \Literal {primary}
   \end(prototype)
 
-  library    = \keyword:
+  library    = \keyword[
     options: \Optional(\Ast) {primary}:<syntax locations>
-  \end(keyword)
+  ]
 
-  standalone = \keyword:
-    options: \Optional(\Ast) {primary}:<syntax locations>
-    params : \Optional(\Ast) {}:<syntax locations>
-    schema : \Optional(\Ast)
-  \end(keyword)
+  standalone = \keyword[
+    options: \Optional(\Ast) {primary}:<syntax locations>;
+    params : \Optional(\Ast) {}:<syntax locations>;
+    schema : \Optional(\Ast);
+  ]
 
-  fragment = \keyword:
-    root   : \Ast
-    options: \Optional(\Ast) {primary}:<syntax locations>
-    params : \Optional(\Ast) {}:<syntax locations>
-  \end(keyword)
+  fragment = \keyword[
+    root   : \Ast;
+    options: \Optional(\Ast) {primary}:<syntax locations>;
+    params : \Optional(\Ast) {}:<syntax locations>;
+  ]
 
-  if = \keyword:
-    condition: \Ast
-    then     : \Ast            {primary}
-    else     : \Optional(\Ast)
-  \end(keyword)
+  if = \keyword[
+    condition: \Ast;
+    then     : \Ast            {primary};
+    else     : \Optional(\Ast);
+  ]
 
-  map = \keyword:
-    input    : \Ast            {primary}
-    func     : \Optional(\Ast)
-    collector: \Optional(\Ast)
-  \end(keyword)
+  map = \keyword[
+    input    : \Ast            {primary};
+    func     : \Optional(\Ast);
+    collector: \Optional(\Ast);
+  ]
 
-  for = \keyword:
-    input    : \Ast
-    collector: \Optional(\Ast)
-    body     : \FrameRoot      {primary}
-  \end(keyword)
+  for = \keyword[
+    input    : \Ast;
+    collector: \Optional(\Ast);
+    body     : \FrameRoot      {primary};
+  ]
 
-  unroll = \keyword:
-    input    : \Ast
-    collector: \Optional(\Ast)
-    body     : \Ast {primary}:<fullast>
-  \end(keyword)
+  unroll = \keyword[
+    input    : \Ast;
+    collector: \Optional(\Ast);
+    body     : \Ast            {primary}:<fullast>;
+  ]
 
-  match = \keyword:
-    subject: \Ast
+  match = \keyword[
+    subject: \Ast;
+    cases: \HashMap(\Type, \FrameRoot) {primary, varmap};
+  ]
+
+  matcher = \keyword[
     cases: \HashMap(\Type, \FrameRoot) {primary, varmap}
-  \end(keyword)
-
-  matcher = \keyword:
-    cases: \HashMap(\Type, \FrameRoot) {primary, varmap}
-  \end(keyword)
+  ]
 
   # adds values of the same dimension. The result has that dimension, or is of
   # the expected Numeric type if that is based on the dimension. It is an error
   # if the dimensions of the operands differ. Literals without a suffix have
   # the dimension Number.
-  add = \keyword:
-    summands: \List(\Ast) {varargs}
-  \end(keyword)
+  add = \keyword[summands: \List(\Ast) {varargs}]
 
   # subtracts values of the same dimension, see `add`.
-  sub = \keyword:
-    minuend, subtrahend: \Ast
-  \end(keyword)
+  sub = \keyword[minuend, subtrahend: \Ast]
 
   # multiplies values of possibly different dimensions. The result's dimension
   # is calculated from the relationships between the factors' dimensions.
   # `exp` and `rounding` are forwarded to `scale` of the result.
-  mult = \keyword:
-    factors      : \List(\Ast) {varargs}
-    exp, rounding: \Optional(\Ast)
-  \end(keyword)
+  mult = \keyword[
+    factors      : \List(\Ast) {varargs};
+    exp, rounding: \Optional(\Ast);
+  ]
 
   # divides values of possibly different dimensions. The result's dimension is
   # calculated from the relationship between the operands' dimensions.
   # `exp` and `rounding` are forwarded to `scale` of the result.
-  div = \keyword:
-    numerator, denominator: \Ast
-    exp, rounding         : \Optional(\Ast)
-  \end(keyword)
+  div = \keyword[
+    numerator, denominator: \Ast;
+    exp, rounding         : \Optional(\Ast);
+  ]
 
   Bool = \Enum(false, true)
   RoundingPolicy = \Enum(
@@ -293,9 +283,7 @@
   Identifier = \Textual(cats = L, Nd, include = _)
   OutputName = \Textual(cats = L, Nd, include = \ /-_.!~*'\(\))
 
-  block = \keyword:
-    content: \Ast {primary}
-  \end(keyword)
+  block = \keyword[content: \Ast {primary}]
 
   # Returns a callable that can syntax highlight input of the given syntax.
   # The returned callable has the following signature:
@@ -331,181 +319,126 @@
   # enum of the suffixes of this dimension and its inverse.
   Suffix  = \builtinType(\Enum)
 
-  add = \builtin(return=\This):
-    values: \List(\This) {varargs}
-  \end(builtin)
-  sub = \builtin(return=\This):
-    minuend, subtrahend: \This
-  \end(builtin)
+  add = \builtin(return=\This)[values: \List(\This) {varargs}]
+  sub = \builtin(return=\This)[minuend, subtrahend: \This]
   # multiplies the base value with each of the factors. If `exp` is given, or
   # the result is of a decimal Numeric type, the result is rounded via
   # `rounding` (default: the Numeric type's rounding, else halfEven). The
   # result keeps the unit of `base` if it has the result's dimension.
-  scale = \builtin(return=\This):
-    base    : \This
-    factors : \List(\Number) {varargs}
-    exp     : \Optional(\Exp)
-    rounding: \Optional(\RoundingPolicy)
-  \end(builtin)
+  scale = \builtin(return=\This)[
+    base    : \This;
+    factors : \List(\Number) {varargs};
+    exp     : \Optional(\Exp);
+    rounding: \Optional(\RoundingPolicy);
+  ]
   # the reciprocal of the value. Keeps the value's unit, which will then be in
   # the denominator.
-  invert = \builtin(return=\Inverse):
-    value: \This
-  \end(builtin)
-  lt = \builtin(return=\Bool):
-    left, right: \This
-  \end(builtin)
-  gt = \builtin(return=\Bool):
-    left, right: \This
-  \end(builtin)
-  lte = \builtin(return=\Bool):
-    left, right: \This
-  \end(builtin)
-  gte = \builtin(return=\Bool):
-    left, right: \This
-  \end(builtin)
-  eq = \builtin(return=\Bool):
-    left, right: \This
-  \end(builtin)
-  neq = \builtin(return=\Bool):
-    left, right: \This
-  \end(builtin)
+  invert = \builtin(return=\Inverse)[value: \This]
+  lt = \builtin(return=\Bool)[left, right: \This]
+  gt = \builtin(return=\Bool)[left, right: \This]
+  lte = \builtin(return=\Bool)[left, right: \This]
+  gte = \builtin(return=\Bool)[left, right: \This]
+  eq = \builtin(return=\Bool)[left, right: \This]
+  neq = \builtin(return=\Bool)[left, right: \This]
   # the value in units of factor 1 as Number. If `exp` is given, the value is
   # rounded to it. If `forceDecimals` is true, the result has exactly that
   # exponent; else, the largest exponent possible without losing precision.
-  value = \builtin(return=\Number):
-    value          : \This
-    exp            : \Optional(\Exp)
-    rounding       = \RoundingPolicy(halfEven)
-    forceDecimals  = \Bool(false)
-  \end(builtin)
+  value = \builtin(return=\Number)[
+    value          : \This;
+    exp            : \Optional(\Exp);
+    rounding       = \RoundingPolicy(halfEven);
+    forceDecimals  = \Bool(false);
+  ]
   # renders the value with the given suffix, or with the value's current
   # unit. `exp` and `rounding` work like for `value`. If `forceDecimals` is
   # false, trailing zeros after the decimal point are removed.
-  fmt = \builtin(return=\Text):
-    value          : \This
-    suffix         : \Optional(\Suffix)
-    exp            : \Optional(\Exp)
-    rounding       = \RoundingPolicy(halfEven)
-    forceDecimals  = \Bool(false)
-  \end(builtin)
+  fmt = \builtin(return=\Text)[
+    value          : \This;
+    suffix         : \Optional(\Suffix);
+    exp            : \Optional(\Exp);
+    rounding       = \RoundingPolicy(halfEven);
+    forceDecimals  = \Bool(false);
+  ]
 \end(protosyms)
 
 # \Base is the dimension of the Numeric type. The functions take values of
 # that dimension so that a Numeric type's constraints are only checked on the
 # result.
 \protosyms(\Numeric):
-  add = \builtin(return=\This):
-    values: \List(\Base) {varargs}
-  \end(builtin)
-  sub = \builtin(return=\This):
-    minuend, subtrahend: \Base
-  \end(builtin)
+  add = \builtin(return=\This)[values: \List(\Base) {varargs}]
+  sub = \builtin(return=\This)[minuend, subtrahend: \Base]
   # see \Dimension::scale.
-  scale = \builtin(return=\This):
-    base    : \This
-    factors : \List(\Number) {varargs}
-    exp     : \Optional(\Exp)
-    rounding: \Optional(\RoundingPolicy)
-  \end(builtin)
-  lt = \builtin(return=\Bool):
-    left, right: \Base
-  \end(builtin)
-  gt = \builtin(return=\Bool):
-    left, right: \Base
-  \end(builtin)
-  lte = \builtin(return=\Bool):
-    left, right: \Base
-  \end(builtin)
-  gte = \builtin(return=\Bool):
-    left, right: \Base
-  \end(builtin)
-  eq = \builtin(return=\Bool):
-    left, right: \Base
-  \end(builtin)
-  neq = \builtin(return=\Bool):
-    left, right: \Base
-  \end(builtin)
+  scale = \builtin(return=\This)[
+    base    : \This;
+    factors : \List(\Number) {varargs};
+    exp     : \Optional(\Exp);
+    rounding: \Optional(\RoundingPolicy);
+  ]
+  lt = \builtin(return=\Bool)[left, right: \Base]
+  gt = \builtin(return=\Bool)[left, right: \Base]
+  lte = \builtin(return=\Bool)[left, right: \Base]
+  gte = \builtin(return=\Bool)[left, right: \Base]
+  eq = \builtin(return=\Bool)[left, right: \Base]
+  neq = \builtin(return=\Bool)[left, right: \Base]
   # the value in units of factor 1 as Number. If `exp` is given, the value is
   # rounded to it. If `forceDecimals` is true, the result has exactly that
   # exponent; else, the largest exponent possible without losing precision.
-  value = \builtin(return=\Number):
-    value          : \This
-    exp            : \Optional(\Exp)
-    rounding       = \RoundingPolicy(halfEven)
-    forceDecimals  = \Bool(false)
-  \end(builtin)
+  value = \builtin(return=\Number)[
+    value          : \This;
+    exp            : \Optional(\Exp);
+    rounding       = \RoundingPolicy(halfEven);
+    forceDecimals  = \Bool(false);
+  ]
   # renders the value with the given suffix, or with the value's current
   # unit. `exp` and `rounding` work like for `value`. If `forceDecimals` is
   # false, trailing zeros after the decimal point are removed.
-  fmt = \builtin(return=\Text):
-    value          : \This
-    suffix         : \Optional(\Suffix)
-    exp            : \Optional(\Exp)
-    rounding       = \RoundingPolicy(halfEven)
-    forceDecimals  = \Bool(false)
-  \end(builtin)
+  fmt = \builtin(return=\Text)[
+    value          : \This;
+    suffix         : \Optional(\Suffix);
+    exp            : \Optional(\Exp);
+    rounding       = \RoundingPolicy(halfEven);
+    forceDecimals  = \Bool(false);
+  ]
 \end(protosyms)
 
 \protosyms(\Concat):
-  len = \builtin(return=\Natural):
-    this: \This {borrow}
-  \end(builtin)
-  item = \builtin(return=\Inner):
-    this : \This     {borrow}
-    index: \Positive
-  \end(builtin)
+  len = \builtin(return=\Natural)[this: \This {borrow}]
+  item = \builtin(return=\Inner)[this : \This {borrow}; index: \Positive]
 \end(protosyms)
 
 \protosyms(\List):
-  len = \builtin(return=\Natural):
-    this: \This {borrow}
-  \end(builtin)
-  item = \builtin(return=\Inner):
-    this : \This     {borrow}
-    index: \Positive
-  \end(builtin)
+  len = \builtin(return=\Natural)[this: \This {borrow}]
+  item = \builtin(return=\Inner)[this : \This {borrow}; index: \Positive]
 \end(protosyms)
 
 \protosyms(\Textual):
-  len = \builtin(return=\Natural):
-    self: \This
-  \end(builtin)
-  eq = \builtin(return=\Bool):
-    self, other: \This
-  \end(builtin)
-  slice = \builtin(return=\This):
-    self: \This
-    start, end: \Optional(\Positive)
-  \end(builtin)
+  len = \builtin(return=\Natural)[self: \This]
+  eq = \builtin(return=\Bool)[self, other: \This]
+  slice = \builtin(return=\This)[self: \This; start, end: \Optional(\Positive)]
   # replaces every occurrence of an item in `old` with the item at the same
   # position in `new`. `old` is ordered by precedence, meaning that later
   # items are only checked after earlier items failed to match. the value
   # on which this is called is processed left-to-right. replacements will
   # not be done on the result of other replacements.
-  replace = \builtin(return=\This):
-    self: \This
+  replace = \builtin(return=\This)[
+    self: \This;
     # these two lists must have the same size, and `old` must not contain
     # empty values.
-    old, new: \List(\This) {varargs}
-  \end(builtin)
+    old, new: \List(\This) {varargs};
+  ]
 \end(protosyms)
 
 \library()
 
 \declare(\SchemaDef):
-  use = \keyword:
-    base      : \SchemaDef
-    backend   : \Optional(\Identifier)
-    extensions: \List(\SchemaExt)      {varargs}
-  \end(keyword)
+  use = \keyword[
+    base      : \SchemaDef;
+    backend   : \Optional(\Identifier);
+    extensions: \List(\SchemaExt)      {varargs};
+  ]
 \end(declare)
 
 \declare(\Location):
-  name = \builtin(return=\Identifier):
-    this: \Location
-  \end(builtin)
-  type = \builtin(return=\Type):
-    this: \Location
-  \end(builtin)
+  name = \builtin(return=\Identifier)[this: \Location]
+  type = \builtin(return=\Type)[this: \Location]
 \end(declare)
