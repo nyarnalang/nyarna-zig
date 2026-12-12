@@ -1,0 +1,17 @@
+=== Bracket nesting
+--- input
+\declare:
+  f = \func[a: \Text]:
+    \a
+  \end(func)
+\end(declare)
+\var[l = \List(\Text)(p, q)]
+\var[y: \Text = \l[2]; z: \Text = \l[\l::len()]]
+\f(\var[x: \Text = abc])
+\f(\l[1]) \y \z
+--- output
+
+
+
+
+p q q

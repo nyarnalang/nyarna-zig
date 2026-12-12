@@ -1,0 +1,23 @@
+=== Bracket nesting tokens
+--- input
+\f(\var[x = \a[1]])
+--- brackets
+locations
+index
+--- tokens
+3:1[0] symref
+3:3[2] list_start
+3:4[3] symref
+3:8[7] bracket_open
+3:9[8] identifier
+3:10[9] space
+3:11[10] special
+3:12[11] space
+3:13[12] symref
+3:15[14] bracket_open
+3:16[15] literal
+3:17[16] list_end
+3:18[17] locations_end
+3:19[18] list_end
+3:20[19] ws_break
+4:1[20] end_source

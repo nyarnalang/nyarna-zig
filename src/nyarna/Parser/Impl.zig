@@ -812,8 +812,6 @@ const getter_name = Resolver.getter_name;
 /// then turns out that the target is callable and takes inline locations, an
 /// error is generated.
 fn bracketStartsLocations(self: *@This(), target: *model.Node) !bool {
-  // inside argument lists, inline locations are not possible.
-  if (self.lexer.paren_depth > 0) return false;
   if (target.data == .import) return true;
   const chain = try Resolver.init(
     self.intpr(), .{.kind = .intermediate}).resolveChain(target);

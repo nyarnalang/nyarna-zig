@@ -1464,9 +1464,8 @@ fn exprContinuation(
 ) !?Token {
   switch (cur.*) {
     '[' => {
-      // brackets are not special inside inline locations, nor in the value of
-      // an assignment.
-      if (!allow_locations or self.level.special == .@"inline") return null;
+      // brackets are not special in the value of an assignment.
+      if (!allow_locations) return null;
       self.cur_stored = self.walker.nextInline();
       self.bracket_after_arglist = after_arglist;
       self.state = .pending_bracket;
