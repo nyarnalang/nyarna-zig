@@ -33,7 +33,7 @@
 #   \Inverse for \Dimension. The latter are not available in the
 #   constructor.
 
-\predefine(Ast, FrameRoot, List, Optional, Type, keyword)
+\predefine(Ast, FrameRoot, HashMap, List, Optional, Type, keyword)
 
 \magic:
   declare = \keyword:
@@ -174,6 +174,8 @@
 
   HashMap = \prototype:
     key, value: \Ast
+  :constructor:
+    items: \HashMap(\Key, \Value) {varmap}
   \end(prototype)
 
   Record = \prototype:

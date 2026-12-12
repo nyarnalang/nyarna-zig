@@ -1090,8 +1090,34 @@ const AstEmitter = struct {
         }
         try wrap.pop();
       },
-      .hashmap => {
-        unreachable;
+      .hashmap => |*map| {
+        const m = try self.pushWithType("HASHMAP", map.t.typedef());
+        // the iteration order of a map is arbitrary. to get reproducible
+        // output, entries are sorted by key. only text keys can be ordered,
+        // other keys stay in iteration order.
+        const alloc = self.data.storage.allocator();
+        const keys = try alloc.alloc(*model.Value, map.items.count());
+        var it = map.items.keyIterator();
+        var index: usize = 0;
+        while (it.next()) |key| : (index += 1) keys[index] = key.*;
+        std.mem.sort(*model.Value, keys, {}, struct {
+          fn lessThan(_: void, a: *model.Value, b: *model.Value) bool {
+            return switch (a.data) {
+              .text => |at| switch (b.data) {
+                .text => |bt| std.mem.order(u8, at.content, bt.content) == .lt,
+                else  => false,
+              },
+              else => false,
+            };
+          }
+        }.lessThan);
+        for (keys) |key| {
+          try self.emitLine(">KEY", .{});
+          try self.processValue(key);
+          try self.emitLine(">VALUE", .{});
+          try self.processValue(map.items.get(key).?);
+        }
+        try m.pop();
       },
       .output => |out| {
         const o = try self.pushWithKey("OUTPUT", out.name.content, null);

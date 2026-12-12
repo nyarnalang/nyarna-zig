@@ -429,6 +429,18 @@ fn predefinedSymbol(
       return try prototypeSymbol(ctx, entry.@"0", at, entry.@"1");
     }
   }
+  if (std.mem.eql(u8, name, "HashMap")) {
+    // like for List and Optional, the constructor of the prototype is used
+    // before the prototype is properly defined. The constructor of its
+    // instances (which is what makes it necessary to predefine HashMap) is
+    // set when the prototype is properly defined.
+    var b = try Types.SigBuilder.init(ctx, 2, t.ast(), false);
+    try b.push(try ctx.values.intrinsicLoc("key", t.ast()));
+    try b.push(try ctx.values.intrinsicLoc("value", t.ast()));
+    t.constructors.prototypes.hashmap =
+      try prototypeConstructor(ctx, "HashMap", b.finish());
+    return try prototypeSymbol(ctx, "HashMap", at, .hashmap);
+  }
   if (std.mem.eql(u8, name, "keyword")) {
     var b = try Types.SigBuilder.init(ctx, 1, t.ast(), false);
     try b.push((try ctx.values.intrinsicLoc("params", t.ast())).withPrimary(

@@ -482,6 +482,10 @@ pub fn typeConstructor(self: *Self, t: model.Type) !Constructor {
       else => unreachable,
     },
     .structural => |strct| switch (strct.*) {
+      .hashmap => Constructor{
+        .callable   = (try self.constructorOf(t)).?,
+        .impl_index = self.prototype_syms.hashmap.constructor.?.impl_index,
+      },
       .list => Constructor{
         .callable   = (try self.constructorOf(t)).?,
         .impl_index = self.prototype_syms.list.constructor.?.impl_index,

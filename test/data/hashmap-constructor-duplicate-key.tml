@@ -1,0 +1,13 @@
+=== HashMap constructor with duplicate key
+--- input
+\declare:
+  Nums = \HashMap(\Natural, \Text)
+\end(declare)
+
+\fragment(\Nums)
+
+\Nums(1=x, 1=y)
+--- errors:document
+9:12 - 9:13 DuplicateMappingKey
+  repr = 1
+  previous = input(9:7)

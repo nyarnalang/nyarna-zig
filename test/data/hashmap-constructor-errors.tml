@@ -1,0 +1,15 @@
+=== HashMap constructor errors
+--- input
+\declare:
+  Nums = \HashMap(\Natural, \Text)
+\end(declare)
+\var:
+  a = \Nums(abc=x)
+  c = \Nums(2=\Text)
+\end(var)
+--- errors:expr
+8:15 - 8:20 ExpectedExprOfTypeXGotY
+  main = [type] (Literal) -> Text
+  other = .std.system Text
+7:13 - 7:16 InvalidNumber
+  repr = abc

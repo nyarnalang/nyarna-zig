@@ -354,6 +354,10 @@ pub const InstanceSyms = struct {
     ctx : nyarna.Context,
   ) !void {
     if (self.constructor != null) return;
+    // values of types containing Ast only exist as arguments of keywords.
+    // those types cannot be constructed, and their constructor would not be
+    // a valid signature for a function.
+    if (Types.containsAst(self.arguments[0].t)) return;
     if (self.pt.constructor) |constr| {
       ctx.types().instantiating_instance_syms = true;
       defer ctx.types().instantiating_instance_syms = false;

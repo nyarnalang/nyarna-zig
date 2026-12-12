@@ -1,0 +1,20 @@
+=== HashMap constructor
+--- input
+\declare:
+  Ages = \HashMap(\Text, \Natural)
+\end(declare)
+
+\fragment(\Ages)
+
+\Ages(bob=25, alice=30)
+--- document
++HASHMAP HashMap<Text, Natural>
+  >KEY
+  =TEXT Text "alice"
+  >VALUE
+  =NUM Natural 30
+  >KEY
+  =TEXT Text "bob"
+  >VALUE
+  =NUM Natural 25
+-HASHMAP

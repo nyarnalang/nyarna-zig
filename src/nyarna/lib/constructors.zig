@@ -80,6 +80,18 @@ pub const Types = lib.Provider.Wrapper(struct {
     return ret;
   }
 
+  pub fn @"HashMap"(
+    _    : *Evaluator,
+    pos  : model.Position,
+    items: *model.Value.HashMap,
+  ) nyarna.Error!*model.Value {
+    // implementation guarantees that items is a newly constructed map, even if
+    // the value has been given via direct named argument.
+    const ret = items.value();
+    ret.origin = pos;
+    return ret;
+  }
+
   pub fn @"Location"(
     intpr  : *Interpreter,
     pos    : model.Position,

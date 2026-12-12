@@ -1,0 +1,19 @@
+=== HashMap constructor with keys given as expressions
+--- input
+\declare:
+  Names = \HashMap(\Type, \Text)
+\end(declare)
+
+\fragment(\Names)
+
+\Names:
+  :(\Natural):
+    natural
+\end(Names)
+--- document
++HASHMAP HashMap<Type, Text>
+  >KEY
+  =TYPE numeric .std.system.Natural
+  >VALUE
+  =TEXT Text "natural"
+-HASHMAP

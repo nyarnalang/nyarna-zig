@@ -1,0 +1,8 @@
+=== HashMap constructor without items
+--- input
+\fragment(\HashMap(\Text, \Natural))
+
+\HashMap(\Text, \Natural)()
+--- document
++HASHMAP HashMap<Text, Natural>
+-HASHMAP
