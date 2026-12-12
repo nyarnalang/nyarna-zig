@@ -3,8 +3,8 @@
 //!
 //!   x s         basic form, the suffix is optional.
 //!   x / y s     fraction, the suffix is optional.
-//!   x / s       the suffix is the denominator.
-//!   x // y s    the suffix is part of the denominator.
+//!   x // s      the suffix is the denominator, i.e. `x / (1 s)`.
+//!   x // y s    the suffix is part of the denominator, i.e. `x / (y s)`.
 //!
 //! There may be any number of spaces between the components. Suffixes may not
 //! start with a `/`, `.`, `+`, `-` or a digit.
@@ -112,9 +112,15 @@ pub fn from(text: []const u8) Result {
   if (sc.peek() != '/') return make(text, x, null, sc.rest(), false);
   sc.i += 1;
   if (sc.peek() == '/') {
-    // x // y s
     sc.i += 1;
     sc.skipSpace();
+    if (sc.peek()) |c| if (c < '0' or c > '9') {
+      // x // s
+      const suffix = sc.rest();
+      if (suffix.len == 0) return .invalid;
+      return make(text, x, null, suffix, true);
+    };
+    // x // y s
     const y = switch (sc.decimal(false)) {
       .success => |d| d,
       .invalid => return .invalid,
@@ -126,12 +132,6 @@ pub fn from(text: []const u8) Result {
     return make(text, x, y, suffix, true);
   }
   sc.skipSpace();
-  if (sc.peek()) |c| if (c < '0' or c > '9') {
-    // x / s
-    const suffix = sc.rest();
-    if (suffix.len == 0) return .invalid;
-    return make(text, x, null, suffix, true);
-  };
   // x / y s
   const y = switch (sc.decimal(false)) {
     .success => |d| d,

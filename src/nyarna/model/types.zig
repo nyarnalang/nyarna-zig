@@ -344,8 +344,9 @@ pub const Named = struct {
     numeric  : Numeric,
     record : Record,
     // what follows are unique intrinsic types.
-    ast, block_header, definition, every, frame_root, literal, location, output,
-    poison, prototype, schema, schema_def, schema_ext, space, @"type", @"void",
+    ast, block_header, definition, enum_literal, every, frame_root, literal,
+    location, output, poison, prototype, schema, schema_def, schema_ext, space,
+    @"type", @"void",
   };
   /// position at which the type has been declared.
   at: Position,
@@ -576,6 +577,8 @@ pub const Type = union(enum) {
           try writer.writeAll("::");
         }
         try writer.writeAll(sym.name);
+      } else if (it.data == .enum_literal) {
+        try writer.writeAll("unbound enum literal");
       } else try writer.writeAll(@tagName(it.data)),
     }
   }

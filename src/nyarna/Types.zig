@@ -102,7 +102,7 @@ const InnerIntend = enum {
       .named => |named| switch (named.data) {
         .every => InnerIntend.exalt,
         .void  => InnerIntend.collapse,
-        .prototype, .schema => InnerIntend.forbidden,
+        .prototype, .schema, .enum_literal => InnerIntend.forbidden,
         else => InnerIntend.allowed,
       },
     };
@@ -288,6 +288,7 @@ predefined: struct {
   ast         : model.Type.Named,
   block_header: model.Type.Named,
   definition  : model.Type.Named,
+  enum_literal: model.Type.Named,
   every       : model.Type.Named,
   frame_root  : model.Type.Named,
   literal     : model.Type.Named,
@@ -397,6 +398,13 @@ pub fn blockHeader(self: *Self) model.Type {
 
 pub fn definition(self: *Self) model.Type {
   return self.predefined.definition.typedef();
+}
+
+/// the type of enum literals (`.foo` in verse). It is internal: it has no
+/// symbol, may not be the type of anything that stores a value, and coerces
+/// statically into any enum type.
+pub fn enumLiteral(self: *Self) model.Type {
+  return self.predefined.enum_literal.typedef();
 }
 
 pub fn every(self: *Self) model.Type {
@@ -1019,6 +1027,15 @@ fn supWithIntrinsic(
       },
     },
     .every => other,
+    // enum literals can be used wherever an enum value is expected.
+    .enum_literal => switch (other) {
+      .structural => unreachable, // case is handled in supWithStructural.
+      .named => |named| switch (named.data) {
+        .@"enum" => other,
+        .every   => intr.typedef(),
+        else     => self.poison(),
+      },
+    },
     else => self.poison(),
   };
 }
@@ -1127,7 +1144,7 @@ pub fn registerConcat(self: *Self, t: *model.Type.Concat) !bool {
 pub fn registerList(self: *Self, t: *model.Type.List) !bool {
   switch (t.inner) {
     .named => |named| switch (named.data) {
-      .void, .prototype => return false,
+      .void, .prototype, .enum_literal => return false,
       else => {},
     },
     .structural => {},
@@ -1141,7 +1158,7 @@ pub fn registerList(self: *Self, t: *model.Type.List) !bool {
 pub fn list(self: *Self, t: model.Type) std.mem.Allocator.Error!?model.Type {
   switch (t) {
     .named => |named| switch (named.data) {
-      .void, .prototype => return null,
+      .void, .prototype, .enum_literal => return null,
       .poison => return t,
       else => {},
     },
@@ -1171,6 +1188,7 @@ pub fn hashMap(
     },
     .structural => return null,
   }
+  if (value.isNamed(.enum_literal)) return null;
   const e = Entry{.key = key, .value = value};
   const res = try self.hashmaps.getOrPut(self.allocator, e);
   if (!res.found_existing) {
@@ -1492,7 +1510,11 @@ pub fn expectedType(
 }
 
 pub fn litType(self: *Self, lit: *model.Node.Literal) model.Type {
-  return if (lit.kind == .text) self.literal() else self.space();
+  return switch (lit.kind) {
+    .text         => self.literal(),
+    .space        => self.space(),
+    .enum_literal => self.enumLiteral(),
+  };
 }
 
 fn innerConvertible(

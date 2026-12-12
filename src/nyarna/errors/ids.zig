@@ -14,7 +14,7 @@ pub const LexerError = enum {
 
 pub const GenericParserError = enum {
   NamedArgumentInAssignment, MissingBlockNameEnd, NonLocationFlag,
-  NoGetter, NoSetter, MutArgumentNotAPlace, AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
+  NoGetter, NoSetter, UnboundEnumLiteral, ExpectedEnumLiteral, MutArgumentNotAPlace, AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
   AccessorWrongThisType, AccessorWrongThisMutability,
   AccessorParametersMismatch, AccessorValueTypeMismatch,
   NonDefinitionFlag, BlockHeaderNotAllowedForDefinition, MissingSymbolName,
@@ -107,7 +107,7 @@ pub const ScalarError = enum {
   UnknownFlag, UnknownSyntax, UnknownParameter, UnknownSymbol, UnknownField,
   UnknownResolver, UnknownUnique, UnknownPrototype, UnknownBuiltin,
   UnknownMemberType, DoesntHaveConstructor, InvalidNumber, NumberTooLarge,
-  TooManyDecimals, FactorMustBePositive, InvalidFactor, InvalidExponent,
+  TooManyDecimals, FactorMustBePositive, InvalidFactor, InvalidSuffix, InvalidExponent,
   UnknownBackend, CircularImport, NoDimensionForSuffix,
   UnknownMergeTarget, UnknownSyntaxToken, MissingTokenHandler,
 };

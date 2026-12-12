@@ -163,6 +163,9 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .FactorMustBePositive  => "factor must be positive",
         .InvalidFactor         =>
           "factor must have the unit placeholder suffix `u`",
+        .InvalidSuffix         =>
+          "suffix must not be empty, contain whitespace or any of " ++
+          "`()[]{},;:`, nor start with a digit or any of `.,()[]{}&=;\"'?!:+-*/|<>#^`",
         .InvalidExponent       =>
           "exponent must be an integer between -128 and 127",
         .UnknownBackend        => "unknown backend",

@@ -3,7 +3,7 @@
 \declare:
   Length = \Dimension(m=1u, km=1000u)
   Area = \Dimension(sqm=1u, ha=10000u)
-  Duration = \Dimension(sec=1u, min=60u, h=3600u, Hz=1/u)
+  Duration = \Dimension(sec=1u, min=60u, h=3600u, Hz=1//u)
   Frequency = \Duration::Inverse
   Speed = \Dimension(mps=1u, kmh=1/3.6u)
   Short = \Numeric(\Length, max=10km)
@@ -35,4 +35,4 @@
 5: 3.33mps
 6: 180m 2mps
 7: 6km 4000mps
-8: 250sec 0.2 / sec
+8: 250sec 0.2 // sec

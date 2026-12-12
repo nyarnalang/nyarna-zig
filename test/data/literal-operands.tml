@@ -3,7 +3,7 @@
 \declare:
   Length = \Dimension(m=1u, km=1000u)
   Area = \Dimension(sqm=1u, ha=10000u)
-  Duration = \Dimension(sec=1u, min=60u, Hz=1/u)
+  Duration = \Dimension(sec=1u, min=60u, Hz=1//u)
   Speed = \Dimension(mps=1u, kmh=1/3.6u)
   f = \func[t: \Duration]:
     \mult(\t, 2Hz)
@@ -14,7 +14,7 @@
 \end(declare)
 1: \mult(3km, 2) \mult(2km, 300m) \mult(2, 3)
 2: \div(100km, 2min) \div(1ha, 50m) \div(10m, \Speed(2mps))
-3: \mult(5 / sec, 2sec) \div(1, 4 / Hz) \mult(\Length(10m), 2Hz)
+3: \mult(5 // sec, 2sec) \div(1, 4 // Hz) \mult(\Length(10m), 2Hz)
 4: \f(\Duration(3sec))
 --- output
 

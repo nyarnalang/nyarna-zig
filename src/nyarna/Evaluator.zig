@@ -1205,8 +1205,14 @@ fn evalLocation(
       else => unreachable
     };
     break :blk eval_t.at(t.pos);
-  } else if (loc.default) |default| default.expected_type.at(default.pos)
-  else blk: {
+  } else if (loc.default) |default| blk: {
+    if (default.expected_type.isNamed(.enum_literal)) {
+      // an enum literal has no type to store.
+      self.ctx.logger.UnboundEnumLiteral(default.pos);
+      break :blk self.ctx.types().poison().at(default.pos);
+    }
+    break :blk default.expected_type.at(default.pos);
+  } else blk: {
     self.ctx.logger.MissingSymbolType(loc.expr().pos);
     break :blk self.ctx.types().poison().predef();
   };
@@ -1984,6 +1990,15 @@ fn coerce(
                 value.origin, expected_type, content)
           }
         ).value();
+      },
+      // an enum literal that has not been coerced statically, e.g. because it
+      // is the result of an `\if`.
+      .@"enum" => |*enum_type| {
+        std.debug.assert(value_type.isNamed(.enum_literal));
+        return if (
+          try self.ctx.enumFrom(
+            value.origin, value.data.text.content, enum_type)
+        ) |ev| ev.value() else try self.ctx.values.poison(value.origin);
       },
       .record => |*rec| {
         std.debug.assert(for (value_type.named.data.record.embeds) |embed| {

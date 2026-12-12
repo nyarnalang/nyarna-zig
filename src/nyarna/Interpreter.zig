@@ -1543,7 +1543,7 @@ pub fn variablesFromLocations(
           const probed = (
             try self.probeType(nl.default.?, .{.kind = .final}, false)
           ).?;
-          loc_type = probed.at(nl.default.?.pos);
+          loc_type = self.storableType(probed.at(nl.default.?.pos));
         }
         borrowed = if (nl.additionals) |a| a.mut != null else false;
       },
@@ -1564,7 +1564,8 @@ pub fn variablesFromLocations(
             .poison  => loc_type = self.ctx.types().poison().predef(),
             else => unreachable,
           } else {
-            loc_type = lexpr.default.?.expected_type.at(lexpr.default.?.pos);
+            loc_type = self.storableType(
+              lexpr.default.?.expected_type.at(lexpr.default.?.pos));
           }
           borrowed = if (lexpr.additionals) |a| a.mut != null else false;
         },
@@ -1725,6 +1726,18 @@ pub fn tryPregenFunc(
   return ret;
 }
 
+/// enum literals are only valid where they are coerced to an enum type, so
+/// the type of an enum literal cannot be the type of a location or the return
+/// type of a function. Logs an error and returns poison if it is.
+pub fn storableType(
+  self: *Interpreter,
+  spec: model.SpecType,
+) model.SpecType {
+  if (!spec.t.isNamed(.enum_literal)) return spec;
+  self.ctx.logger.UnboundEnumLiteral(spec.pos);
+  return self.ctx.types().poison().at(spec.pos);
+}
+
 pub fn tryInterpretFuncBody(
   self    : *Interpreter,
   func    : *model.Node.Funcgen,
@@ -1741,6 +1754,11 @@ pub fn tryInterpretFuncBody(
       try self.associate(func.body, spec, stage)
     ) else try self.tryInterpret(func.body, stage)
   ) orelse return null;
+  if (res.expected_type.isNamed(.enum_literal)) {
+    _ = self.storableType(res.expected_type.at(res.pos));
+    res.data = .{.value = try self.ctx.values.poison(res.pos)};
+    res.expected_type = self.ctx.types().poison();
+  }
   func.body.data = .{.expression = res};
   return res;
 }
@@ -2575,6 +2593,24 @@ fn tryGenConcat(
     "concat", "registerConcat", "InvalidInnerConcatType", gc, stage);
 }
 
+/// prepares a value given to `Enum`, which accepts enum literals as well as
+/// text that has not been given in verse. An enum literal is handled like the
+/// text it consists of. Text given in verse is not accepted since it is not an
+/// enum literal, in which case an error is logged and the node is poisoned.
+fn prepareEnumValue(self: *Interpreter, node: *model.Node) void {
+  switch (node.data) {
+    .literal => |*l| switch (l.kind) {
+      .enum_literal => l.kind = .text,
+      .text => if (l.verse) {
+        self.ctx.logger.ExpectedEnumLiteral(node.pos);
+        node.data = .poison;
+      },
+      .space => {},
+    },
+    else => {},
+  }
+}
+
 fn tryGenEnum(
   self : *Interpreter,
   ge   : *model.Node.tg.Enum,
@@ -2601,6 +2637,7 @@ fn tryGenEnum(
         else => unreachable,
       }
     } else {
+      self.prepareEnumValue(item.node);
       const expr = (
         try self.associate(
           item.node, self.ctx.types().literal().predef(), stage)
@@ -3656,7 +3693,7 @@ pub fn tryInterpret(
     // the type of a default value without explicit type is known right away,
     // so it can be interpreted in every stage. Otherwise, \declare could not
     // finish the definitions that use it.
-    .literal => |lit| if (lit.untyped_default) {
+    .literal => |*lit| if (lit.untyped_default) {
       const t = try self.untypedDefaultType(input);
       return if (t.isNamed(.poison)) try self.ctx.createValueExpr(
         try self.ctx.values.poison(input.pos))
@@ -3664,8 +3701,7 @@ pub fn tryInterpret(
     } else return switch (stage.kind) {
       .keyword, .final => try self.ctx.createValueExpr(
         (try self.ctx.values.textScalar(
-            input.pos, if (lit.kind == .space) self.ctx.types().space()
-                      else self.ctx.types().literal(),
+            input.pos, self.ctx.types().litType(lit),
             try self.ctx.global().dupe(u8, lit.content))).value()),
       else => null,
     },
@@ -4553,13 +4589,9 @@ pub fn probeType(
       .poison     => return self.ctx.types().poison(),
       .unfinished => return null,
     },
-    .literal       => |l| if (l.kind == .space) {
-      return self.ctx.types().space();
-    } else if (l.untyped_default) {
+    .literal       => |*l| if (l.untyped_default) {
       return try self.untypedDefaultType(node);
-    } else {
-      return self.ctx.types().literal();
-    },
+    } else return self.ctx.types().litType(l),
     .location => return self.ctx.types().location(),
     .map      => |*map| {
       // will be calculated when we need it first.
@@ -4776,11 +4808,41 @@ pub fn genValueNode(
   return try self.node_gen.expression(try self.ctx.createValueExpr(content));
 }
 
+/// creates the value of an enum literal `.foo`. It can be coerced to an enum
+/// type, which is done statically here. It cannot be coerced to anything else.
+fn createEnumLiteral(
+  self: *Interpreter,
+  l   : *model.Node.Literal,
+  spec: model.SpecType,
+) nyarna.Error!*model.Value {
+  switch (spec.t) {
+    .structural => |struc| switch (struc.*) {
+      .optional => |*op| return try self.createEnumLiteral(
+        l, op.inner.at(spec.pos)),
+      else => {},
+    },
+    .named => |ti| switch (ti.data) {
+      .@"enum" => |*e| {
+        return if (try self.ctx.enumFrom(l.node().pos, l.content, e)) |ev|
+          ev.value() else try self.ctx.values.poison(l.node().pos);
+      },
+      .enum_literal => return (try self.ctx.values.textScalar(
+        l.node().pos, spec.t, try self.ctx.global().dupe(u8, l.content)
+      )).value(),
+      else => {},
+    },
+  }
+  self.ctx.logger.ExpectedExprOfTypeXGotY(
+    &.{self.ctx.types().litType(l).at(l.node().pos), spec});
+  return try self.ctx.values.poison(l.node().pos);
+}
+
 fn createTextLiteral(
   self: *Interpreter,
   l   : *model.Node.Literal,
   spec: model.SpecType,
 ) nyarna.Error!*model.Value {
+  if (l.kind == .enum_literal) return try self.createEnumLiteral(l, spec);
   switch (spec.t) {
     .structural => |struc| return switch (struc.*) {
       .optional => |*op|
@@ -4831,6 +4893,12 @@ fn createTextLiteral(
         else try self.ctx.values.poison(l.node().pos);
       },
       .@"enum" => |*e| {
+        if (l.verse) {
+          // enum values are given as enum literals in verse.
+          self.ctx.logger.ExpectedExprOfTypeXGotY(
+            &.{self.ctx.types().litType(l).at(l.node().pos), spec});
+          return try self.ctx.values.poison(l.node().pos);
+        }
         return if (try self.ctx.enumFrom(l.node().pos, l.content, e)) |ev|
           ev.value() else try self.ctx.values.poison(l.node().pos);
       },

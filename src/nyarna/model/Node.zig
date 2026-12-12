@@ -212,7 +212,11 @@ pub const Import = struct {
 };
 
 pub const Literal = struct {
-  pub const Kind = enum {text, space};
+  pub const Kind = enum {
+    text, space,
+    /// an enum literal (`.foo` in verse). `content` is the name of the value.
+    enum_literal,
+  };
 
   kind   : Kind,
   content: []const u8,
@@ -221,6 +225,10 @@ pub const Literal = struct {
   /// If it looks like a number, it has the dimension given by its suffix, else
   /// it is Text. See Interpreter.untypedDefaultType().
   untyped_default: bool = false,
+  /// set by the verse parser on text that has been given as quoted literal. Such
+  /// a text must not be coerced to an enum type, since enum values are given as
+  /// enum literals in verse.
+  verse: bool = false,
 
   pub fn node(self: *@This()) *Node {
     return Node.parent(self);

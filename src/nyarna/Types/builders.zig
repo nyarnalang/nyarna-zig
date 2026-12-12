@@ -252,9 +252,26 @@ pub const DimensionBuilder = struct {
     };
   }
 
+  /// Suffixes must be recognizable in both prose and verse: they may not
+  /// contain whitespace or any of `()[]{},;:` (which end a suffix in verse),
+  /// and may not start with a digit or a verse special character (so that an
+  /// infix operator can be told apart from a suffix).
+  fn validSuffix(suffix: []const u8) bool {
+    if (suffix.len == 0) return false;
+    const special = ".,()[]{}&=;\"'?!:+-*/|<>#^";
+    if (std.mem.indexOfScalar(u8, special, suffix[0]) != null) return false;
+    if (suffix[0] >= '0' and suffix[0] <= '9') return false;
+    for (suffix) |c| switch (c) {
+      '(', ')', '[', ']', '{', '}', ',', ';', ':', ' ', '\t', '\n', '\r' =>
+        return false,
+      else => {},
+    };
+    return true;
+  }
+
   /// adds a unit. The factor is a numeric literal with the placeholder suffix
   /// `u` for the (possibly non-existing) unit with factor 1, e.g. `60u`. If
-  /// `u` is in the denominator, e.g. `1000/1u`, the unit is a unit of the
+  /// `u` is in the denominator, e.g. `1000//u`, the unit is a unit of the
   /// inverse dimension.
   pub fn unit(
     self  : *Self,
@@ -268,6 +285,10 @@ pub const DimensionBuilder = struct {
     }
     if (factor.num.numerator <= 0) {
       self.ctx.logger.FactorMustBePositive(pos, factor.repr);
+      return;
+    }
+    if (!validSuffix(suffix)) {
+      self.ctx.logger.InvalidSuffix(pos, suffix);
       return;
     }
     const res = try self.positions.getOrPut(self.private, suffix);

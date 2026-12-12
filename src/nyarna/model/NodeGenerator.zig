@@ -196,6 +196,7 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
       const ret = try self.literal(
         node.pos, lit.kind, try self.allocator.dupe(u8, lit.content));
       ret.untyped_default = lit.untyped_default;
+      ret.verse = lit.verse;
       break :blk ret.node();
     },
     .location => |*loc| {

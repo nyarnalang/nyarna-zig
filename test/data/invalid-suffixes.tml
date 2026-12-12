@@ -1,0 +1,18 @@
+=== Invalid suffixes
+--- input
+\declare:
+  A = \Dimension(m=1u, km/h=1000u)
+  B = \Dimension(a:b=2u)
+  C = \Dimension(2x=4u)
+  D = \Dimension(-m=5u)
+  E = \Dimension(+s=6u)
+\end(declare)
+--- errors:expr
+5:22 - 5:24 InvalidSuffix
+  repr = a:b
+6:21 - 6:23 InvalidSuffix
+  repr = 2x
+7:21 - 7:23 InvalidSuffix
+  repr = -m
+8:21 - 8:23 InvalidSuffix
+  repr = +s

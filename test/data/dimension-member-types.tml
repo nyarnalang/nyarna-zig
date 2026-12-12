@@ -13,8 +13,8 @@
   \end(func)
 \end(declare)
 \f(\Length(2km)) \g(\Number(5)) \h(km, m)
-\Length::Suffix(km) \Length::Inverse(5 / m) \Number::Inverse(7)
+\Length::Suffix(km) \Length::Inverse(5 // m) \Number::Inverse(7)
 --- output
 
 2km 5 km m
-km 5 / m 7
+km 5 // m 7

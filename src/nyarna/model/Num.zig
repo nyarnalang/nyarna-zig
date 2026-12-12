@@ -374,7 +374,7 @@ pub const Rendered = struct {
     const suffix = self.unit.suffix;
     if (self.q == 1) {
       try writeDecimal(writer, self.p, n);
-      if (self.unit.inverse) try writer.writeAll(" / ");
+      if (self.unit.inverse) try writer.writeAll(" // ");
       try writer.writeAll(suffix);
     } else {
       const x_zeros: usize = if (n > 0) @intCast(n) else 0;
