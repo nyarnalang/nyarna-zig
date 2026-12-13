@@ -39,6 +39,17 @@ const Writer = struct {
     }
   }
 
+  fn writeWarningFns(self: *Writer, comptime warning_type: type) !void {
+    inline for (@typeInfo(warning_type).@"enum".field_names) |name| {
+      try self.output.writeAll(
+        "pub fn " ++ name ++ "(self: *@This(), pos: model.Position) void {\n" ++
+        "  self.warnings += 1;\n" ++
+        "  if (self.reporter.warningFn) |f| f(self.reporter, ." ++ name ++
+        ", pos);\n" ++
+        "}\n\n");
+    }
+  }
+
   fn header(self: *Writer, content: []const u8) !void {
     try self.output.writeAll(content);
   }
@@ -67,10 +78,12 @@ pub fn main(init: std.process.Init) !void {
     \\const WrongItemError = errors.WrongItemError;
     \\
     \\count: usize = 0,
+    \\warnings: usize = 0,
     \\reporter: *errors.Reporter,
     \\
     \\
   );
+  try handler.writeWarningFns(ids.Warning);
   try handler.writeHandlerFns(
     ids.LexerError, .{.{"pos", "model.Position"}}, "lexerErrorFn");
   try handler.writeHandlerFns(

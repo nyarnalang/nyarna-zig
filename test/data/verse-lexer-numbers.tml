@@ -1,0 +1,30 @@
+=== Verse lexer numbers
+--- input
+3 3.5 3.foo 3.5.x 5km.foo 10 m/2 x // 3 s a // s 7 // 1 -4 - 5 y -z
+--- verse-tokens
+3:1[0] number "3" ^0
+3:3[2] number "3.5"
+3:7[6] number "3"
+3:8[7] illegal_dot_after_number
+3:9[8] identifier "foo"
+3:13[12] number "3.5"
+3:16[15] illegal_dot_after_number
+3:17[16] identifier "x"
+3:19[18] number "5km.foo" suffix="km.foo"
+3:27[26] number "10 m/2" suffix="m/2"
+3:34[33] identifier "x"
+3:36[35] dslash
+3:39[38] number "3 s" suffix="s"
+3:43[42] identifier "a"
+3:45[44] dslash
+3:48[47] suffix "s"
+3:50[49] number "7"
+3:52[51] dslash
+3:55[54] missing_suffix
+3:57[56] number "-4"
+3:60[59] minus
+3:62[61] number "5 y" suffix="y"
+3:66[65] minus
+3:67[66] identifier "z"
+3:68[67] newline blank=0
+4:1[68] end_source ^0

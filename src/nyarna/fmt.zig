@@ -82,6 +82,18 @@ pub fn formatBlockConfig(
     if (first) first = false else try writer.writeAll(", ");
     try writer.writeAll("fullast");
   }
+  if (self.verse) |_| {
+    if (first) first = false else try writer.writeAll(", ");
+    try writer.writeAll("verse");
+  }
+  if (self.prose) |_| {
+    if (first) first = false else try writer.writeAll(", ");
+    try writer.writeAll("prose");
+  }
+  if (self.warn) |w| {
+    if (first) first = false else try writer.writeAll(", ");
+    try writer.writeAll(if (w.loud) "warn loud" else "warn silent");
+  }
   if (self.syntax) |def| {
     if (first) first = false else try writer.writeAll(", ");
     // TODO: user-define syntaxes
@@ -393,7 +405,7 @@ pub fn IndentingFormatter(comptime T: type) type {
             try case_lvl.close();
           }
         },
-        .numeric_op => |nop| {
+        .intrinsic_op => |nop| {
           try lvl.arg(null, "{s}", .{@tagName(nop.kind)});
           for (nop.operands) |op| try lvl.child(null, op);
           if (nop.exp)      |e| try lvl.child("exp", e);
@@ -537,6 +549,14 @@ pub fn IndentingFormatter(comptime T: type) type {
         },
         .unresolved_symref => |us|
           try lvl.arg(null, "[{}]{s}", .{us.ns, us.name}),
+        .list_literal => |ll| for (ll.items) |item| try lvl.child(null, item),
+        .map_literal  => |ml| for (ml.keys, ml.values) |key, value| {
+          var pair_lvl = try lvl.innerLvl(null);
+          try pair_lvl.id("", "pair");
+          try pair_lvl.child("key", key);
+          try pair_lvl.child("value", value);
+          try pair_lvl.close();
+        },
         .varargs => |va| for (va.content.items) |item| {
           try lvl.child(if (item.direct) ":=" else null, item.node);
         },

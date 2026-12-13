@@ -323,6 +323,18 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         .nschar_len = us.nschar_len,
       })
     ).node(),
+    .list_literal => |*ll| {
+      const items = try self.allocator.alloc(*Node, ll.items.len);
+      for (ll.items, 0..) |item, i| items[i] = try self.copy(item);
+      return (try self.listLiteral(node.pos, items)).node();
+    },
+    .map_literal => |*ml| {
+      const keys = try self.allocator.alloc(*Node, ml.keys.len);
+      const values = try self.allocator.alloc(*Node, ml.values.len);
+      for (ml.keys, 0..) |key, i| keys[i] = try self.copy(key);
+      for (ml.values, 0..) |value, i| values[i] = try self.copy(value);
+      return (try self.mapLiteral(node.pos, keys, values)).node();
+    },
     .varargs => |*va| {
       const ret = try self.varargs(node.pos, va.spec_pos, va.t);
       try ret.content.ensureTotalCapacityPrecise(
@@ -351,10 +363,10 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
       return ret.node();
     },
     .vt_setter => |*vts| try self.vtSetter(vts.v, try self.copy(vts.content)),
-    .numeric_op => |*nop| {
+    .intrinsic_op => |*nop| {
       const operands = try self.allocator.alloc(*Node, nop.operands.len);
       for (nop.operands, 0..) |op, i| operands[i] = try self.copy(op);
-      const ret = try self.numericOp(node.pos, nop.kind, operands,
+      const ret = try self.intrinsicOp(node.pos, nop.kind, operands,
         if (nop.exp)      |e| try self.copy(e) else null,
         if (nop.rounding) |r| try self.copy(r) else null);
       ret.resolved = nop.resolved;
@@ -726,20 +738,20 @@ pub fn output(
   }})).data.output;
 }
 
-pub fn numericOp(
+pub fn intrinsicOp(
   self    : Self,
   pos     : Position,
-  kind    : Node.NumericOp.Kind,
+  kind    : Node.IntrinsicOp.Kind,
   operands: []*Node,
   exp     : ?*Node,
   rounding: ?*Node,
-) !*Node.NumericOp {
-  return &(try self.newNode(pos, .{.numeric_op = .{
+) !*Node.IntrinsicOp {
+  return &(try self.newNode(pos, .{.intrinsic_op = .{
     .kind     = kind,
     .operands = operands,
     .exp      = exp,
     .rounding = rounding,
-  }})).data.numeric_op;
+  }})).data.intrinsic_op;
 }
 
 pub fn relations(
@@ -986,6 +998,25 @@ pub fn uSymref(
 ) !*Node.UnresolvedSymref {
   return &(try self.newNode(
     pos, .{.unresolved_symref = content})).data.unresolved_symref;
+}
+
+pub fn listLiteral(
+  self : Self,
+  pos  : Position,
+  items: []*Node,
+) !*Node.ListLiteral {
+  return &(try self.newNode(
+    pos, .{.list_literal = .{.items = items}})).data.list_literal;
+}
+
+pub fn mapLiteral(
+  self  : Self,
+  pos   : Position,
+  keys  : []*Node,
+  values: []*Node,
+) !*Node.MapLiteral {
+  return &(try self.newNode(
+    pos, .{.map_literal = .{.keys = keys, .values = values}})).data.map_literal;
 }
 
 pub fn varargs(

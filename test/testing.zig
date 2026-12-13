@@ -107,6 +107,88 @@ pub fn lexTest(data: *TestDataResolver) !void {
   }
 }
 
+/// like lexTest, but runs the verse lexer on the input. The parser decides
+/// what is expected next; here, an operator is expected after every token that
+/// ends an operand.
+pub fn verseLexTest(data: *TestDataResolver) !void {
+  try verseLexImpl(data, false);
+}
+
+/// like verseLexTest, but the lexer returns whitespace, comments and escaped
+/// newlines as tokens; the expectation is in `verse-trivia-tokens`.
+pub fn verseLexTriviaTest(data: *TestDataResolver) !void {
+  try verseLexImpl(data, true);
+}
+
+fn verseLexImpl(data: *TestDataResolver, trivia: bool) !void {
+  var r = stderrTerm();
+  var proc = try nyarna.Processor.init(
+    std.testing.allocator, nyarna.default_stack_size, &r.reporter,
+    &data.stdlib.api);
+  defer proc.deinit();
+  var loader = try proc.initMainModule(&data.api, "input", .full);
+  const ml = loader.loader.data.known_modules.values()[1].require_module;
+  defer loader.destroy();
+  var expected_content = data.valueLines(
+    if (trivia) "verse-trivia-tokens" else "verse-tokens");
+  var walker = nyarna.VerseLexer.Walker.init(ml.source);
+  var lexer = nyarna.VerseLexer.init(loader.loader.interpreter, &walker);
+  lexer.trivia = trivia;
+  var expect = nyarna.VerseLexer.Expect.operand;
+  var denominator = false;
+  while (true) {
+    const was_denominator = denominator;
+    const tok = if (denominator) lexer.denominator() else lexer.next(expect);
+    denominator = false;
+    var buf: std.ArrayList(u8) = .empty;
+    defer buf.deinit(std.testing.allocator);
+    try buf.print(std.testing.allocator, "{}:{}[{}] {s}", .{
+      tok.start.at_line, tok.start.before_column, tok.start.byte_offset,
+      @tagName(tok.kind),
+    });
+    switch (tok.kind) {
+      .identifier, .ns_identifier, .number, .suffix => try buf.print(
+        std.testing.allocator, " \"{f}\"", .{fmtEscapes(lexer.text(tok))}),
+      .string => try buf.print(
+        std.testing.allocator, " \"{f}\"", .{fmtEscapes(lexer.stringContent())}),
+      .newline => try buf.print(
+        std.testing.allocator, " blank={}", .{tok.blank_lines}),
+      else => {},
+    }
+    if (tok.kind == .number and lexer.suffix_text.len > 0) try buf.print(
+      std.testing.allocator, " suffix=\"{f}\"", .{fmtEscapes(lexer.suffix_text)});
+    if (tok.line_start) try buf.print(
+      std.testing.allocator, " ^{}", .{tok.indent.len});
+    const expected = expected_content.next() orelse {
+      std.log.err("got more tokens than expected, first unexpected token: {s}",
+        .{buf.items});
+      return Error.no_match;
+    };
+    try std.testing.expectEqualStrings(expected, buf.items);
+    if (tok.kind == .end_source) break;
+    switch (tok.kind) {
+      .space, .comment, .escaped_newline => {
+        denominator = was_denominator;
+        continue;
+      },
+      else => {},
+    }
+    denominator = tok.kind == .dslash;
+    expect = switch (tok.kind) {
+      .identifier, .ns_identifier, .number, .suffix, .string, .rparen,
+      .rbracket, .rbrace => .operator,
+      else => .operand,
+    };
+  }
+  while (expected_content.next()) |unmatched| {
+    if (unmatched.len > 0) {
+      std.log.err("got fewer tokens than expected, first missing token: {s}",
+        .{unmatched});
+      return Error.no_match;
+    }
+  }
+}
+
 const AdditionalsWithGlobal = struct {
   value: *const model.Node.Location.Additionals,
   data : *Globals,
@@ -172,6 +254,18 @@ const HeaderWithGlobal = struct {
       if (config.full_ast) |_| {
         if (first) first = false else try writer.writeAll(", ");
         try writer.writeAll("fullast");
+      }
+      if (config.verse) |_| {
+        if (first) first = false else try writer.writeAll(", ");
+        try writer.writeAll("verse");
+      }
+      if (config.prose) |_| {
+        if (first) first = false else try writer.writeAll(", ");
+        try writer.writeAll("prose");
+      }
+      if (config.warn) |w| {
+        if (first) first = false else try writer.writeAll(", ");
+        try writer.writeAll(if (w.loud) "warn loud" else "warn silent");
       }
       if (config.syntax) |def| {
         if (first) first = false else try writer.writeAll(", ");
@@ -468,7 +562,7 @@ const AstEmitter = struct {
         // TODO
         try m.pop();
       },
-      .numeric_op => |nop| {
+      .intrinsic_op => |nop| {
         const lvl = try self.pushWithKey("NUMOP", @tagName(nop.kind), null);
         for (nop.operands) |op| try self.process(op);
         if (nop.exp) |exp| {
@@ -698,6 +792,21 @@ const AstEmitter = struct {
       },
       .unresolved_symref => |u|
         try self.emitLine("=SYMREF [{}]{s}", .{u.ns, u.name}),
+      .list_literal => |ll| {
+        const list = try self.push("LIST_LITERAL");
+        for (ll.items) |item| try self.process(item);
+        try list.pop();
+      },
+      .map_literal => |ml| {
+        const map = try self.push("MAP_LITERAL");
+        for (ml.keys, ml.values) |key, value| {
+          try self.emitLine(">KEY", .{});
+          try self.process(key);
+          try self.emitLine(">VALUE", .{});
+          try self.process(value);
+        }
+        try map.pop();
+      },
       .varargs => |va| {
         const varargs = try self.push("VARARGS");
         for (va.content.items) |item| {

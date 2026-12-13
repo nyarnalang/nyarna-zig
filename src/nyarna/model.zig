@@ -314,6 +314,18 @@ pub const BlockConfig = struct {
   /// this requires the block being used in a context where it can return an
   /// Ast value.
   full_ast: ?Position = null,
+  /// the block's content is given in verse syntax (header item `verse`).
+  verse: ?Position = null,
+  /// the block's content is given in prose syntax (header item `prose`).
+  prose: ?Position = null,
+  /// whether warnings are issued in this block and its nested blocks (header
+  /// item `warn silent` or `warn loud`). null if not given.
+  warn: ?Warn = null,
+
+  pub const Warn = struct {
+    pos  : Position,
+    loud : bool,
+  };
 
   pub fn formatter(
     self: BlockConfig,

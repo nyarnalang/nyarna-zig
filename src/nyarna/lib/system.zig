@@ -254,6 +254,15 @@ pub const Impl = lib.Provider.Wrapper(struct {
     return content;
   }
 
+  pub fn verse(
+    intpr  : *Interpreter,
+    pos    : model.Position,
+    content: *model.Node,
+  ) nyarna.Error!*model.Node {
+    _ = intpr; _ = pos;
+    return content;
+  }
+
   pub fn builtin(
     intpr  : *Interpreter,
     pos    : model.Position,
@@ -305,7 +314,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
     const operands = try intpr.allocator().alloc(*model.Node, items.len);
     for (items, 0..) |item, i| operands[i] = item.node;
     return (
-      try intpr.node_gen.numericOp(pos, .add, operands, null, null)
+      try intpr.node_gen.intrinsicOp(pos, .add, operands, null, null)
     ).node();
   }
 
@@ -318,8 +327,93 @@ pub const Impl = lib.Provider.Wrapper(struct {
     const operands = try intpr.allocator().dupe(
       *model.Node, &.{minuend, subtrahend});
     return (
-      try intpr.node_gen.numericOp(pos, .sub, operands, null, null)
+      try intpr.node_gen.intrinsicOp(pos, .sub, operands, null, null)
     ).node();
+  }
+
+  fn comparison(
+    intpr: *Interpreter,
+    pos  : model.Position,
+    kind : model.Node.IntrinsicOp.Kind,
+    left : *model.Node,
+    right: *model.Node,
+  ) nyarna.Error!*model.Node {
+    const operands = try intpr.allocator().dupe(*model.Node, &.{left, right});
+    return (
+      try intpr.node_gen.intrinsicOp(pos, kind, operands, null, null)
+    ).node();
+  }
+
+  pub fn eq(
+    intpr: *Interpreter, pos: model.Position, left: *model.Node,
+    right: *model.Node,
+  ) nyarna.Error!*model.Node {
+    return comparison(intpr, pos, .eq, left, right);
+  }
+
+  pub fn neq(
+    intpr: *Interpreter, pos: model.Position, left: *model.Node,
+    right: *model.Node,
+  ) nyarna.Error!*model.Node {
+    return comparison(intpr, pos, .neq, left, right);
+  }
+
+  pub fn lt(
+    intpr: *Interpreter, pos: model.Position, left: *model.Node,
+    right: *model.Node,
+  ) nyarna.Error!*model.Node {
+    return comparison(intpr, pos, .lt, left, right);
+  }
+
+  pub fn gt(
+    intpr: *Interpreter, pos: model.Position, left: *model.Node,
+    right: *model.Node,
+  ) nyarna.Error!*model.Node {
+    return comparison(intpr, pos, .gt, left, right);
+  }
+
+  pub fn lte(
+    intpr: *Interpreter, pos: model.Position, left: *model.Node,
+    right: *model.Node,
+  ) nyarna.Error!*model.Node {
+    return comparison(intpr, pos, .lte, left, right);
+  }
+
+  pub fn gte(
+    intpr: *Interpreter, pos: model.Position, left: *model.Node,
+    right: *model.Node,
+  ) nyarna.Error!*model.Node {
+    return comparison(intpr, pos, .gte, left, right);
+  }
+
+  pub fn listOf(
+    intpr: *Interpreter,
+    pos  : model.Position,
+    items: *model.Node,
+  ) nyarna.Error!*model.Node {
+    const list = try intpr.node_gen.toVarargsItemList(items);
+    const nodes = try intpr.allocator().alloc(*model.Node, list.len);
+    for (list, 0..) |item, i| nodes[i] = item.node;
+    return (try intpr.node_gen.listLiteral(pos, nodes)).node();
+  }
+
+  pub fn mapOf(
+    intpr: *Interpreter,
+    pos  : model.Position,
+    items: *model.Node,
+  ) nyarna.Error!*model.Node {
+    const list = try intpr.node_gen.toVarargsItemList(items);
+    if (list.len % 2 != 0) {
+      intpr.ctx.logger.OddNumberOfMapItems(pos);
+      return intpr.node_gen.poison(pos);
+    }
+    const keys = try intpr.allocator().alloc(*model.Node, list.len / 2);
+    const values = try intpr.allocator().alloc(*model.Node, list.len / 2);
+    for (keys, values, 0..) |*key, *value, i| {
+      key.* = list[2 * i].node;
+      value.* = list[2 * i + 1].node;
+    }
+    return (try intpr.node_gen.mapLiteral(pos, keys, values)).node();
   }
 
   pub fn mult(
@@ -333,7 +427,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
     const operands = try intpr.allocator().alloc(*model.Node, items.len);
     for (items, 0..) |item, i| operands[i] = item.node;
     return (
-      try intpr.node_gen.numericOp(pos, .mult, operands, exp, rounding)
+      try intpr.node_gen.intrinsicOp(pos, .mult, operands, exp, rounding)
     ).node();
   }
 
@@ -348,7 +442,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
     const operands = try intpr.allocator().dupe(
       *model.Node, &.{numerator, denominator});
     return (
-      try intpr.node_gen.numericOp(pos, .div, operands, exp, rounding)
+      try intpr.node_gen.intrinsicOp(pos, .div, operands, exp, rounding)
     ).node();
   }
 
@@ -697,6 +791,20 @@ pub const Impl = lib.Provider.Wrapper(struct {
   ) nyarna.Error!*model.Value {
     const index =
       if (std.mem.eql(u8, self.content, other.content)) @as(usize, 1) else 0;
+    return (
+      try eval.ctx.values.@"enum"(
+        pos, &eval.ctx.types().system.boolean.named.data.@"enum", index)
+    ).value();
+  }
+
+  pub fn @"Textual::neq"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    self : *model.Value.TextScalar,
+    other: *model.Value.TextScalar,
+  ) nyarna.Error!*model.Value {
+    const index =
+      if (std.mem.eql(u8, self.content, other.content)) @as(usize, 0) else 1;
     return (
       try eval.ctx.values.@"enum"(
         pos, &eval.ctx.types().system.boolean.named.data.@"enum", index)
@@ -1364,19 +1472,28 @@ pub const Checker = struct {
     .{"block",           .keyword},
     .{"builtin",         .keyword},
     .{"div",             .keyword, .div},
+    .{"eq",              .keyword},
     .{"for",             .keyword},
     .{"fragment",        .keyword},
+    .{"gt",              .keyword},
+    .{"gte",             .keyword},
     .{"highlighter",     .keyword},
     .{"if",              .keyword},
     .{"keyword",         .keyword},
     .{"library",         .keyword},
+    .{"listOf",          .keyword},
+    .{"lt",              .keyword},
+    .{"lte",             .keyword},
     .{"map",             .keyword},
+    .{"mapOf",           .keyword},
     .{"match",           .keyword},
     .{"matcher",         .keyword, .matcher},
     .{"mult",            .keyword, .mult},
+    .{"neq",             .keyword},
     .{"standalone",      .keyword},
     .{"sub",             .keyword},
     .{"unroll",          .keyword},
+    .{"verse",           .keyword},
   });
 
   data  : ExpectedDataInst.Array,

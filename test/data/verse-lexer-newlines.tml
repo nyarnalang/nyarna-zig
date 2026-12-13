@@ -1,0 +1,26 @@
+=== Verse lexer newlines
+--- input {chars}
+a
+  b # c
+
+  # only comment
+c \
+  d%0D%0Ae
+	f
+
+g
+--- verse-tokens
+3:1[0] identifier "a" ^0
+3:2[1] newline blank=0
+4:3[4] identifier "b" ^2
+4:8[9] newline blank=1
+7:1[28] identifier "c" ^0
+8:3[34] identifier "d"
+8:4[35] newline blank=0
+9:1[37] identifier "e" ^0
+9:2[38] newline blank=0
+10:2[40] identifier "f" ^1
+10:3[41] newline blank=1
+12:1[43] identifier "g" ^0
+12:2[44] newline blank=0
+13:1[45] end_source ^0

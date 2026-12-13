@@ -124,6 +124,11 @@ pub const ActiveVarContainer = struct {
   container: *model.VariableContainer,
 };
 
+/// the type that the node at the given position is currently associated with.
+/// A keyword like `\listOf` generates a literal at its own position while it is
+/// being interpreted, which uses that type as context if it expects a
+/// collection (see `resolveCollection`).
+association: ?struct {pos: model.Position, t: model.Type} = null,
 /// Context of the ModuleLoader that owns this interpreter.
 ctx: nyarna.Context,
 /// the loader owning this interpreter
@@ -862,9 +867,14 @@ fn tryInterpretCall(
     var eval = self.ctx.evaluator();
     const res = try eval.evaluateKeywordCall(
       self, rc.node().pos, rc.ns, rc.target.data.resolved_symref.sym, args);
-    // if this is an import, the parser must handle it.
-    const interpreted_res = if (res.data == .import) null else
-      try self.tryInterpret(res, stage);
+    // if this is an import, the parser must handle it. A collection literal
+    // is only interpreted right away if it is being associated with a type,
+    // else the type is only known later.
+    const is_collection = res.data == .list_literal or res.data == .map_literal;
+    const interpreted_res = if (
+      res.data == .import or
+      (is_collection and self.associatedType(rc.node().pos) == null)
+    ) null else try self.tryInterpret(res, stage);
     if (interpreted_res == null) {
       // it would be nicer to actually replace the original node with `res`
       // but that would make the tryInterpret API more complicated so we just
@@ -3717,13 +3727,13 @@ pub fn tryInterpret(
     },
     // generating the call is deferred until an expected type may be known
     // (see interpretWithTargetScalar()), the result is calculated now.
-    .numeric_op        => |*no| if (stage.kind == .intermediate) (
-      switch ((try self.numericOpPlan(no, stage)) orelse return null) {
+    .intrinsic_op      => |*no| if (stage.kind == .intermediate) (
+      switch ((try self.intrinsicOpPlan(no, stage)) orelse return null) {
         .poison => try self.ctx.createValueExpr(
           try self.ctx.values.poison(input.pos)),
         .ok => null,
       }
-    ) else self.tryInterpretNumericOp(no, stage, null),
+    ) else self.tryInterpretIntrinsicOp(no, stage, null),
     .output            => |*ou| self.tryInterpretOutput(ou, stage),
     // relations are processed by \declare and never yield anything.
     .relations         => try self.ctx.createValueExpr(
@@ -3755,6 +3765,12 @@ pub fn tryInterpret(
     .unresolved_access => |*ua| self.tryInterpretUAccess(ua, stage),
     .unresolved_call   => |*uc| self.tryInterpretUCall(uc, stage),
     .unresolved_symref => |*us| self.tryInterpretURef(us, stage),
+    .list_literal, .map_literal => switch (
+      try self.resolveCollection(input, null, stage)
+    ) {
+      .unresolved => null,
+      .resolved   => try self.tryInterpret(input, stage),
+    },
     .varargs           => |*va| self.tryInterpretVarargs(va, stage),
     .varmap            => |*vm| self.tryInterpretVarmap(vm, stage),
     .vt_setter         => |*vs| self.tryInterpretVarTypeSetter(vs, stage),
@@ -3773,12 +3789,12 @@ pub fn tryInterpret(
 }
 
 /// the calculated result of a \mult or \div.
-const NumericOpPlan = union(enum) {
+const IntrinsicOpPlan = union(enum) {
   poison,
-  ok: model.Node.NumericOp.Resolved,
+  ok: model.Node.IntrinsicOp.Resolved,
 };
 
-fn numericOpError(
+fn intrinsicOpError(
   self : *Interpreter,
   pos  : model.Position,
   res  : Relationships.Result,
@@ -3833,16 +3849,98 @@ fn literalDimension(
   }
 }
 
+/// the plan of a comparison. Its operands are either all of the same dimension
+/// (literals without suffix have the dimension Number), or textual, in which
+/// case only \eq and \neq are defined.
+fn comparisonPlan(
+  self : *Interpreter,
+  nop  : *model.Node.IntrinsicOp,
+  stage: Stage,
+) !?IntrinsicOpPlan {
+  const types  = self.ctx.types();
+  const number = &types.system.number.named.data.dimension;
+  const alloc  = self.ctx.global();
+  const operands = try alloc.dupe(*model.Node, nop.operands);
+  const dims = try alloc.alloc(*model.Type.Dimension, operands.len);
+  const kinds = try alloc.alloc(?model.Type, operands.len);
+  var poison = false;
+  var text_type: ?model.Type = null;
+  var first_numeric: ?usize = null;
+  for (operands, 0..) |op, i| {
+    const t = (try self.probeType(op, stage, false)) orelse return null;
+    dims[i] = number;
+    kinds[i] = null;
+    switch (t) {
+      .named => |named| switch (named.data) {
+        .textual => {
+          kinds[i] = t;
+          text_type = if (text_type) |tt| try types.sup(tt, t) else t;
+        },
+        .dimension => |*d| {
+          dims[i] = d;
+          if (first_numeric == null) first_numeric = i;
+        },
+        .numeric => |*n| {
+          dims[i] = @constCast(n.dimension);
+          if (first_numeric == null) first_numeric = i;
+        },
+        .literal => dims[i] = (try self.literalDimension(op)) orelse {
+          poison = true;
+          continue;
+        },
+        .space => {},
+        .poison => poison = true,
+        else => {
+          self.ctx.logger.NotADimension(&.{t.at(op.pos)});
+          poison = true;
+        },
+      },
+      .structural => {
+        self.ctx.logger.NotADimension(&.{t.at(op.pos)});
+        poison = true;
+      },
+    }
+  }
+  if (poison) return .poison;
+  if (text_type) |tt| {
+    // literals are text, so numeric operands are the only ones that conflict.
+    if (first_numeric) |i| {
+      self.ctx.logger.ExpectedExprOfTypeXGotY(&.{
+        dims[i].typedef().at(operands[i].pos), tt.at(operands[1 - i].pos)});
+      return .poison;
+    }
+    if (nop.kind != .eq and nop.kind != .neq) {
+      self.ctx.logger.NotADimension(&.{tt.at(nop.node().pos)});
+      return .poison;
+    }
+  } else for (dims[1..], operands[1..]) |d, op| if (d != dims[0]) {
+    self.ctx.logger.DimensionMismatch(&.{
+      dims[0].typedef().at(operands[0].pos), d.typedef().at(op.pos)});
+    return .poison;
+  };
+  nop.operands = operands;
+  nop.resolved = .{
+    .result  = dims[0],
+    .dims    = dims,
+    .factors = &.{},
+    .text    = text_type,
+  };
+  return .{.ok = nop.resolved.?};
+}
+
 /// calculates the result dimension of a \mult or \div from the
 /// relationships between the operands' dimensions, and stores it in the node
 /// (reordering its operands). Returns null if the operands' types are not
 /// known yet.
-fn numericOpPlan(
+fn intrinsicOpPlan(
   self : *Interpreter,
-  nop  : *model.Node.NumericOp,
+  nop  : *model.Node.IntrinsicOp,
   stage: Stage,
-) !?NumericOpPlan {
+) !?IntrinsicOpPlan {
   if (nop.resolved) |r| return .{.ok = r};
+  if (model.Node.IntrinsicOp.isComparison(nop.kind)) {
+    return try self.comparisonPlan(nop, stage);
+  }
   const types  = self.ctx.types();
   const number = &types.system.number.named.data.dimension;
   const pos    = nop.node().pos;
@@ -3889,6 +3987,7 @@ fn numericOpPlan(
   const result = switch (nop.kind) {
     // \add and \sub need no relationship, but all operands must have the same
     // dimension, which is also the dimension of the result.
+    .eq, .neq, .lt, .gt, .lte, .gte => unreachable,
     .add, .sub => blk: {
       for (dims[1..], operands[1..]) |d, op| if (d != dims[0]) {
         self.ctx.logger.DimensionMismatch(&.{
@@ -3933,7 +4032,7 @@ fn numericOpPlan(
             else => {},
           }
         };
-        try self.numericOpError(pos,
+        try self.intrinsicOpError(pos,
           try self.relationships.mult(types, list.items[0], list.items[1]),
           list.items[0], list.items[1], "*");
         return .poison;
@@ -3948,7 +4047,7 @@ fn numericOpPlan(
           break :blk found.dim;
         },
         else => {
-          try self.numericOpError(pos, res, dims[0], dims[1], "/");
+          try self.intrinsicOpError(pos, res, dims[0], dims[1], "/");
           return .poison;
         },
       }
@@ -4025,14 +4124,14 @@ fn typeFuncCall(
 ///  * \mult and \div become calls to the "scale" function.
 ///    calling "scale" on the target type directly will prevent unnecessary
 ///    precision loss and immediately apply the correct rounding.
-fn tryInterpretNumericOp(
+fn tryInterpretIntrinsicOp(
   self  : *Interpreter,
-  nop   : *model.Node.NumericOp,
+  nop   : *model.Node.IntrinsicOp,
   stage : Stage,
   target: ?*const model.Type.Numeric,
 ) nyarna.Error!?*model.Expression {
   const pos = nop.node().pos;
-  const plan = switch ((try self.numericOpPlan(nop, stage)) orelse return null) {
+  const plan = switch ((try self.intrinsicOpPlan(nop, stage)) orelse return null) {
     .poison => return try self.ctx.createValueExpr(
       try self.ctx.values.poison(pos)),
     .ok => |ok| ok,
@@ -4045,6 +4144,34 @@ fn tryInterpretNumericOp(
   var args: std.ArrayList(model.Node.UnresolvedCall.ProtoArg) = .empty;
   const alloc = self.allocator();
   switch (nop.kind) {
+    .eq, .neq, .lt, .gt, .lte, .gte => {
+      const name = @tagName(nop.kind);
+      if (plan.text) |tt| {
+        for (nop.operands) |op| {
+          const expr = (
+            try self.associate(op, tt.predef(), stage)
+          ) orelse return null;
+          try args.append(alloc, .{
+            .kind = .position, .content = try self.node_gen.expression(expr),
+            .had_explicit_block_config = false,
+          });
+        }
+        const call = try self.typeFuncCall(pos, tt, name, args.items);
+        return try self.tryInterpret(call, stage);
+      }
+      for (nop.operands, plan.dims) |op, dim| {
+        const node = (
+          try self.numericOperand(op, dim, dim.typedef(), stage)
+        ) orelse return null;
+        try args.append(alloc, .{
+          .kind = .position, .content = node,
+          .had_explicit_block_config = false,
+        });
+      }
+      const call = try self.typeFuncCall(
+        pos, plan.dims[0].typedef(), name, args.items);
+      return try self.tryInterpret(call, stage);
+    },
     // all operands are values of the common dimension.
     .add, .sub => {
       for (nop.operands, plan.dims) |op, dim| {
@@ -4069,7 +4196,7 @@ fn tryInterpretNumericOp(
     .kind = .position, .content = base, .had_explicit_block_config = false,
   });
   switch (nop.kind) {
-    .add, .sub => unreachable,
+    .add, .sub, .eq, .neq, .lt, .gt, .lte, .gte => unreachable,
     .mult => for (nop.operands[1..], plan.dims[1..]) |op, dim| {
       const node = (
         try self.numericOperand(op, dim, number, stage)
@@ -4561,15 +4688,17 @@ pub fn probeType(
     },
     .definition    => return self.ctx.types().definition(),
     .expression    => |e| return e.expected_type,
-    .numeric_op    => |*nop| switch (
-      (try self.numericOpPlan(nop, stage)) orelse return null
+    .intrinsic_op  => |*nop| switch (
+      (try self.intrinsicOpPlan(nop, stage)) orelse return null
     ) {
       .poison => {
         // errors have been logged; don't log them again.
         node.data = .poison;
         return self.ctx.types().poison();
       },
-      .ok => |ok| return ok.result.typedef(),
+      .ok => |ok| return if (model.Node.IntrinsicOp.isComparison(nop.kind)) (
+        self.ctx.types().system.boolean
+      ) else ok.result.typedef(),
     },
     .relations     => return self.ctx.types().void(),
     .gen_prototype => return self.ctx.types().prototype(),
@@ -4793,6 +4922,12 @@ pub fn probeType(
           break :blk self.ctx.types().poison();
         },
       };
+    },
+    .list_literal, .map_literal => switch (
+      try self.resolveCollection(node, null, stage)
+    ) {
+      .unresolved => return null,
+      .resolved   => return try self.probeType(node, stage, sloppy),
     },
     .varargs => |*varargs| return varargs.t.typedef(),
     .varmap  => |*varmap| return varmap.t.typedef(),
@@ -5042,21 +5177,21 @@ pub fn interpretWithTargetScalar(
   // \mult and \div round directly to an expected Numeric type. If the
   // dimensions don't match, the result has the calculated dimension and is
   // reported by the caller, like an `.expression` node below.
-  if (input.data == .numeric_op) switch (spec.t.named.data) {
-    .numeric => |*n| return try self.tryInterpretNumericOp(
-      &input.data.numeric_op, stage, n),
+  if (input.data == .intrinsic_op) switch (spec.t.named.data) {
+    .numeric => |*n| return try self.tryInterpretIntrinsicOp(
+      &input.data.intrinsic_op, stage, n),
     else => {},
   };
   switch (input.data) {
     .assign, .backend, .builtingen, .builtin_type, .capture, .definition,
-    .funcgen, .import, .location, .map, .match, .matcher, .numeric_op,
+    .funcgen, .import, .location, .map, .match, .matcher, .intrinsic_op,
     .output, .relations,
     .resolved_access, .resolved_symref, .resolved_call, .gen_concat, .gen_enum,
     .gen_intersection,
     .gen_list, .gen_map, .gen_dimension, .gen_numeric, .gen_optional,
     .gen_sequence, .gen_prototype, .gen_record, .gen_textual, .gen_unique,
     .highlighter, .root_def, .unresolved_access, .unresolved_call,
-    .unresolved_symref, .varargs, .varmap => {
+    .unresolved_symref, .varargs, .varmap, .list_literal, .map_literal => {
       if (try self.tryInterpret(input, stage)) |expr| {
         if (Types.containedScalar(expr.expected_type)) |scalar_type| {
           if (self.ctx.types().lesserEqual(scalar_type, spec.t)) return expr;
@@ -5380,6 +5515,142 @@ pub fn interpretWithTargetScalar(
   }
 }
 
+const CollectionResult = enum {resolved, unresolved};
+
+/// the type that the node at the given position is being associated with.
+fn associatedType(self: *Interpreter, pos: model.Position) ?model.Type {
+  const a = self.association orelse return null;
+  return if (
+    a.pos.source == pos.source and
+    a.pos.start.byte_offset == pos.start.byte_offset and
+    a.pos.end.byte_offset == pos.end.byte_offset
+  ) a.t else null;
+}
+
+/// the common type of the given nodes: the supremum of their types, where text
+/// literals have the type Text. Returns null if a type is not known yet, and
+/// poison (after logging an error) if there is no common type.
+fn commonType(
+  self : *Interpreter,
+  nodes: []*model.Node,
+  stage: Stage,
+) !?model.Type {
+  const types = self.ctx.types();
+  var cur = types.every();
+  var first: ?*model.Node = null;
+  for (nodes) |n| {
+    var t = (try self.probeType(n, stage, false)) orelse return null;
+    if (t.isNamed(.literal) or t.isNamed(.space)) t = types.text();
+    if (t.isNamed(.poison)) return t;
+    const next = try types.sup(cur, t);
+    if (next.isNamed(.poison)) {
+      self.ctx.logger.IncompatibleTypes(&.{
+        t.at(n.pos), cur.at(first.?.pos)});
+      return next;
+    }
+    if (first == null) first = n;
+    cur = next;
+  }
+  return cur;
+}
+
+/// the list type that a context of the given type expects, if any.
+fn listInContext(context: ?model.Type) ?*model.Type.List {
+  const ct = context orelse return null;
+  return switch (ct) {
+    .structural => |struc| switch (struc.*) {
+      .list     => |*lst| lst,
+      .optional => |*opt| listInContext(opt.inner),
+      else      => null,
+    },
+    .named => null,
+  };
+}
+
+/// the hashmap type that a context of the given type expects, if any.
+fn mapInContext(context: ?model.Type) ?*model.Type.HashMap {
+  const ct = context orelse return null;
+  return switch (ct) {
+    .structural => |struc| switch (struc.*) {
+      .hashmap  => |*map| map,
+      .optional => |*opt| mapInContext(opt.inner),
+      else      => null,
+    },
+    .named => null,
+  };
+}
+
+/// resolves a list or map literal into a Varargs or Varmap node. The type of
+/// the collection is taken from the context if it expects a collection of the
+/// kind of the literal. Otherwise, it is calculated from the items, with the
+/// intersection of the items' types as inner type. The node becomes poison if
+/// that fails.
+fn resolveCollection(
+  self   : *Interpreter,
+  node   : *model.Node,
+  context: ?model.Type,
+  stage  : Stage,
+) !CollectionResult {
+  const types = self.ctx.types();
+  const ctx_type = context orelse self.associatedType(node.pos);
+  switch (node.data) {
+    .list_literal => |ll| {
+      const lt = if (listInContext(ctx_type)) |lst| lst else blk: {
+        const inner = (
+          try self.commonType(ll.items, stage)
+        ) orelse return .unresolved;
+        if (inner.isNamed(.poison)) {
+          node.data = .poison;
+          return .resolved;
+        }
+        const list = (try types.list(inner)) orelse {
+          self.ctx.logger.InvalidInnerListType(&.{inner.at(node.pos)});
+          node.data = .poison;
+          return .resolved;
+        };
+        break :blk &list.structural.list;
+      };
+      var content: std.ArrayList(model.Node.Varargs.Item) = .empty;
+      for (ll.items) |item| {
+        try content.append(self.allocator(), .{.node = item});
+      }
+      node.data = .{.varargs = .{
+        .spec_pos = node.pos, .t = lt, .content = content,
+      }};
+    },
+    .map_literal => |ml| {
+      const mt = if (mapInContext(ctx_type)) |map| map else blk: {
+        const key = (
+          try self.commonType(ml.keys, stage)
+        ) orelse return .unresolved;
+        const value = (
+          try self.commonType(ml.values, stage)
+        ) orelse return .unresolved;
+        if (key.isNamed(.poison) or value.isNamed(.poison)) {
+          node.data = .poison;
+          return .resolved;
+        }
+        const map = (try types.hashMap(key, value)) orelse {
+          self.ctx.logger.InvalidMappingKeyType(&.{key.at(node.pos)});
+          node.data = .poison;
+          return .resolved;
+        };
+        break :blk &map.structural.hashmap;
+      };
+      var content: std.ArrayList(model.Node.Varmap.Item) = .empty;
+      for (ml.keys, ml.values) |key, value| {
+        try content.append(
+          self.allocator(), .{.key = .{.node = key}, .value = value});
+      }
+      node.data = .{.varmap = .{
+        .spec_pos = node.pos, .t = mt, .content = content,
+      }};
+    },
+    else => unreachable,
+  }
+  return .resolved;
+}
+
 /// associates the given node with the given data type, returning an
 /// expression. association takes care of:
 ///  * interpreting the node
@@ -5396,6 +5667,18 @@ pub fn associate(
   item : model.SpecType,
   stage: Stage,
 ) !?*model.Expression {
+  switch (node.data) {
+    .list_literal, .map_literal => switch (
+      try self.resolveCollection(node, item.t, stage)
+    ) {
+      .unresolved => return null,
+      .resolved   => {},
+    },
+    else => {},
+  }
+  const saved_association = self.association;
+  self.association = .{.pos = node.pos, .t = item.t};
+  defer self.association = saved_association;
   const scalar_type = Types.containedScalar(item.t) orelse
     (try self.probeForScalarType(node, stage)) orelse return null;
 

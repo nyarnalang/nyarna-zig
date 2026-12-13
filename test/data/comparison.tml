@@ -1,0 +1,11 @@
+=== Comparison
+--- input
+\declare:
+  Length = \Dimension(m=1u, km=1000u)
+\end(declare)
+\var[a = 3; b = 4; t = abc; l = \Length(2km)]
+\eq(\a, 3) \neq(\a, \b) \lt(\a, \b) \gt(\a, \b) \lte(3, 3) \gte(\l, 1000m) \eq(\t, abc) \neq(\t, abc) \lt(1m, 1km) \eq(\l, 2km)
+--- output
+
+
+true true true false true true true false true true

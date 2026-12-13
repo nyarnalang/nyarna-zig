@@ -1,0 +1,11 @@
+=== Block config warn and prose
+--- input
+\block:<warn silent, prose>
+  hi
+\end(block)
+\block:<prose, warn loud>
+  there
+\end(block)
+--- output
+hi
+there

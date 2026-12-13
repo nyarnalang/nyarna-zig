@@ -1,0 +1,19 @@
+=== Comparison errors
+--- input
+\declare:
+  Length = \Dimension(m=1u, km=1000u)
+  Duration = \Dimension(s=1u)
+\end(declare)
+\var[t = abc; l = \Length(2km); d = \Duration(3s)]
+\lt(\t, abc)
+\eq(\l, \d)
+\eq(\l, 2s)
+--- errors:expr
+8:1 - 8:13 NotADimension
+  main = Text
+9:5 - 9:7 DimensionMismatch
+  main = Length
+  other = input(9:9) Duration
+10:5 - 10:7 DimensionMismatch
+  main = Length
+  other = input(10:9) Duration

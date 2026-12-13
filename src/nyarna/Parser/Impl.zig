@@ -93,6 +93,8 @@ const State = enum {
   block_config_map,
   block_config_map_arg,
   block_config_off,
+  /// after `warn`, expecting `silent` or `loud`
+  block_config_warn,
   block_config_empty,
   block_config_try_recover,
   /// after a finished block config item, expecting ',' or '>'
@@ -1297,6 +1299,7 @@ pub fn push(
     .block_config_map_arg =>
       if (try self.procBlockConfigMapArg(cur)) return false,
     .block_config_off   => if (try self.procBlockConfigOff(cur))   return false,
+    .block_config_warn  => if (try self.procBlockConfigWarn(cur))  return false,
     .block_config_empty => if (try self.procBlockConfigEmpty(cur)) return false,
     .block_config_try_recover => {
       if (try self.procBlockConfigTryRecover(cur)) return false;
@@ -1395,6 +1398,17 @@ fn procBlockConfigStart(self: *@This(), cur: model.TokenAt) !bool {
         std.hash.Adler32.hash("syntax")  => .block_config_syntax,
         std.hash.Adler32.hash("map")     => .block_config_map,
         std.hash.Adler32.hash("off")     => .block_config_off,
+        std.hash.Adler32.hash("warn")    => .block_config_warn,
+        std.hash.Adler32.hash("verse")   => blk: {
+          self.block_header.config_parser.into.verse =
+            self.lexer.walker.posFrom(cur.start);
+          break :blk .block_config_after_item;
+        },
+        std.hash.Adler32.hash("prose")   => blk: {
+          self.block_header.config_parser.into.prose =
+            self.lexer.walker.posFrom(cur.start);
+          break :blk .block_config_after_item;
+        },
         std.hash.Adler32.hash("fullast") => blk: {
           self.block_header.config_parser.into.full_ast =
             self.lexer.walker.posFrom(cur.start);
@@ -1480,6 +1494,44 @@ fn procBlockConfigSyntax(self: *@This(), cur: model.TokenAt) !bool {
         },
         else => self.logger().UnknownSyntax(
           self.lexer.walker.posFrom(cur.start), syntax_name),
+      }
+      self.state = .block_config_after_item;
+      return true;
+    },
+    else => {
+      self.logger().ExpectedXGotY(
+        self.lexer.walker.posFrom(cur.start),
+        &.{.{.token = .literal}}, .{.token = cur.token});
+      self.state = .block_config_try_recover;
+      return switch (cur.token) {
+        .end_source, .ws_break => false,
+        else => true,
+      };
+    },
+  }
+}
+
+fn procBlockConfigWarn(self: *@This(), cur: model.TokenAt) !bool {
+  switch (cur.token) {
+    .space => return true,
+    .literal => {
+      const mode = self.lexer.walker.contentFrom(cur.start.byte_offset);
+      const pos = self.lexer.walker.posFrom(self.stored_cursor.?);
+      switch (std.hash.Adler32.hash(mode)) {
+        std.hash.Adler32.hash("silent") => {
+          self.block_header.config_parser.into.warn =
+            .{.pos = pos, .loud = false};
+        },
+        std.hash.Adler32.hash("loud") => {
+          self.block_header.config_parser.into.warn =
+            .{.pos = pos, .loud = true};
+        },
+        else => {
+          self.logger().UnknownConfigDirective(
+            self.lexer.walker.posFrom(cur.start));
+          self.state = .block_config_try_recover;
+          return true;
+        },
       }
       self.state = .block_config_after_item;
       return true;
@@ -1952,6 +2004,14 @@ fn applyBlockConfig(
   if (config.off_colon != null) self.lexer.disableColons();
   if (config.off_comment != null) self.lexer.disableComments();
   if (config.full_ast != null) lvl.fullast = true;
+  if (config.verse != null and config.prose != null) {
+    self.logger().IncompatibleFlag(
+      "prose", config.prose.?, config.verse.?);
+  }
+  if (config.verse != null) {
+    // TODO: switch to verse syntax once there is a parser.
+    self.logger().VerseSyntaxNotAvailable(pos);
+  }
   lvl.block_config = config;
 }
 

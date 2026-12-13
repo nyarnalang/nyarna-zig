@@ -1,0 +1,33 @@
+=== Verse lexer basic
+--- input
+foo.bar(1, "x\ty") & baz # comment
+  -3 km/h + - 4 [a: .b] {c} x:=y
+--- verse-tokens
+3:1[0] identifier "foo" ^0
+3:4[3] dot
+3:5[4] identifier "bar"
+3:8[7] lparen
+3:9[8] number "1"
+3:10[9] comma
+3:12[11] string "x\ty"
+3:18[17] rparen
+3:20[19] amp
+3:22[21] identifier "baz"
+3:35[34] newline blank=0
+4:3[37] number "-3 km/h" suffix="km/h" ^2
+4:11[45] plus
+4:13[47] number "- 4"
+4:17[51] lbracket
+4:18[52] identifier "a"
+4:19[53] colon
+4:21[55] dot
+4:22[56] identifier "b"
+4:23[57] rbracket
+4:25[59] lbrace
+4:26[60] identifier "c"
+4:27[61] rbrace
+4:29[63] identifier "x"
+4:30[64] colon_assign
+4:32[66] identifier "y"
+4:33[67] newline blank=0
+5:1[68] end_source ^0

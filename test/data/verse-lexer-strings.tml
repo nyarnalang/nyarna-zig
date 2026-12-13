@@ -1,0 +1,14 @@
+=== Verse lexer strings
+--- input {chars}
+"plain" 'it''s' "esc\x41é\U0001F600\\\"" "a
+    b" "c\
+   d" "bad\q" "open
+--- verse-tokens
+3:1[0] string "plain" ^0
+3:9[8] string "it\'s"
+3:17[16] string "escA\xc3\xa9\xf0\x9f\x98\x80\\\""
+3:42[42] string "a\nb"
+4:8[52] string "cd"
+5:7[62] invalid_escape
+5:15[70] unterminated_string
+6:1[76] end_source

@@ -3,6 +3,14 @@ const std = @import("std");
 const errors = @import("../errors.zig");
 const model  = @import("../model.zig");
 
+/// reports a warning. Reporters that do not care about warnings may leave this
+/// null.
+warningFn: ?*const fn(
+  reporter: *@This(),
+  id      : errors.Warning,
+  pos     : model.Position,
+) void = null,
+
 lexerErrorFn: *const fn(
   reporter: *@This(),
   id      : errors.LexerError,

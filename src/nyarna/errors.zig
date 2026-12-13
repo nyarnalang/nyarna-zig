@@ -1,6 +1,7 @@
 const ids   = @import("errors/ids.zig");
 const model = @import("model.zig");
 
+pub const Warning                = ids.Warning;
 pub const LexerError             = ids.LexerError;
 pub const GenericParserError     = ids.GenericParserError;
 pub const WrongItemError         = ids.WrongItemError;
@@ -39,6 +40,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
     pub fn init(writer: Writer) @This() {
       return .{
         .reporter = .{
+          .warningFn           = warning,
           .lexerErrorFn        = lexerError,
           .parserErrorFn       = parserError,
           .previousOccurenceFn = previousOccurence,
@@ -57,10 +59,10 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
     }
 
     fn style(
-              self  : *@This(),
-              styles: anytype,
+               self  : *@This(),
+               styles: anytype,
       comptime fmt   : []const u8,
-              args  : anytype,
+               args  : anytype,
     ) void {
       if (do_style) {
         inline for (styles) |s| {
@@ -73,9 +75,9 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
     }
 
     fn renderError(
-              self: *@This(),
+               self: *@This(),
       comptime fmt : []const u8,
-              args: anytype,
+               args: anytype,
     ) void {
       self.style(.{.bold, .fg_red}, "[error] ", .{});
       self.style(.{.bold}, fmt, args);
@@ -83,13 +85,37 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
     }
 
     fn renderInfo(
-              self: *@This(),
+               self: *@This(),
       comptime fmt : []const u8,
-              args: anytype,
+               args: anytype,
     ) void {
       self.style(.{.bold, .fg_white}, "[info] ", .{});
       self.style(.{.bold}, fmt, args);
       self.writer.writeByte('\n') catch unreachable;
+    }
+
+    fn renderWarning(
+               self: *@This(),
+      comptime fmt : []const u8,
+               args: anytype,
+    ) void {
+      self.style(.{.bold, .fg_yellow}, "[warning] ", .{});
+      self.style(.{.bold}, fmt, args);
+      self.writer.writeByte('\n') catch unreachable;
+    }
+
+    fn warning(
+      reporter: *Reporter,
+      id      : ids.Warning,
+      pos     : model.Position,
+    ) void {
+      const self: *@This() = @fieldParentPtr("reporter", reporter);
+      self.style(.{.bold}, "{f}", .{pos.startFormatter()});
+      switch (id) {
+        .SuspiciousNewlineConcatenation => self.renderWarning(
+          "this line is concatenated to the previous one; escape the newline " ++
+          "or use `&` if it is meant to continue it", .{}),
+      }
     }
 
     fn lexerError(

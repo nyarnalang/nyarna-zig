@@ -12,9 +12,18 @@ pub const LexerError = enum {
   MissingId, IllegalContentAfterId, IllegalContentInBlockName, MissingColon,
 };
 
+/// Warnings are advisory: they do not count as errors and can be silenced by
+/// the block header item `warn silent`.
+pub const Warning = enum {
+  /// an unescaped newline that is a concatenation operator in verse syntax,
+  /// in front of a line that is indented more than the line before and starts
+  /// with a structure that would continue that line if the newline was escaped.
+  SuspiciousNewlineConcatenation,
+};
+
 pub const GenericParserError = enum {
   NamedArgumentInAssignment, MissingBlockNameEnd, NonLocationFlag,
-  NoGetter, NoSetter, UnboundEnumLiteral, ExpectedEnumLiteral, MutArgumentNotAPlace, AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
+  NoGetter, NoSetter, VerseSyntaxNotAvailable, OddNumberOfMapItems, UnboundEnumLiteral, ExpectedEnumLiteral, MutArgumentNotAPlace, AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
   AccessorWrongThisType, AccessorWrongThisMutability,
   AccessorParametersMismatch, AccessorValueTypeMismatch,
   NonDefinitionFlag, BlockHeaderNotAllowedForDefinition, MissingSymbolName,

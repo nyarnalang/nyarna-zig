@@ -264,6 +264,23 @@
     exp, rounding         : \Optional(\Ast);
   ]
 
+  # compare values of the same dimension (including Numeric types), or, for
+  # \eq and \neq, textual values. Literals without a suffix have the dimension
+  # Number, literals are typed by the other operand if that is textual. The
+  # result is a Bool.
+  eq  = \keyword[left, right: \Ast]
+  neq = \keyword[left, right: \Ast]
+  lt  = \keyword[left, right: \Ast]
+  gt  = \keyword[left, right: \Ast]
+  lte = \keyword[left, right: \Ast]
+  gte = \keyword[left, right: \Ast]
+
+  # literal list: the inner type is the intersection of the items' types unless
+  # the context expects a list.
+  listOf = \keyword[items: \List(\Ast) {varargs}]
+  # literal hashmap, given as alternating keys and values, see `listOf`.
+  mapOf = \keyword[items: \List(\Ast) {varargs}]
+
   Bool = \Enum(false, true)
   Accessor = \Enum(none, getter, setter)
   RoundingPolicy = \Enum(
@@ -286,6 +303,7 @@
   OutputName = \Textual(cats = L, Nd, include = \ /-_.!~*'\(\))
 
   block = \keyword[content: \Ast {primary}]
+  verse = \keyword[content: \Ast {primary}:<verse>]
 
   # Returns a callable that can syntax highlight input of the given syntax.
   # The returned callable has the following signature:
@@ -440,8 +458,9 @@
 \end(protosyms)
 
 \protosyms(\Textual):
-  len = \builtin(return=\Natural)[self: \This]
-  eq = \builtin(return=\Bool)[self, other: \This]
+  len   = \builtin(return=\Natural)[self: \This]
+  eq    = \builtin(return=\Bool)[self, other: \This]
+  neq   = \builtin(return=\Bool)[self, other: \This]
   slice = \builtin(return=\This)[self: \This; start, end: \Optional(\Positive)]
   # replaces every occurrence of an item in `old` with the item at the same
   # position in `new`. `old` is ordered by precedence, meaning that later

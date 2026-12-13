@@ -1,0 +1,18 @@
+=== Block config verse errors
+--- input
+\block:<verse>
+  x
+\end(block)
+\block:<warn foo>
+  z
+\end(block)
+\block:<verse, prose>
+  w
+\end(block)
+--- errors:expr
+3:15 - 3:15 VerseSyntaxNotAvailable
+6:14 - 6:17 UnknownConfigDirective
+9:16 - 9:21 IncompatibleFlag
+  repr = prose
+  previous = input(9:9)
+9:22 - 9:22 VerseSyntaxNotAvailable

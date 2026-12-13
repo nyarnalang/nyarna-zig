@@ -37,9 +37,7 @@ fn genTests(io: std.Io, dir: std.Io.Dir, sets: []TestSet) !void {
     );
   }
 
-  const disabled_tests = [_][]const u8{
-    "invalid-comptime-call-in-declare.tml", // TODO: can user define comptime fn
-  };
+  const disabled_tests = [_][]const u8{};
 
   files: while (try i.next(io)) |entry| {
     if (entry.kind != .file) continue;
@@ -119,6 +117,22 @@ pub fn main(init: std.process.Init) !void {
       .file          = undefined,
       .impl          = undefined,
       .buffer        = undefined,
+      .tml_item      = "verse-tokens",
+      .func_name     = "verseLexTest",
+      .err_func_name = "verseLexTest",
+    },
+    .{
+      .file          = undefined,
+      .impl          = undefined,
+      .buffer        = undefined,
+      .tml_item      = "verse-trivia-tokens",
+      .func_name     = "verseLexTriviaTest",
+      .err_func_name = "verseLexTriviaTest",
+    },
+    .{
+      .file          = undefined,
+      .impl          = undefined,
+      .buffer        = undefined,
       .tml_item      = "rawast",
       .func_name     = "parseTest",
       .err_func_name = "parseErrorTest",
@@ -149,10 +163,12 @@ pub fn main(init: std.process.Init) !void {
     },
   };
   try sets[0].open(io, outdir, "lex_test.zig");
-  try sets[1].open(io, outdir, "parse_test.zig");
-  try sets[2].open(io, outdir, "interpret_test.zig");
-  try sets[3].open(io, outdir, "load_test.zig");
-  try sets[4].open(io, outdir, "output_test.zig");
+  try sets[1].open(io, outdir, "verselex_test.zig");
+  try sets[2].open(io, outdir, "verselextrivia_test.zig");
+  try sets[3].open(io, outdir, "parse_test.zig");
+  try sets[4].open(io, outdir, "interpret_test.zig");
+  try sets[5].open(io, outdir, "load_test.zig");
+  try sets[6].open(io, outdir, "output_test.zig");
   try genTests(io, datadir, &sets);
   for (&sets) |*set| try set.close(io);
 }

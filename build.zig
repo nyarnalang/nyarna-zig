@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const test_kinds = [_][]const u8{"lex", "parse", "interpret", "load", "output"};
+const test_kinds = [_][]const u8{"lex", "verselex", "verselextrivia", "parse", "interpret", "load", "output"};
 
 pub fn build(b: *std.Build) void {
   const target   = b.standardTargetOptions(.{});

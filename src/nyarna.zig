@@ -6,6 +6,7 @@ pub const Globals      = @import("nyarna/Globals.zig");
 pub const Interpreter  = @import("nyarna/Interpreter.zig");
 pub const lib          = @import("nyarna/lib.zig");
 pub const Loader       = @import("nyarna/Loader.zig");
+pub const VerseLexer   = @import("nyarna/Parser/VerseLexer.zig");
 pub const model        = @import("nyarna/model.zig");
 pub const Types        = @import("nyarna/Types.zig");
 pub const unicode      = @import("nyarna/unicode.zig");

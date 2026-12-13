@@ -872,7 +872,7 @@ pub fn resolveChain(
 
 /// true iff the given call target is the keyword \mult or \div. This
 /// occurs in fullast content, where keywords are not called immediately.
-fn callsNumericOp(self: Resolver, target: *model.Node) bool {
+fn callsIntrinsicOp(self: Resolver, target: *model.Node) bool {
   if (!self.intpr.ctx.types().system_loaded) return false;
   const sym = switch (target.data) {
     .resolved_symref => |rs| rs.sym,
@@ -1060,7 +1060,7 @@ pub fn resolve(
       }
     },
     .matcher => |mtr| try self.resolve(mtr.body.node()),
-    .numeric_op => |nop| {
+    .intrinsic_op => |nop| {
       for (nop.operands) |op| try self.resolve(op);
       for ([_]?*model.Node{nop.exp, nop.rounding}) |item| {
         if (item) |n| try self.resolve(n);
@@ -1083,7 +1083,7 @@ pub fn resolve(
     },
     .resolved_call => |rcall| {
       _ = try self.resolveChain(rcall.target);
-      if (self.callsNumericOp(rcall.target)) try self.relationsDependency();
+      if (self.callsIntrinsicOp(rcall.target)) try self.relationsDependency();
       for (rcall.args) |arg| try self.resolve(arg);
     },
     .resolved_access, .resolved_symref => {},
@@ -1098,10 +1098,15 @@ pub fn resolve(
     },
     .unresolved_call   => |ucall| {
       _ = try self.resolveChain(ucall.target);
-      if (self.callsNumericOp(ucall.target)) try self.relationsDependency();
+      if (self.callsIntrinsicOp(ucall.target)) try self.relationsDependency();
       for (ucall.proto_args) |arg| try self.resolve(arg.content);
     },
     .unresolved_symref => _ = try self.resolveChain(node),
+    .list_literal => |ll| for (ll.items) |item| try self.resolve(item),
+    .map_literal  => |ml| {
+      for (ml.keys) |key| try self.resolve(key);
+      for (ml.values) |value| try self.resolve(value);
+    },
     .varargs => |va| for (va.content.items) |item| try self.resolve(item.node),
     .varmap  => |vm| for (vm.content.items) |item| {
       switch (item.key) {
