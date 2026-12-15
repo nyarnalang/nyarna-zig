@@ -82,7 +82,7 @@ pub const Namespace = struct {
     const res = try self.data.getOrPut(intpr.allocator(), sym.name);
     // if the symbol exists, check if the existing symbol is predefined.
     // if so, the new symbol overrides a symbol predefined in system.ny via
-    // \predefine, which is allowed.
+    // \magic, which is allowed.
     if (res.found_existing and !res.value_ptr.*.defined_at.isPredefined()) {
       intpr.ctx.logger.DuplicateSymbolName(
         sym.name, sym.defined_at, res.value_ptr.*.defined_at);

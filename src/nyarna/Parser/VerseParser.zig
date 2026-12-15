@@ -758,6 +758,23 @@ fn pushKeyword(self: *VerseParser, impl: *Impl, tok: Token) !void {
     return;
   }
   const index: usize = if (std.mem.eql(u8, t, "true")) 1 else 0;
+  if (!impl.intpr().ctx.types().system_loaded) {
+    // while system.ny is processed, the type Bool is not known to the
+    // interpreter yet. The call `Bool(true)` finds it as soon as it is
+    // declared.
+    const gen = impl.intpr().node_gen;
+    const target = try impl.intpr().resolveSymbol(pos, self.ns, 0, "Bool");
+    const args = try impl.allocator().dupe(
+      model.Node.UnresolvedCall.ProtoArg, &.{.{
+        .kind    = .position,
+        .content = (try gen.literal(pos, .text, t)).node(),
+        .had_explicit_block_config = false,
+      }});
+    try self.pushVal(impl, (try gen.uCall(pos, .{
+      .target = target, .proto_args = args, .first_block_arg = 1,
+    })).node());
+    return;
+  }
   const value = try impl.intpr().ctx.values.@"enum"(
     pos, &impl.intpr().ctx.types().system.boolean.named.data.@"enum", index);
   try self.pushVal(impl, try impl.intpr().genValueNode(value.value()));

@@ -52,8 +52,9 @@ fn extFuncSymbol(
 }
 
 const Impl = lib.Provider.Wrapper(struct {
-  /// \magic defines the functions implicitly available in every namespace.
-  pub fn magic(
+  /// \allNamespaces defines the functions implicitly available in every
+  /// namespace.
+  pub fn allNamespaces(
     intpr: *Interpreter,
     pos  : model.Position,
     ns   : u15,
@@ -111,40 +112,18 @@ const Impl = lib.Provider.Wrapper(struct {
     return intpr.node_gen.void(pos);
   }
 
-  /// \predefine establishes the given native symbols in the current
-  /// namespace. These are needed for defining the symbols of system.ny and are
-  /// overridden by their proper definitions later.
-  pub fn predefine(
-    intpr: *Interpreter,
-    pos  : model.Position,
-    ns   : u15,
-    names: *model.Node,
+  /// \magic(predef=…) establishes the symbols given in `predef` in the
+  /// current namespace before its content is parsed, see `predefine()`, which
+  /// the parser calls when the primary block starts. At the end of the call,
+  /// there is nothing left to do: the result is the content.
+  pub fn magic(
+    intpr  : *Interpreter,
+    pos    : model.Position,
+    predef : *model.Node,
+    content: *model.Node,
   ) nyarna.Error!*model.Node {
-    const items = try intpr.node_gen.toVarargsItemList(names);
-    const namespace = intpr.namespace(ns);
-    items: for (items, 0..) |item, index| {
-      const name = predefineArgName(item.node) orelse {
-        intpr.ctx.logger.InvalidPredefineArg(
-          item.node.pos, "must be a plain name");
-        continue;
-      };
-      for (items[0..index]) |prev| {
-        const prev_name = predefineArgName(prev.node) orelse continue;
-        if (std.mem.eql(u8, name, prev_name)) {
-          intpr.ctx.logger.DuplicateSymbolName(
-            name, item.node.pos, prev.node.pos);
-          continue :items;
-        }
-      }
-      const sym = (
-        try predefinedSymbol(intpr.ctx, name, item.node.pos)
-      ) orelse {
-        intpr.ctx.logger.UnknownPredefinedSymbol(item.node.pos, name);
-        continue;
-      };
-      _ = try namespace.tryRegister(intpr, sym);
-    }
-    return intpr.node_gen.void(pos);
+    _ = intpr; _ = pos; _ = predef;
+    return content;
   }
 
   pub fn unique(
@@ -332,6 +311,43 @@ fn prototypeArg(intpr: *Interpreter, node: *model.Node) !?model.Prototype {
   }
 }
 
+/// establishes the given native symbols in the namespace `ns`. These are
+/// needed for defining the symbols of system.ny and are overridden by their
+/// proper definitions later. `names` is the list of the symbols given to the
+/// parameter `predef` of `\magic`. This is called by the parser as soon as the
+/// primary block of `\magic` starts (`Mapper.ToSignature.primaryStarted`),
+/// since the content of the block can only be parsed if these symbols exist.
+pub fn predefine(
+  intpr: *Interpreter,
+  ns   : u15,
+  names: *model.Node,
+) !void {
+  const items = try intpr.node_gen.toVarargsItemList(names);
+  const namespace = intpr.namespace(ns);
+  items: for (items, 0..) |item, index| {
+    const name = predefineArgName(item.node) orelse {
+      intpr.ctx.logger.InvalidPredefineArg(
+        item.node.pos, "must be a plain name");
+      continue;
+    };
+    for (items[0..index]) |prev| {
+      const prev_name = predefineArgName(prev.node) orelse continue;
+      if (std.mem.eql(u8, name, prev_name)) {
+        intpr.ctx.logger.DuplicateSymbolName(
+          name, item.node.pos, prev.node.pos);
+        continue :items;
+      }
+    }
+    const sym = (
+      try predefinedSymbol(intpr.ctx, name, item.node.pos)
+    ) orelse {
+      intpr.ctx.logger.UnknownPredefinedSymbol(item.node.pos, name);
+      continue;
+    };
+    _ = try namespace.tryRegister(intpr, sym);
+  }
+}
+
 fn predefineArgName(node: *model.Node) ?[]const u8 {
   return switch (node.data) {
     .literal => |*lit| if (lit.kind == .text) lit.content else null,
@@ -418,7 +434,7 @@ fn definitionBlock(ctx: Context) !*model.Value.BlockHeader {
 }
 
 /// creates the native symbol with the given name that is to be predefined in
-/// system.ny via \predefine at the given position. returns null if there is
+/// system.ny via \magic at the given position. returns null if there is
 /// no predefinable symbol with that name.
 fn predefinedSymbol(
   ctx : Context,
@@ -492,20 +508,28 @@ pub fn magicModule(ctx: Context) !*model.Module {
   const location_block   = try locationBlock(ctx);
   const definition_block = try definitionBlock(ctx);
 
-  b = try Types.SigBuilder.init(ctx, 1, t.ast(), false);
+  b = try Types.SigBuilder.init(ctx, 2, t.ast(), false);
   try b.push((
-    try ctx.values.intrinsicLoc("names", (try t.list(t.ast())).?)
+    try ctx.values.intrinsicLoc("predef", (try t.list(t.ast())).?)
   ).withVarargs(model.Position.intrinsic()));
+  try b.push(
+    (try ctx.values.intrinsicLoc("content", t.ast())).withPrimary(
+      model.Position.intrinsic()));
   module.symbols[index] =
-    (try extFuncSymbol(ctx, "predefine", true, b.finish(), &impl.provider)).?;
+    (try extFuncSymbol(ctx, "magic", false, b.finish(), &impl.provider)).?;
+  // the parser needs to find calls of this keyword, see
+  // `Mapper.ToSignature.primaryStarted`.
+  ctx.data.system_keywords.magic =
+    module.symbols[index].data.func.data.ext.impl_index;
   index += 1;
 
   b = try Types.SigBuilder.init(ctx, 1, t.ast(), false);
   try b.push(
     (try ctx.values.intrinsicLoc("decls", ctx.types().ast())).withPrimary(
       model.Position.intrinsic()).withHeader(definition_block));
-  module.symbols[index] =
-    (try extFuncSymbol(ctx, "magic", true, b.finish(), &impl.provider)).?;
+  module.symbols[index] = (
+    try extFuncSymbol(ctx, "allNamespaces", true, b.finish(), &impl.provider)
+  ).?;
   index += 1;
 
   b = try Types.SigBuilder.init(ctx, 1, t.ast(), false);

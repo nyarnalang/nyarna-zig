@@ -82,9 +82,17 @@ seen_error: bool = false,
 /// without calling them. Will be set during interpretation of system.ny
 system_keywords: struct {
   div    : usize,
+  /// the keyword \magic of the magic module, which is not defined in system.ny
+  /// but needed to parse it. Set when the magic module is created.
+  magic  : usize,
   matcher: usize,
   mult   : usize,
-} = undefined,
+} = .{
+  .div     = undefined,
+  .magic   = std.math.maxInt(usize),
+  .matcher = undefined,
+  .mult    = undefined,
+},
 /// Nyarna syntax highlighter. can be used via \highlighter.
 nyarna_syntax: highlight.NyarnaSyntax,
 /// all mutable values that have been created. Only exists in debug builds, for

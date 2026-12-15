@@ -140,6 +140,30 @@ pub const ToSignature = struct {
     return res;
   }
 
+  /// called when the primary block of the call starts, before its content is
+  /// read. This is only used for the keyword \magic of system.ny: its content
+  /// can only be parsed if the symbols given to its first parameter exist, so
+  /// they are established here, and not when the call ends like for other
+  /// keywords. (Because of this, \magic only works with a primary block.)
+  pub fn primaryStarted(self: *@This()) !void {
+    const sym = switch (self.subject.data) {
+      .resolved_symref => |rs| rs.sym,
+      else => return,
+    };
+    const func = switch (sym.data) {
+      .func => |f| f,
+      else  => return,
+    };
+    const index = switch (func.data) {
+      .ext  => |ext| ext.impl_index,
+      else  => return,
+    };
+    if (index != self.intpr.ctx.data.system_keywords.magic) return;
+    if (self.filled[0]) {
+      try nyarna.lib.magic.predefine(self.intpr, self.ns, self.args[0]);
+    }
+  }
+
   /// workaround for https://github.com/ziglang/zig/issues/6059
   fn varmapAt(self: *@This(), index: u21) bool {
     return if (self.signature.varmap) |vm| vm == index else false;

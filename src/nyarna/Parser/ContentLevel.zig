@@ -104,6 +104,10 @@ pub const Command = struct {
     )) |cursor| .{
       .mapped = cursor,
     } else .failed;
+    switch (self.info) {
+      .resolved_call => |*rc| try rc.primaryStarted(),
+      else => {},
+    }
   }
 
   pub fn spyPrimary(self: *Command) Mapper.PrimarySpec {

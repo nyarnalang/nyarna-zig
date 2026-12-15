@@ -1,3 +1,5 @@
-\fragment(root=\Schema)
+\verse:>
 
-\SchemaDef(root=\SchemaDef)
+fragment(root=Schema)
+
+SchemaDef(root=SchemaDef)

@@ -79,7 +79,7 @@ pub const Position = struct {
     .argument = false
   };
 
-  /// source of the positions of symbols predefined via \predefine in
+  /// source of the positions of symbols predefined via \magic in
   /// system.ny. Those symbols are the only ones that may be overridden, which
   /// is detected via this descriptor.
   const predefined_source = Source.Descriptor{

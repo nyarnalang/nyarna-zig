@@ -9,6 +9,7 @@ const Evaluator   = nyarna.Evaluator;
 const Interpreter = nyarna.Interpreter;
 const model       = nyarna.model;
 
+pub const magic        = @import("lib/magic.zig");
 pub const system       = @import("lib/system.zig");
 pub const constructors = @import("lib/constructors.zig");
 pub const meta         = @import("lib/meta.zig");

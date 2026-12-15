@@ -1,13 +1,12 @@
-\library()
+\verse:>
 
-\declare:
-  params = \keyword:
-    callable: \Ast
-    exclude : \List(\Ast) {varargs}
-  \end(keyword)
+library()
 
-  access = \keyword:
-    subject: \Ast
-    name   : \Ast
-  \end(keyword)
-\end(declare)
+declare {
+  params = keyword [
+    callable: Ast;
+    exclude : List(Ast), {varargs}
+  ]
+
+  access = keyword [subject, name: \Ast]
+}
