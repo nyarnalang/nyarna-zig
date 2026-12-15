@@ -1,0 +1,27 @@
+=== Verse syntax errors
+--- input
+\verse:
+  declare {<syntax definitions> trailing
+    b = 1
+  }
+  declare {
+    c = func[x: Integer {foo}; y: Integer] {
+      x
+    }
+    d = func[x: Integer;
+  }
+\end(verse)
+--- errors:expr
+4:33 - 4:41 VerseUnexpectedToken
+4:41 - 5:5 MissingSymbolEntity
+5:9 - 5:10 EntityCannotBeNamed
+8:26 - 8:29 UnknownFlag
+  repr = foo
+12:3 - 12:4 IllegalItem
+  expected = {identifier}
+  got = '}'
+11:13 - 11:14 VerseUnclosedBracket
+12:4 - 12:4 PrematureToken
+  expected = {identifier}
+  got = ws_break
+7:11 - 7:12 VerseUnclosedBlock

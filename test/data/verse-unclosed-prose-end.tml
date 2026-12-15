@@ -1,0 +1,8 @@
+=== Verse prose block ended by end command
+--- input
+\verse:
+  {<prose>
+    unclosed
+\end(verse)
+--- errors:expr
+4:3 - 4:4 VerseUnclosedBlock

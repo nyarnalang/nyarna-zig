@@ -1,0 +1,11 @@
+=== Verse errors
+--- input
+\verse:
+  1 +
+  )
+  (
+  \end(verse)
+--- errors:expr
+4:6 - 5:3 VerseUnexpectedToken
+5:3 - 5:4 VerseUnexpectedToken
+6:3 - 6:4 VerseUnclosedBracket

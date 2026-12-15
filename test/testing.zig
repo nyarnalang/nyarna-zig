@@ -1319,6 +1319,7 @@ const ErrorEmitter = struct {
         .runtimeErrorFn      = runtimeError,
         .systemNyErrorFn     = systemNyError,
         .fileErrorFn         = fileError,
+        .warningFn           = warning,
       },
       .handler = handler,
     };
@@ -1366,6 +1367,18 @@ const ErrorEmitter = struct {
       line.len += a.len;
       self.handler.handle(line) catch unreachable;
     }
+  }
+
+  fn warning(
+    reporter: *errors.Reporter,
+    id      : errors.Warning,
+    pos     : model.Position,
+  ) void {
+    const self: *ErrorEmitter = @fieldParentPtr("api", reporter);
+    const line = std.mem.print(&self.buffer, "{f} - {f} warning {s}",
+      .{pos.start.formatter(), pos.end.formatter(), @tagName(id)})
+      catch unreachable;
+    self.handler.handle(line) catch unreachable;
   }
 
   fn lexerError(

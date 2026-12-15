@@ -1,0 +1,18 @@
+=== Verse block headers
+--- input
+\verse:
+  {<map \ @, warn silent> # a comment
+    "" & @add(1, 2)
+  }
+  \if(true) {<verse>
+    "yes"
+  }
+  declare {<syntax definitions>
+    p = func[a: Integer {primary}:<off>; b: Integer = 2] {
+      add(a, b)
+    }
+  }
+  "" & p(a = 1)
+\end(verse)
+--- output
+3yes3

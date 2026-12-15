@@ -1,0 +1,11 @@
+=== Verse prose block ended by wrong end command
+--- input
+\verse:
+  {<prose>
+    unclosed
+\end(foo)
+--- errors:expr
+4:3 - 4:4 VerseUnclosedBlock
+3:2 - 3:7 MissingEndCommand
+  repr = verse
+  previous = input(7:1)

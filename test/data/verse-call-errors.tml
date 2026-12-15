@@ -1,0 +1,22 @@
+=== Verse call errors
+--- input
+\verse:
+  \if(true) {
+    "x"
+  :else {
+\end(verse)
+\verse:
+  f(1, 2
+  "a" {
+\end(verse)
+--- errors:expr
+6:3 - 6:4 VerseUnexpectedToken
+6:9 - 6:10 VerseUnclosedBlock
+4:13 - 4:14 VerseUnclosedBlock
+10:3 - 10:6 VerseUnexpectedToken
+10:7 - 10:8 VerseUnclosedBlock
+9:4 - 9:5 VerseUnclosedBracket
+6:4 - 6:8 UnknownSymbol
+  repr = else
+9:3 - 9:4 UnknownSymbol
+  repr = f

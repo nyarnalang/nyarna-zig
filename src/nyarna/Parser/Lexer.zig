@@ -230,6 +230,9 @@ const Level = struct {
   index      : bool = false,
   /// amount of open swallowing commands at this level
   num_swallow: u8 = 0,
+  /// whether this level is a block of prose inside verse content, which a `}`
+  /// at the start of a line ends.
+  verse_host : bool = false,
 };
 
 /// describes where a modification was imposed
@@ -508,6 +511,19 @@ fn insufficientIndentation(self: *Lexer, cur: u21) bool {
 
 fn procCheckIndent(self: *Lexer, cur: *u21) ?Token {
   if (cur.* == 4) return .end_source;
+  if (cur.* == '}' and self.level.verse_host) {
+    // the indentation is a token of its own.
+    if (self.recent_end.byte_offset != self.walker.before.byte_offset) {
+      self.recent_end = self.walker.before;
+      return .indent;
+    }
+    // ends the block of prose, regardless of the indentation.
+    self.cur_stored = self.walker.nextInline();
+    self.recent_end = self.walker.before;
+    self.level = self.levels.pop().?;
+    self.state = .in_block;
+    return .verse_host_end;
+  }
   const short = self.insufficientIndentation(cur.*);
   self.transition(
     .check_indent, if (self.colons_disabled_at == null)
@@ -1638,6 +1654,51 @@ pub fn enableSpecialSyntax(self: *Lexer) void {
       .{self.walker.source.at(self.recent_end), @tagName(self.state)});
   }
   self.state = .special_syntax_check_indent;
+}
+
+/// continues lexing prose at the given position, which must be the start of a
+/// token. This is used when the verse parser hands the walker back to the
+/// prose parser: `at` is the namespace character of the `\end(…)` that ends
+/// the verse block, or the end of the source.
+pub fn resumeAt(self: *Lexer, at: model.Cursor) void {
+  self.walker.marked = at;
+  self.walker.resetToMark();
+  self.cur_stored = std.unicode.utf8Decode(self.walker.lastUtf8Unit());
+  self.recent_end = at;
+  self.state      = .in_block;
+}
+
+/// continues lexing at a block name `:name:` that ends the verse content of a
+/// swallowing block. It is the first character of its line.
+pub fn resumeAtBlockName(self: *Lexer, at: model.Cursor) void {
+  self.resumeAt(at);
+  self.state = .check_block_name;
+}
+
+/// continues lexing at the start of a block header `<…>`, which the verse
+/// parser has found. The prose parser reads it, see `Impl.startBlockHeader`.
+pub fn resumeAtHeader(self: *Lexer, at: model.Cursor) void {
+  self.resumeAt(at);
+  self.state = .after_blocks_colon;
+}
+
+/// starts a block of prose inside verse content at `at`, behind the `{` and the
+/// header of the block. The content starts in the next line, and the block ends
+/// at a `}` that is the first character of a line apart from whitespace.
+pub fn beginHostedBlock(self: *Lexer, at: model.Cursor) !void {
+  self.resumeAt(at);
+  try self.levels.append(self.intpr.allocator(), self.level);
+  self.level = .{
+    .indentation = undefined,
+    .tabs        = null,
+    .id          = "}",
+    .end_char    = 0x110000,
+    .special     = .disabled,
+    .verse_host  = true,
+  };
+  self.state            = .at_header;
+  self.newline_count    = 0;
+  self.keep_indentation = false;
 }
 
 pub fn readBlockHeader(self: *Lexer) void {

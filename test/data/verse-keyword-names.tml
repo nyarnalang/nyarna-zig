@@ -1,0 +1,33 @@
+=== Verse keywords as names
+--- input
+\verse:
+  declare {
+    true = Integer
+    f = func[null: Integer; false: Integer = 1] {
+      add(null, false)
+    }
+  }
+  if(true) |false| {
+    "x"
+  }
+  "" & Text(null = 1) & true & [true, false]
+\end(verse)
+--- errors:expr
+5:5 - 5:9 VerseKeywordAsName
+6:14 - 6:18 VerseKeywordAsName
+6:29 - 6:34 VerseKeywordAsName
+7:15 - 7:15 NotADimension
+  main = Void
+7:17 - 7:22 NotADimension
+  main = Bool
+10:13 - 10:18 VerseKeywordAsName
+10:13 - 10:18 UnexpectedCaptureVars
+13:13 - 13:17 VerseKeywordAsName
+13:13 - 13:17 UnknownParameter
+  repr = null
+13:8 - 13:22 MissingParameterArgument
+  repr = input
+  previous = .std.system
+13:32 - 13:45 IncompatibleTypes
+  main = List<Bool>
+  other = input(13:3) Literal

@@ -1,0 +1,29 @@
+=== Verse calls
+--- input
+\var[x: \Integer = 5]
+\declare:
+  plus = \func[a: \Integer; b: \Integer = 2]:
+    \add(\a, \b)
+  \end(func)
+\end(declare)
+\verse:
+  "r=" & plus(x) & " " & plus(1, b = 10) & " " & plus(a = 3)
+  \if(x > 3) {
+    "big"
+  }
+  \if(x < 3) {
+    "small"
+  } :else {
+    "not small"
+  }
+\end(verse)
+\verse:
+  \for(\List(\Text)("spam", "egg"), \Concat) |item, index| {
+    index & "=" & item & ";"
+  }
+\end(verse)
+--- output
+
+
+r=7 11 5bignot small
+1=spam;2=egg;

@@ -303,7 +303,7 @@
   OutputName = \Textual(cats = L, Nd, include = \ /-_.!~*'\(\))
 
   block = \keyword[content: \Ast {primary}]
-  verse = \keyword[content: \Ast {primary}:<verse>]
+  verse = \keyword[content: \Ast {primary}:<verse>:>]
 
   # Returns a callable that can syntax highlight input of the given syntax.
   # The returned callable has the following signature:

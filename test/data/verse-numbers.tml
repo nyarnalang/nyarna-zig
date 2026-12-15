@@ -1,0 +1,12 @@
+=== Verse numbers
+--- input
+\declare:
+  Length = \Dimension(m=1u, km=1000u)
+\end(declare)
+\verse:
+  "" & (3 m + 4 m == 7 m) & " " & (1 km > 999 m) & " " & (-(2 m) < 0 m)
+  "" & (1 // 2 m == 1 // 2 m)
+\end(verse)
+--- output
+
+true true truetrue

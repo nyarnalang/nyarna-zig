@@ -1,0 +1,52 @@
+=== Highlighting verse
+--- input
+\declare:
+  hl = \highlighter(nyarna):
+  :text:|\t|
+    \t
+  :comment:|\c|
+    <comment \c>
+  :escape:|\e|
+    <escape \e>
+  :keyword:|\k|
+    <keyword \k>
+  :symref:|\s|
+    <symref \s>
+  :special:|\s|
+    <special \s>
+  :tag:|\t|
+    <tag \t>
+  \end(highlighter)
+\end(declare)
+
+\hl:<off>
+  \verse:
+    # a comment
+    declare {
+      f = func[a: Integer; b: Integer = 2] {
+        add(a, b = 3) # more
+      }
+    }
+    x \
+      & "str" & true
+    {<prose>
+      Some \add(1, 2) text
+    }
+    foo.bar(.baz, [1, 2])
+  \end(verse)
+\end(hl)
+--- output
+<keyword \verse><special :>
+  <comment # a comment
+>  <keyword declare> <special {>
+    <tag f> <special => <keyword func><special [><tag a><special :> <symref Integer><special ;> <tag b><special :> <symref Integer> <special => 2<special ]> <special {>
+      <keyword add><special (><symref a><special ,> b <special => 3<special )> <comment # more>
+    <special }>
+  <special }>
+  <symref x> <escape \
+>    <special &> "str" <special &> <keyword true>
+  <special {><special <><tag prose><special >>
+    Some <keyword \add><special (>1<special ,> 2<special )> text
+  <special }>
+  <symref foo><special .><tag bar><special (><special .><tag baz><special ,> <special [>1<special ,> 2<special ]><special )>
+<keyword \end(><tag verse><special )>

@@ -1,0 +1,6 @@
+=== Verse swallowing with header
+--- input
+\verse:<verse, map \ @>:>
+  "" & @add(1, 2)
+--- output
+3

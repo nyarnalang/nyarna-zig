@@ -1,0 +1,25 @@
+=== Verse special syntaxes
+--- input
+\verse:
+  declare {
+    Point = Record() {
+      x, y: Integer
+      label: Text = "p"
+    }
+    Length = Dimension(m = 1u)
+    Speed = Dimension(mps = 1u)
+    Duration = Dimension(s = 1u)
+    plus = func[a: Integer; b: Integer = 2] {
+      add(a, b)
+    }
+    all = func[v: List(Integer), {varargs}] {
+      v.len()
+    }
+  } :relations {
+    Length = Speed * Duration * 10 / 36
+  }
+  "" & Point(1, 2).x & Point(3, 4, "z").label & " " & plus(1, 2) & " " & plus(a = 5)
+  "" & all(1, 2, 3) & " " & mult(3 mps, 2 s)
+\end(verse)
+--- output
+1z 3 73 5 / 3m

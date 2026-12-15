@@ -7,6 +7,8 @@ const std = @import("std");
 
 const Impl        = @import("Parser/Impl.zig");
 const Lexer       = @import("Parser/Lexer.zig");
+const VerseLexer  = @import("Parser/VerseLexer.zig");
+const VerseParser = @import("Parser/VerseParser.zig");
 const highlight   = @import("highlight.zig");
 const nyarna      = @import("../nyarna.zig");
 
@@ -51,6 +53,29 @@ hl_queued: usize = 0,
 hl_next  : usize = 0,
 /// set when next() has reached the end of the source.
 hl_done  : bool = false,
+/// items for the tokens of verse content that are not returned yet.
+hl_verse     : [3]VerseItem = undefined,
+hl_verse_len : usize = 0,
+hl_verse_next: usize = 0,
+/// the first token of an argument in verse content, which may be the name of
+/// the argument, and what it is if it is not. It is queued when the next
+/// token is known.
+hl_held      : ?struct{
+  tok      : VerseLexer.Token,
+  highlight: VerseParser.Highlight,
+} = null,
+/// whether the previous token of verse content was a `.`.
+hl_after_dot : bool = false,
+
+/// the highlighted part of verse content. The characters in front of it that
+/// are not part of a token (whitespace, comments and escaped newlines) are
+/// found by `verseGap()`.
+const VerseItem = struct {
+  start: usize,
+  end  : usize,
+  role : SyntaxItem.Role,
+  ref  : ?SyntaxItem.Ref = null,
+};
 
 pub fn init() @This() {
   return @This(){.impl = .{
@@ -199,17 +224,27 @@ pub fn next(self: *@This(), from: usize) !?SyntaxItem {
     defer self.hl_next += 1;
     return self.hl_queue[self.hl_next];
   }
+  if (self.nextVerseItem(from)) |item| return item;
   if (self.hl_done) return null;
   var cur = if (self.stored) |stored| blk: {
     self.stored = null;
     break :blk stored;
   } else advance(&self.impl);
   while (true) : (cur = advance(&self.impl)) {
+    const had_verse = self.impl.verse != null;
     const res = self.impl.push(cur) catch |err| {
       self.stored = cur;
       return err;
     };
     const end = self.impl.lexer.recent_end.byte_offset;
+    if (cur.token == .verse_token) {
+      try self.verseTokenDone(cur);
+      if (self.nextVerseItem(from)) |item| return item;
+      continue;
+    }
+    // the token that starts verse content is not used by the prose parser, the
+    // verse parser lexes it again.
+    if (!had_verse and self.impl.verse != null) continue;
     if (res) {
       self.hl_done = true;
       // remaining text before the end of the source
@@ -263,6 +298,110 @@ pub fn next(self: *@This(), from: usize) !?SyntaxItem {
   }
 }
 
+/// queues the items for the verse token that has just been pushed.
+fn verseTokenDone(self: *@This(), cur: model.TokenAt) !void {
+  self.hl_verse_len  = 0;
+  self.hl_verse_next = 0;
+  const impl = &self.impl;
+  // does the verse parser still have this token? If not, it has handed over to
+  // the prose parser (for the end of the content, or for a block header), which
+  // lexes the token again.
+  const verse: ?*VerseParser = if (impl.verse) |*v| (
+    if (
+      !v.paused and v.pending_resume == null and
+      v.tok.start.byte_offset == cur.start.byte_offset
+    ) v else null
+  ) else null;
+  if (self.hl_held) |held| {
+    self.hl_held = null;
+    const is_name = if (verse) |v| (
+      (v.tok.kind == .assign or v.tok.kind == .colon_assign) and v.argIsNamed()
+    ) else false;
+    self.queueVerse(
+      held.tok, if (is_name) .{.role = .arg_name} else held.highlight);
+  }
+  const v = verse orelse {
+    // the verse content ends here: classify what is in front of the prose
+    // parser's next token.
+    self.hl_after_dot = false;
+    const at = impl.lexer.recent_end.byte_offset;
+    self.hl_verse[self.hl_verse_len] = .{.start = at, .end = at, .role = .text};
+    self.hl_verse_len += 1;
+    return;
+  };
+  const tok = v.tok;
+  const after_dot = self.hl_after_dot;
+  self.hl_after_dot = tok.kind == .dot;
+  switch (tok.kind) {
+    .newline, .end_source => return,
+    else => {},
+  }
+  const hl = try v.highlight(impl, tok, after_dot);
+  if (tok.kind == .identifier and v.mayBeArgName(tok)) {
+    self.hl_held = .{.tok = tok, .highlight = hl};
+  } else self.queueVerse(tok, hl);
+}
+
+fn queueVerse(
+  self: *@This(),
+  tok : VerseLexer.Token,
+  hl  : VerseParser.Highlight,
+) void {
+  self.hl_verse[self.hl_verse_len] = .{
+    .start = tok.start.byte_offset, .end = tok.end.byte_offset,
+    .role = hl.role, .ref = hl.ref,
+  };
+  self.hl_verse_len += 1;
+}
+
+/// returns the next queued item of verse content. Characters between the tokens
+/// that are not part of a token are classified on the way.
+fn nextVerseItem(self: *@This(), from: usize) ?SyntaxItem {
+  while (self.hl_verse_next < self.hl_verse_len) {
+    const it = self.hl_verse[self.hl_verse_next];
+    if (it.end <= from) {
+      self.hl_verse_next += 1;
+      continue;
+    }
+    if (from < it.start) return self.verseGap(from, it.start);
+    self.hl_verse_next += 1;
+    return .{.role = it.role, .length = it.end - from, .ref = it.ref};
+  }
+  return null;
+}
+
+/// the next item in the characters between `from` and `to`, which verse
+/// skips: whitespace, comments and escaped newlines.
+fn verseGap(self: *@This(), from: usize, to: usize) SyntaxItem {
+  const content = self.impl.source().content[from..to];
+  switch (content[0]) {
+    ' ', '\t', '\r', '\n' => {
+      var len: usize = 1;
+      while (len < content.len and isSpace(content[len])) len += 1;
+      return .{.role = .text, .length = len};
+    },
+    '#' => {
+      var len: usize = 1;
+      while (
+        len < content.len and content[len] != '\r' and content[len] != '\n'
+      ) len += 1;
+      return .{.role = .comment, .length = len};
+    },
+    else => {},
+  }
+  // a namespace character that escapes a newline.
+  const cp_len = std.unicode.utf8ByteSequenceLength(content[0]) catch 1;
+  const len = @min(cp_len, content.len);
+  const cp = std.unicode.utf8Decode(content[0..len]) catch 0;
+  if (self.impl.intpr().command_characters.contains(cp)) {
+    var nl = len;
+    if (nl < content.len and content[nl] == '\r') nl += 1;
+    if (nl < content.len and content[nl] == '\n') nl += 1;
+    if (nl > len) return .{.role = .escape, .length = nl};
+  }
+  return .{.role = .text, .length = len};
+}
+
 fn queueItem(self: *@This(), role: SyntaxItem.Role, length: usize) void {
   if (length == 0) return;
   self.hl_queue[self.hl_queued] = .{.role = role, .length = length};
@@ -283,7 +422,7 @@ fn tokenRole(self: *@This(), token: model.Token) ?SyntaxItem.Role {
     .escape  => .escape,
     .closer, .ns_char, .access, .assign, .list_start, .list_end, .comma,
     .bracket_open, .locations_end, .name_sep, .id_set, .blocks_sep, .block_name_sep, .diamond_open,
-    .diamond_close, .pipe, .special => .special,
+    .diamond_close, .pipe, .special, .verse_host_end => .special,
     .symref => self.symrefRole(),
     .identifier, .call_id, .swallow_depth => .tag,
     .block_end_open => .keyword,
@@ -309,6 +448,7 @@ const LexerErrorFn = *const fn(*errors.Handler, model.Position) void;
 /// retrieves the next valid token from the lexer.
 /// emits errors for any invalid token along the way.
 fn advance(impl: *Impl) model.TokenAt {
+  if (impl.verse) |*verse| if (!verse.paused) return verse.lexNext(impl);
   while (true) {
     const at = impl.lexer.recent_end;
     @as(LexerErrorFn, switch (impl.lexer.next() catch blk: {

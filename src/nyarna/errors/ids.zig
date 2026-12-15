@@ -10,6 +10,13 @@ pub const LexerError = enum {
   IllegalContentAtHeader, IllegalCharacters, InvalidEndCommand,
   InvalidLocator, IllegalColon, IllegalNameSep, AssignmentWithoutExpression,
   MissingId, IllegalContentAfterId, IllegalContentInBlockName, MissingColon,
+  // errors of the verse lexer and parser
+  VerseUnexpectedToken, VerseEmptyGroup, VerseCommaInGroup,
+  VerseDotAfterNumber, VerseUnterminatedString, VerseInvalidEscape,
+  VerseMissingSuffix, VerseIllegalNsChar, VerseDivisionBySuffixedLiteral,
+  VerseMixedCollection, VerseUnclosedBracket, VerseNonAssociative,
+  VerseKeywordAsName,
+  VerseNotImplemented, VerseUnclosedBlock, VerseExpectedBlock,
 };
 
 /// Warnings are advisory: they do not count as errors and can be silenced by
@@ -23,7 +30,7 @@ pub const Warning = enum {
 
 pub const GenericParserError = enum {
   NamedArgumentInAssignment, MissingBlockNameEnd, NonLocationFlag,
-  NoGetter, NoSetter, VerseSyntaxNotAvailable, OddNumberOfMapItems, UnboundEnumLiteral, ExpectedEnumLiteral, MutArgumentNotAPlace, AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
+  NoGetter, NoSetter, OddNumberOfMapItems, UnboundEnumLiteral, ExpectedEnumLiteral, MutArgumentNotAPlace, AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
   AccessorWrongThisType, AccessorWrongThisMutability,
   AccessorParametersMismatch, AccessorValueTypeMismatch,
   NonDefinitionFlag, BlockHeaderNotAllowedForDefinition, MissingSymbolName,

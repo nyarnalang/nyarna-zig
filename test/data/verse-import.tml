@@ -1,0 +1,16 @@
+=== Verse import
+--- input:comparer
+\library()
+
+\declare:
+  spaceship = \func[left, right: \Integer]:
+    \if(\left::gt(\right), 1, -1)
+  \end(func)
+\end(declare)
+--- input
+\verse:
+  import("comparer")
+  "" & spaceship(3, 2) & " " & spaceship(1, 2)
+\end(verse)
+--- output
+1 -1

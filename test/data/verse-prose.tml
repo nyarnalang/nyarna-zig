@@ -1,0 +1,22 @@
+=== Verse blocks of prose
+--- input
+\verse:
+  {<prose>
+    Hello \add(1, 2)
+    world \}
+  }
+  "x"
+  \if(true) {<prose>
+    Hi \verse:
+      "inner" & 1 + 2
+    \end(verse)
+      indented
+  } :else {
+    "no"
+  }
+  "!"
+\end(verse)
+--- output
+Hello 3
+world }xHi inner3
+  indented!

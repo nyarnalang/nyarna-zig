@@ -1,0 +1,11 @@
+=== Verse block ended by block name
+--- input
+\var[x: \Integer = 3]
+\if(\x::lt(1)):<verse>
+  "yes"
+:else:
+  no
+\end(if)
+--- output
+
+no

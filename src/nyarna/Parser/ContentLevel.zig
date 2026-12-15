@@ -24,6 +24,9 @@ const ContentLevel = @This();
 /// arguments to that command.
 pub const Command = struct {
   start: model.Cursor,
+  /// the namespace of the symbol the command started with. Verse content of
+  /// the command's blocks uses it as standard namespace.
+  ns   : u15 = 0,
   info: union(enum) {
     /// This state means that the command has just been created and awaits
     /// classification via the next lexer token.

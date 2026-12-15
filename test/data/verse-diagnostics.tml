@@ -1,0 +1,45 @@
+=== Verse diagnostics
+--- input
+\verse:
+  "a" & "b"
+    - 1
+  "c"
+    (1)
+  "d" # comment
+    .x
+  "e"
+    # comment
+    [1]
+  {<warn silent>
+    "f"
+      - 1
+  }
+  {<warn silent>
+    {<warn loud>
+      "g"
+        - 1
+    }
+  }
+  "h"
+  - 1
+  "i"
+ "j" \
+ & "k"
+  # short comment
+  "l"
+# comment
+\end(verse)
+--- errors:expr
+5:5 - 5:8 warning SuspiciousNewlineConcatenation
+7:5 - 7:6 warning SuspiciousNewlineConcatenation
+9:5 - 9:6 warning SuspiciousNewlineConcatenation
+12:5 - 12:6 warning SuspiciousNewlineConcatenation
+20:9 - 20:12 warning SuspiciousNewlineConcatenation
+26:2 - 26:2 InsufficientIndentation
+30:1 - 30:1 InsufficientIndentation
+9:5 - 9:7 IncompatibleTypes
+  main = unbound enum literal
+  other = input(4:3) Literal
+12:5 - 12:8 IncompatibleTypes
+  main = List<Text>
+  other = input(4:3) Literal

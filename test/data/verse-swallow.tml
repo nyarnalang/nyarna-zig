@@ -1,0 +1,12 @@
+=== Verse swallowing in block names
+--- input
+\var[x: \Integer = 3]
+\if(\x::gt(1)):
+  \verse:>
+    "yes" & x
+:else:
+  no
+\end(if)
+--- output
+
+yes3

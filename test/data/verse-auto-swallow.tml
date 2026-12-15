@@ -1,0 +1,7 @@
+=== Verse auto swallowing
+--- input
+\verse()
+  "a" & 1 + 2
+  "b"
+--- output
+a3b

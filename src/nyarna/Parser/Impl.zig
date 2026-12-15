@@ -15,6 +15,7 @@ const Parser       = @import("../Parser.zig");
 const Resolver     = @import("../Interpreter/Resolver.zig");
 const syntaxes     = @import("syntaxes.zig");
 const unicode      = @import("../unicode.zig");
+const VerseParser  = @import("VerseParser.zig");
 
 const errors      = nyarna.errors;
 const Interpreter = nyarna.Interpreter;
@@ -145,6 +146,20 @@ text: struct {
   non_space_end     : model.Cursor = undefined,
   start             : model.Cursor,
 },
+/// whether warnings are issued, which `<warn silent>` and `<warn loud>` change
+/// in the blocks they are given for. `warn_stack` holds the values to return to
+/// when these blocks end.
+warn_loud : bool = true,
+warn_stack: std.ArrayList(bool) = .empty,
+/// verse parsers that are paused while a block of prose inside their content is
+/// read, which may contain verse again.
+verse_stack: std.ArrayList(VerseParser) = .empty,
+/// the verse parser, while it has taken over. All tokens are lexed by it and
+/// handed to it, see `Parser.advance()` and `push()`.
+verse: ?VerseParser = null,
+/// set while the verse parser has taken over; block configs then must not
+/// touch the prose lexer.
+in_verse: bool = false,
 /// memorizes whitespace in special syntax
 special: struct {
   newlines  : u21,
@@ -162,6 +177,9 @@ block_header: struct {
     },
     /// when processing a header in syntax (after '{…}')
     push_to_syntax: *model.Value.BlockHeader,
+    /// when processing the header of a block in verse content. The verse
+    /// parser has paused, and gets the config back when the header ends.
+    verse,
     /// when processing the header of a named block
     named,
     /// block header at an illegal block name at root level
@@ -198,7 +216,7 @@ pub fn source(self: *@This()) *const model.Source {
   return self.lexer.walker.source;
 }
 
-fn pushLevel(self: *@This(), fullast: bool) !void {
+pub fn pushLevel(self: *@This(), fullast: bool) !void {
   if (self.levels.items.len > 0) {
     std.debug.assert(self.curLevel().command.info != .unknown);
   }
@@ -211,7 +229,7 @@ fn pushLevel(self: *@This(), fullast: bool) !void {
   });
 }
 
-fn leaveLevel(self: *@This()) !void {
+pub fn leaveLevel(self: *@This()) !void {
   var lvl = self.curLevel();
   const parent = &self.levels.items[self.levels.items.len - 2];
   const lvl_node = try lvl.finalize(self);
@@ -230,9 +248,29 @@ pub fn procRootStart(self: *@This(), implicit_fullast: bool) !void {
 
 fn procStart(self: *@This(), cur: model.TokenAt) !bool {
   if (cur.isIn(.{.space, .indent, .ws_break, .comment})) return true;
+  const lvl = self.curLevel();
+  if (
+    self.levels.items.len > 1 and lvl.syntax_proc == null and
+    !cur.isIn(.{.block_end_open, .end_source, .block_name_sep})
+  ) if (lvl.block_config) |c| if (c.verse != null) {
+    try self.startVerse(cur);
+    self.state = .default;
+    return true;
+  };
   self.state =
     if (self.curLevel().syntax_proc != null) .special else .default;
   return false;
+}
+
+/// hands the walker over to the verse parser, which takes over until it
+/// finds the `\end(…)` that ends the current block. `first` is the first token
+/// of the content as read by the prose lexer, which is discarded. The verse
+/// parser tells the prose lexer where to continue when it is done.
+fn startVerse(self: *@This(), first: model.TokenAt) !void {
+  const ns = self.levels.items[self.levels.items.len - 2].command.ns;
+  if (self.verse) |outer| try self.verse_stack.append(self.allocator(), outer);
+  self.verse = try VerseParser.init(self, first.start, ns);
+  self.in_verse = true;
 }
 
 fn procPossibleStart(self: *@This(), cur: model.TokenAt) !bool {
@@ -249,9 +287,15 @@ fn procPossibleStart(self: *@This(), cur: model.TokenAt) !bool {
 
 fn procEndSource(self: *@This(), cur: model.TokenAt) !void {
   while (self.levels.items.len > 1) {
+    // a block of prose in verse that is not closed with `}`.
+    const hosted = if (self.verse) |*verse| (
+      verse.hostedBlock(self.levels.items.len - 1)
+    ) else null;
     try self.leaveLevel();
     const parent = self.curLevel();
-    if (parent.command.swallow_depth == null) {
+    if (hosted) |pos| {
+      self.logger().VerseUnclosedBlock(pos);
+    } else if (parent.command.swallow_depth == null) {
       const spos = parent.command.mapper().subject_pos;
       if (self.lexer.paren_depth > 0) {
         self.logger().MissingClosingParenthesis(
@@ -274,6 +318,7 @@ fn procEndSource(self: *@This(), cur: model.TokenAt) !void {
 fn procSymref(self: *@This(), cur: model.TokenAt) !void {
   self.curLevel().command = .{
     .start = cur.start,
+    .ns    = self.lexer.ns,
     .info = .{
       .unknown = try self.intpr().resolveSymbol(
         self.lexer.walker.posFrom(cur.start),
@@ -294,7 +339,7 @@ fn procParagraphEnd(self: *@This()) void {
 }
 
 fn procAfterParagraphSep(self: *@This(), cur: model.TokenAt) void {
-  if (cur.isIn(.{.block_end_open, .end_source})) {
+  if (cur.isIn(.{.block_end_open, .end_source, .verse_host_end})) {
     self.curLevel().dangling = .none;
   }
   self.state = .default;
@@ -399,11 +444,27 @@ fn procEndCommandToken(self: *@This(), cur: model.TokenAt) !void {
   self.state = .end_command;
 }
 
+/// an `\end(…)` occurs inside a block of prose in verse content, which has not
+/// been ended with `}`. That is reported as an unclosed block, and the verse
+/// parser that waits for it is dropped, since the end command ends the
+/// structure around it. Returns whether this was the case.
+fn abandonHostedBlock(self: *@This()) bool {
+  const verse = if (self.verse) |*v| v else return false;
+  const pos = verse.hostedBlock(self.levels.items.len - 1) orelse return false;
+  self.logger().VerseUnclosedBlock(pos);
+  self.verse = self.verse_stack.pop();
+  return true;
+}
+
 fn procEndCommand(self: *@This(), cur: model.TokenAt) !void {
   switch (cur.token) {
     .space => {},
     .call_id => self.state = .expect_end_command_end,
     .wrong_call_id => {
+      if (self.abandonHostedBlock()) {
+        self.state = .expect_end_command_end;
+        return;
+      }
       const cmd_start =
         self.levels.items[self.levels.items.len - 2].command.start;
       self.logger().WrongCallId(
@@ -419,12 +480,14 @@ fn procEndCommand(self: *@This(), cur: model.TokenAt) !void {
     else => {
       std.debug.assert(@intFromEnum(cur.token) >=
         @intFromEnum(model.Token.skipping_call_id));
-      const cmd_start =
-        self.levels.items[self.levels.items.len - 2].command.start;
-      self.logger().SkippingCallId(
-        self.lexer.walker.posFrom(cur.start),
-        self.lexer.recent_expected_id, self.lexer.recent_id,
-        self.source().at(cmd_start));
+      if (!self.abandonHostedBlock()) {
+        const cmd_start =
+          self.levels.items[self.levels.items.len - 2].command.start;
+        self.logger().SkippingCallId(
+          self.lexer.walker.posFrom(cur.start),
+          self.lexer.recent_expected_id, self.lexer.recent_id,
+          self.source().at(cmd_start));
+      }
       const num_skipped = model.Token.numSkippedEnds(cur.token);
       var i: u32 = 0; while (i < num_skipped) : (i += 1) {
         try self.leaveLevel();
@@ -504,7 +567,8 @@ fn procTextual(self: *@This(), cur: model.TokenAt) !bool {
       const lvl = self.curLevel();
       const pos = switch (cur.token) {
         .block_end_open, .block_name_sep, .comma, .name_sep, .list_start,
-        .list_end, .list_end_missing_colon, .end_source => blk: {
+        .list_end, .list_end_missing_colon, .end_source,
+        .verse_host_end => blk: {
           self.text.content.shrinkAndFree(
             self.allocator(), self.text.non_space_len);
           break :blk self.source().between(
@@ -554,7 +618,14 @@ fn procTextual(self: *@This(), cur: model.TokenAt) !bool {
   return true;
 }
 
-fn procCommand(self: *@This(), cur: model.TokenAt) !bool {
+/// checks whether the command's subject is an import or a root definition, and
+/// handles the cases in which the parser needs outside action before
+/// continuing: it returns `referred_module_unavailable` if the imported module
+/// must be loaded first and `encountered_options` if the module's parameters
+/// must be pushed. Nothing is changed before an unwind is raised, so the check
+/// can be repeated after resuming. `call_start` tells whether the token that
+/// follows the subject continues it as a call.
+pub fn importCheck(self: *@This(), call_start: bool) !void {
   var lvl = self.curLevel();
   while (true) switch (lvl.command.info.unknown.data) {
     .import => |*import| {
@@ -575,7 +646,7 @@ fn procCommand(self: *@This(), cur: model.TokenAt) !bool {
         .parsed, .pushed_param => unreachable,
         .loaded => |module| {
           // if the import is not called, generate an implicit call
-          if (!cur.isIn(.{.list_start, .blocks_sep})) {
+          if (!call_start) {
             if (module.root != null) {
               lvl.command.info.unknown = (
                 try self.intpr().node_gen.uCall(import.node().pos, .{
@@ -626,6 +697,11 @@ fn procCommand(self: *@This(), cur: model.TokenAt) !bool {
     },
     else => break,
   };
+}
+
+fn procCommand(self: *@This(), cur: model.TokenAt) !bool {
+  var lvl = self.curLevel();
+  try self.importCheck(cur.isIn(.{.list_start, .blocks_sep}));
   switch (cur.token) {
     .access => {
       self.state = .access;
@@ -643,31 +719,7 @@ fn procCommand(self: *@This(), cur: model.TokenAt) !bool {
           return true;
         }
       }
-      switch (target.data) {
-        .import => |*import| {
-          try lvl.command.startImportCall(self.intpr(), import);
-        },
-        else => {
-          const ctx = try Resolver.CallContext.fromChain(
-            self.intpr(), target, try Resolver.init(
-              self.intpr(), .{.kind = .intermediate}).resolveChain(target));
-          switch (ctx) {
-            .known => |call_context| {
-              try lvl.command.startResolvedCall(self.intpr(),
-                call_context.target, call_context.ns,
-                call_context.signature);
-              if (call_context.first_arg) |prefix| {
-                try lvl.command.pushArg(prefix);
-              }
-            },
-            .unknown => try lvl.command.startUnresolvedCall(self.intpr()),
-            .poison => {
-              target.data = .poison;
-              try lvl.command.startUnresolvedCall(self.intpr());
-            }
-          }
-        },
-      }
+      try self.startCall();
       switch (cur.token) {
         .list_start => self.state = .possible_start,
         .bracket_open => try self.startInlineLocations(cur),
@@ -686,6 +738,38 @@ fn procCommand(self: *@This(), cur: model.TokenAt) !bool {
       self.state =
         if (self.curLevel().syntax_proc != null) .special else .default;
       return false;
+    },
+  }
+}
+
+/// starts a call on the current level's command, whose target is the node in
+/// `command.info.unknown`.
+pub fn startCall(self: *@This()) !void {
+  const lvl = self.curLevel();
+  const target = lvl.command.info.unknown;
+  switch (target.data) {
+    .import => |*import| {
+      try lvl.command.startImportCall(self.intpr(), import);
+    },
+    else => {
+      const ctx = try Resolver.CallContext.fromChain(
+        self.intpr(), target, try Resolver.init(
+          self.intpr(), .{.kind = .intermediate}).resolveChain(target));
+      switch (ctx) {
+        .known => |call_context| {
+          try lvl.command.startResolvedCall(self.intpr(),
+            call_context.target, call_context.ns,
+            call_context.signature);
+          if (call_context.first_arg) |prefix| {
+            try lvl.command.pushArg(prefix);
+          }
+        },
+        .unknown => try lvl.command.startUnresolvedCall(self.intpr()),
+        .poison => {
+          target.data = .poison;
+          try lvl.command.startUnresolvedCall(self.intpr());
+        }
+      }
     },
   }
 }
@@ -789,7 +873,7 @@ fn procAfterBlockName(self: *@This(), cur: model.TokenAt) !void {
   self.startBlockHeader(.named);
 }
 
-fn startBlockHeader(
+pub fn startBlockHeader(
   self   : *@This(),
   context: @FieldType(@FieldType(@This(), "block_header"), "context"),
 ) void {
@@ -813,7 +897,7 @@ const getter_name = Resolver.getter_name;
 /// If the target cannot be resolved immediately, an index is assumed. If it
 /// then turns out that the target is callable and takes inline locations, an
 /// error is generated.
-fn bracketStartsLocations(self: *@This(), target: *model.Node) !bool {
+pub fn bracketStartsLocations(self: *@This(), target: *model.Node) !bool {
   if (target.data == .import) return true;
   const chain = try Resolver.init(
     self.intpr(), .{.kind = .intermediate}).resolveChain(target);
@@ -1186,6 +1270,7 @@ pub fn push(
   cur: model.TokenAt,
 ) Parser.Error!bool {
   while (true) {
+    if (self.verse) |*verse| if (!verse.paused) return verse.push(self);
     const prev_state = self.state;
     switch (self.state) {
     .start            => if (try self.procStart(cur))           return false,
@@ -1240,6 +1325,13 @@ pub fn push(
       },
       .block_end_open   => {
         try self.procEndCommandToken(cur);
+        return false;
+      },
+      .verse_host_end   => {
+        // the end of a block of prose inside verse content: verse continues.
+        try self.finishSwallowing(cur.start);
+        self.in_verse = true;
+        try self.verse.?.resumeAfterProse(self, self.lexer.recent_end);
         return false;
       },
       .name_sep         => {
@@ -1378,8 +1470,7 @@ fn procBlockConfigStart(self: *@This(), cur: model.TokenAt) !bool {
   switch (cur.token) {
     .space => return true,
     .diamond_close => {
-      self.finalizeBlockConfig(self.lexer.walker.before);
-      self.state = .after_block_config;
+      try self.configClosed();
       return true;
     },
     .end_source => {
@@ -1432,6 +1523,21 @@ fn abortBlockHeader(self: *@This(), cur: model.TokenAt) !void {
   self.lexer.abortBlockHeader(cur.token == .ws_break);
   self.finalizeBlockConfig(cur.start);
   try self.finishBlockHeader(cur.start, null);
+}
+
+/// the `>` of a block config has been read. If the verse parser waits for the
+/// header, it gets it right away, without lexing the token behind it.
+fn configClosed(self: *@This()) !void {
+  self.finalizeBlockConfig(self.lexer.walker.before);
+  self.state = .after_block_config;
+  if (self.verseHeader()) {
+    try self.finishBlockHeader(self.lexer.walker.before, null);
+  }
+}
+
+/// whether the verse parser has paused for a block header.
+fn verseHeader(self: *@This()) bool {
+  return if (self.verse) |*verse| verse.header_active else false;
 }
 
 fn finalizeBlockConfig(self: *@This(), at: model.Cursor) void {
@@ -1657,8 +1763,7 @@ fn procBlockConfigTryRecover(self: *@This(), cur: model.TokenAt) !bool {
     .space => {},
     .comma => self.state = .block_config_start,
     .diamond_close => {
-      self.finalizeBlockConfig(self.lexer.walker.before);
-      self.state = .after_block_config;
+      try self.configClosed();
     },
     else => {
       if (cur.token != .ws_break) {
@@ -1682,8 +1787,7 @@ fn procBlockConfigAfterItem(self: *@This(), cur: model.TokenAt) !bool {
       return true;
     },
     .diamond_close => {
-      self.finalizeBlockConfig(self.lexer.walker.before);
-      self.state = .after_block_config;
+      try self.configClosed();
       return true;
     },
     else => {
@@ -1801,7 +1905,15 @@ fn finishBlockHeader(
       bh.value().origin = pos;
       bh.swallow_depth = swallow_depth;
       _ = try proc.push(proc, pos, .{.block_header = bh});
-      self.state = .special;
+      if (self.verseHeader()) {
+        self.state = .default;
+        try self.verse.?.resumeAfterHeader(self, start, null);
+      } else self.state = .special;
+      return;
+    },
+    .verse => {
+      self.state = .default;
+      try self.verse.?.resumeAfterHeader(self, start, self.block_header.config);
       return;
     },
     .ignored => {
@@ -1897,7 +2009,7 @@ fn closeSwallowing(self: *@This(), target_depth: usize) !void {
   }
 }
 
-fn applyBlockConfig(
+pub fn applyBlockConfig(
   self  : *@This(),
   pos   : model.Position,
   config: *const model.BlockConfig,
@@ -1910,7 +2022,7 @@ fn applyBlockConfig(
   if (config.syntax) |s| {
     const syntax = self.intpr().syntax_registry[s.index];
     lvl.syntax_proc = try syntax.init(self.intpr(), self.source());
-    self.lexer.enableSpecialSyntax();
+    if (!self.in_verse) self.lexer.enableSpecialSyntax();
   }
 
   if (config.map.len > 0) {
@@ -2001,16 +2113,18 @@ fn applyBlockConfig(
     }
   }
 
-  if (config.off_colon != null) self.lexer.disableColons();
-  if (config.off_comment != null) self.lexer.disableComments();
+  if (!self.in_verse) {
+    if (config.off_colon != null) self.lexer.disableColons();
+    if (config.off_comment != null) self.lexer.disableComments();
+  }
   if (config.full_ast != null) lvl.fullast = true;
+  if (config.warn) |w| {
+    try self.warn_stack.append(self.allocator(), self.warn_loud);
+    self.warn_loud = w.loud;
+  }
   if (config.verse != null and config.prose != null) {
     self.logger().IncompatibleFlag(
       "prose", config.prose.?, config.verse.?);
-  }
-  if (config.verse != null) {
-    // TODO: switch to verse syntax once there is a parser.
-    self.logger().VerseSyntaxNotAvailable(pos);
   }
   lvl.block_config = config;
 }
@@ -2092,6 +2206,8 @@ pub fn revertBlockConfig(self  : *@This(), config: model.BlockConfig) !void {
       if (i == 0) break;
     }
   }
+
+  if (config.warn != null) self.warn_loud = self.warn_stack.pop().?;
 
   // off_colon, off_comment, and special syntax are reversed automatically by
   // the lexer, except if the level is closed implicitly due to swallowing.

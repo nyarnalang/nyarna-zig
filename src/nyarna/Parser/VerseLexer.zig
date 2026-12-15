@@ -1,4 +1,4 @@
-//! Lexer for verse syntax, see `nyarna-spec/verse-grammar.md`.
+//! Lexer for verse syntax, started via block argument header `verse`.
 //!
 //! In contrast to the prose lexer, this lexer is a plain function from the
 //! current position to the next token. Which tokens are valid depends on the
@@ -108,6 +108,13 @@ suffix_text: []const u8 = "",
 /// whether the recent token was a number without suffix that is directly
 /// followed by a `.`.
 dot_after_number: bool = false,
+/// the width of the indentation that no line may be less indented than, once
+/// it is known (the width of the first line of the verse content).
+indent_ref      : ?usize = null,
+/// the position of the first line that is less indented, among the lines that
+/// the lexer skips (comment-only and continuation lines). The parser reports
+/// and resets it.
+indent_violation: ?model.Cursor = null,
 /// whether the next token is the first of its line.
 at_line_start: bool = true,
 /// byte offset at which the current line starts.
@@ -120,6 +127,34 @@ pub fn init(intpr: *Interpreter, walker: *Walker) VerseLexer {
   ret.line_start_offset = walker.before.byte_offset;
   ret.advance();
   return ret;
+}
+
+/// creates a lexer that continues the given walker at `at`, which is the start
+/// of a token. This is used when the prose parser hands a walker over after it
+/// has already read the characters at that position.
+pub fn initAt(
+  intpr : *Interpreter,
+  walker: *Walker,
+  at    : model.Cursor,
+) VerseLexer {
+  walker.marked = at;
+  walker.resetToMark();
+  const content = walker.source.content;
+  var line_start = at.byte_offset;
+  while (line_start > 0 and !isNewline(content[line_start - 1])) {
+    line_start -= 1;
+  }
+  const only_space = for (content[line_start..at.byte_offset]) |c| {
+    if (c != ' ' and c != '\t') break false;
+  } else true;
+  return .{
+    .intpr             = intpr,
+    .walker            = walker,
+    .cur               = std.unicode.utf8Decode(walker.lastUtf8Unit())
+      catch invalid_char,
+    .line_start_offset = line_start,
+    .at_line_start     = only_space,
+  };
 }
 
 fn advance(self: *VerseLexer) void {
@@ -187,6 +222,36 @@ fn isSpace(c: u21) bool {
   return c == ' ' or c == '\t';
 }
 
+/// the complete state of the lexer, for looking ahead.
+pub const Checkpoint = struct {
+  walker          : Walker,
+  cur             : u21,
+  at_line_start   : bool,
+  line_start_offset: usize,
+  dot_after_number: bool,
+  suffix_text     : []const u8,
+};
+
+pub fn checkpoint(self: *const VerseLexer) Checkpoint {
+  return .{
+    .walker            = self.walker.*,
+    .cur               = self.cur,
+    .at_line_start     = self.at_line_start,
+    .line_start_offset = self.line_start_offset,
+    .dot_after_number  = self.dot_after_number,
+    .suffix_text       = self.suffix_text,
+  };
+}
+
+pub fn rewind(self: *VerseLexer, cp: Checkpoint) void {
+  self.walker.* = cp.walker;
+  self.cur               = cp.cur;
+  self.at_line_start     = cp.at_line_start;
+  self.line_start_offset = cp.line_start_offset;
+  self.dot_after_number  = cp.dot_after_number;
+  self.suffix_text       = cp.suffix_text;
+}
+
 /// remembers the current position so that `restore` can backtrack to it.
 const Saved = struct {cur: u21};
 
@@ -204,11 +269,27 @@ fn skipLine(self: *VerseLexer) void {
   while (!isNewline(self.cur) and self.cur != 4) self.advance();
 }
 
+/// the current position is the first non-space character of a line that is
+/// not empty: remembers it if it is less indented than allowed.
+fn noteShortLine(self: *VerseLexer) void {
+  const ref = self.indent_ref orelse return;
+  if (self.indent_violation != null) return;
+  if (self.walker.before.byte_offset - self.line_start_offset < ref) {
+    self.indent_violation = self.walker.before;
+  }
+}
+
 /// skips whitespace, comments and escaped newlines. returns whether anything
 /// was skipped.
 fn skipSpace(self: *VerseLexer) bool {
   var skipped = false;
+  // at the start of the line behind an escaped newline.
+  var continued = false;
   while (true) {
+    if (continued and !isSpace(self.cur)) {
+      continued = false;
+      if (!isNewline(self.cur) and self.cur != 4) self.noteShortLine();
+    }
     if (isSpace(self.cur)) {
       self.advance();
     } else if (self.cur == '#') {
@@ -218,6 +299,7 @@ fn skipSpace(self: *VerseLexer) bool {
       self.advance();
       if (isNewline(self.cur)) {
         self.advanceNewline();
+        continued = true;
       } else {
         self.restore(saved);
         return skipped;
@@ -239,6 +321,7 @@ fn newlineRun(self: *VerseLexer) u32 {
       self.advanceNewline();
     } else if (self.cur == '#') {
       // a line with only a comment is not blank.
+      self.noteShortLine();
       self.skipLine();
       if (isNewline(self.cur)) self.advanceNewline() else return blank;
     } else return blank;

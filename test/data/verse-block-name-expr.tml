@@ -1,0 +1,19 @@
+=== Verse block name expressions
+--- input
+\verse:
+  declare {
+    Bold = Record() {
+      content: Text {primary}
+    }
+    typeOf = func[input: Intersection(Text, Bold)] {
+      match(input) :(Text) |v| {
+        "Text: " & v
+      } :(Bold) |b| {
+        "Bold: " & b.content
+      }
+    }
+  }
+  typeOf("warbl") & "|" & typeOf(Bold("wirbl"))
+\end(verse)
+--- output
+Text: warbl|Bold: wirbl

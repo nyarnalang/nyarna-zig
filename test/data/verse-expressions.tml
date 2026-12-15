@@ -1,0 +1,22 @@
+=== Verse expressions
+--- input
+\var[x: \Integer = 5]
+\verse:
+  1 + 2 * 3
+  "a" & "b" & x
+  x - 2 < 4
+  -x
+  true
+  (1 + 2) * 3
+  # a comment
+  10 - 4 - 3
+  8 / 2 / 2
+
+  "para two"
+  (x) # trailing comment
+\end(verse)
+--- output
+
+7ab5true-5true932
+
+para two5

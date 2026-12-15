@@ -79,6 +79,12 @@ pub const Token = enum(u16) {
   pipe,
   /// any special character inside a block with special syntax [7.12]
   special,
+  /// a token of the verse lexer. Verse tokens are lexed by the verse parser
+  /// (see `Parser/VerseParser.zig`), this token only tells the prose parser to
+  /// hand the token over to it.
+  verse_token,
+  /// the `}` that ends a block of prose inside verse content.
+  verse_host_end,
   /// signals the end of the current source.
   end_source,
 
