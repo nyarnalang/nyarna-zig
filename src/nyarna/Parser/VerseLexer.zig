@@ -564,9 +564,22 @@ pub fn denominator(self: *VerseLexer) Token {
   return tok;
 }
 
+/// at the start of a continuation line of a quoted text: discards the
+/// whitespace, which is only the indentation. An escaped space stops that.
+/// A line that is not empty must not be less indented than allowed.
+fn skipContinuationSpace(self: *VerseLexer) void {
+  while (isSpace(self.cur)) self.advance();
+  if (!isNewline(self.cur) and self.cur != 4) self.noteShortLine();
+}
+
 fn lexString(self: *VerseLexer, tok: *Token) void {
   const quote = self.cur;
   const escapes = quote == '"';
+  // if this is the first token of the content, its line defines the minimal
+  // indentation that the continuation lines are checked against.
+  if (tok.line_start and self.indent_ref == null) {
+    self.indent_ref = tok.indent.len;
+  }
   self.string_buf.clearRetainingCapacity();
   const alloc = self.intpr.allocator();
   var failed = false;
@@ -588,14 +601,15 @@ fn lexString(self: *VerseLexer, tok: *Token) void {
     } else if (isNewline(c)) {
       self.string_buf.append(alloc, '\n') catch {};
       self.advanceNewline();
-      while (isSpace(self.cur)) self.advance();
+      self.skipContinuationSpace();
     } else if (escapes and self.isNsChar(c)) {
       self.advance();
       const e = self.cur;
       if (isNewline(e)) {
         self.advanceNewline();
-        while (isSpace(self.cur)) self.advance();
+        self.skipContinuationSpace();
       } else switch (e) {
+        ' ' => self.escapeChar(' '),
         'n' => self.escapeChar('\n'),
         't' => self.escapeChar('\t'),
         'r' => self.escapeChar('\r'),

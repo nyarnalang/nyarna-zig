@@ -92,7 +92,7 @@ nyarna_syntax: highlight.NyarnaSyntax,
 tracked_values: if (debug_counters) std.ArrayList(*model.Value) else void =
   if (debug_counters) .empty else {},
 
-const debug_counters = builtin.mode == .debug;
+const debug_counters = builtin.mode == .debug and builtin.os.tag != .freestanding;
 
 /// if true, `checkCounters()` also reports values with a higher reference
 /// counter than there are holders. Set by the CLI if the environment variable

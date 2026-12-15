@@ -1,0 +1,23 @@
+=== Verse string continuation lines
+--- input
+\verse:
+  "a
+    b
+  \ c
+  \  d
+
+  e \
+  f"
+  'x
+     y
+  \ z'
+\end(verse)
+--- output
+a
+b
+ c
+  d
+
+e fx
+y
+\ z

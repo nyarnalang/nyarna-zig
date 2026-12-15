@@ -1,0 +1,15 @@
+=== Verse string continuation indentation
+--- input
+\verse:
+    "first
+  second
+      third
+ 
+\ fourth"
+  "later"
+  "again
+ x"
+\end(verse)
+--- errors:expr
+5:3 - 5:3 InsufficientIndentation
+11:2 - 11:2 InsufficientIndentation
