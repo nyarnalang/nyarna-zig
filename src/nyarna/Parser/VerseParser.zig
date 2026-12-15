@@ -241,6 +241,8 @@ header_for : enum {block, syntax} = .block,
 num_node   : ?*model.Node = null,
 num_start  : model.Cursor = undefined,
 num_suffix : bool = false,
+/// the most recent node generated for an identifier, see `symrefNode()`.
+symref_cache: ?struct{start: usize, node: *model.Node} = null,
 /// the node generated from the most recent suffixed literal. Used to reject
 /// `x / y s`.
 last_suffixed: ?*model.Node = null,
@@ -406,10 +408,13 @@ fn checkName(self: *VerseParser, impl: *Impl, tok: Token) void {
   }
 }
 
-/// resolves an identifier token and pushes the symbol reference as operand. The
-/// keywords `true`, `false` and `null` become their values.
-fn pushSymref(self: *VerseParser, impl: *Impl, tok: Token) !void {
-  if (self.lexer.isKeyword(tok)) return self.pushKeyword(impl, tok);
+/// the node that references the symbol that the identifier token names. The
+/// highlighter needs the node that is part of the tree, so a node is reused for
+/// the same token.
+fn symrefNode(self: *VerseParser, impl: *Impl, tok: Token) !*model.Node {
+  if (self.symref_cache) |cached| {
+    if (cached.start == tok.start.byte_offset) return cached.node;
+  }
   const pos = self.posOf(tok);
   const node = if (tok.kind == .ns_identifier) blk: {
     const nslen: u3 = @intCast(
@@ -419,7 +424,15 @@ fn pushSymref(self: *VerseParser, impl: *Impl, tok: Token) !void {
       pos, ns, nslen, self.lexer.text(tok)[nslen..]);
   } else try impl.intpr().resolveSymbol(
     pos, self.ns, 0, self.lexer.text(tok));
-  try self.pushVal(impl, node);
+  self.symref_cache = .{.start = tok.start.byte_offset, .node = node};
+  return node;
+}
+
+/// resolves an identifier token and pushes the symbol reference as operand. The
+/// keywords `true`, `false` and `null` become their values.
+fn pushSymref(self: *VerseParser, impl: *Impl, tok: Token) !void {
+  if (self.lexer.isKeyword(tok)) return self.pushKeyword(impl, tok);
+  try self.pushVal(impl, try self.symrefNode(impl, tok));
 }
 
 // ---------------------------------------------------------------------------
@@ -464,31 +477,37 @@ pub fn highlight(
       switch (f.kind) {
         .syntax => return .{.role = .tag},
         .block_head => return .{
-          .role = if (f.head == .start) .tag else .symref,
+          .role = if (f.head == .start) .tag else .plain_ref,
         },
         else => {},
       }
-      const text = self.lexer.text(tok);
-      var ns   = self.ns;
-      var name = text;
-      var nslen: u3 = 0;
-      if (tok.kind == .ns_identifier) {
-        nslen = @intCast(
-          std.unicode.utf8CodepointSequenceLength(tok.ns) catch unreachable);
-        ns   = impl.intpr().command_characters.get(tok.ns) orelse
-          return .{.role = .symref};
-        name = text[nslen..];
+      if (
+        tok.kind == .ns_identifier and
+        impl.intpr().command_characters.get(tok.ns) == null
+      ) return .{.role = .plain_ref};
+      const node = try self.symrefNode(impl, tok);
+      switch (node.data) {
+        .resolved_symref => |*rs| {
+          const role = Parser.SyntaxItem.symRole(rs.sym);
+          // variables are not highlighted.
+          return .{.role = if (role == .symref) .plain_ref else role};
+        },
+        // symbols that are not known yet may be resolved later, e.g. forward
+        // references in `declare`.
+        .unresolved_symref => |*us| return .{
+          .role = .plain_ref,
+          .ref  = .{
+            .node = node, .ns = us.ns, .name = us.name, .verse = true,
+          },
+        },
+        else => return .{.role = .plain_ref},
       }
-      if (impl.intpr().namespace(ns).data.get(name)) |sym| {
-        return .{.role = Parser.SyntaxItem.symRole(sym)};
-      }
-      const node = try impl.intpr().resolveSymbol(
-        self.posOf(tok), ns, nslen, name);
-      return .{.role = .symref, .ref = .{.node = node, .ns = ns, .name = name}};
     },
-    .number, .suffix, .string, .newline, .end_source, .illegal_code_point,
-    .illegal_ns_char, .unterminated_string, .invalid_escape,
-    .illegal_dot_after_number, .missing_suffix => return .{.role = .text},
+    .number, .suffix => return .{.role = .number},
+    .string => return .{.role = .string},
+    .newline, .end_source, .illegal_code_point, .illegal_ns_char,
+    .unterminated_string, .invalid_escape, .illegal_dot_after_number,
+    .missing_suffix => return .{.role = .text},
     else => return .{.role = .special},
   }
 }

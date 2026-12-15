@@ -19,15 +19,18 @@ const types  = lsp.types;
 /// the semantic token types reported to the client. The tag names form the
 /// legend, so a token's type is encoded as the value's index.
 const TokenType = enum(u32) {
-  comment, string, keyword, type, function, variable, parameter, operator,
-  property,
+  comment, escape, keyword, type, function, variable, parameter, operator,
+  property, string, number,
 
   /// Text does not yield a token.
   fn from(role: nyarna.SyntaxItem.Role) ?TokenType {
     return switch (role) {
       .text     => null,
       .comment  => .comment,
-      .escape   => .string,
+      .escape   => .escape,
+      .string   => .string,
+      .number   => .number,
+      .plain_ref => null,
       .keyword  => .keyword,
       .type_ref => .type,
       .func_ref => .function,
@@ -194,11 +197,15 @@ fn highlight(
         stalled = false;
         const start = from;
         from += item.length;
-        if (TokenType.from(item.role)) |kind| {
+        // a reference that is not highlighted yet may turn out to be a type or
+        // function, so it gets a placeholder.
+        const kind = TokenType.from(item.role) orelse (
+          if (item.ref != null) TokenType.variable else null);
+        if (kind) |k| {
           if (item.ref) |ref| {
             try refs.append(arena, .{.index = items.items.len, .ref = ref});
           }
-          try items.append(arena, .{.start = start, .end = from, .kind = kind});
+          try items.append(arena, .{.start = start, .end = from, .kind = k});
         }
       },
       .interpreting, .finished, .poison => break :parse,
@@ -209,7 +216,10 @@ fn highlight(
   // references in \declare, have been resolved by now.
   for (refs.items) |ref| {
     const role = ref.ref.role(main_ml.loader.interpreter);
-    if (TokenType.from(role)) |kind| items.items[ref.index].kind = kind;
+    const item = &items.items[ref.index];
+    if (TokenType.from(role)) |kind| item.kind = kind
+    // the placeholder of a reference that stays unhighlighted is dropped.
+    else if (role == .plain_ref) item.end = item.start;
   }
 }
 

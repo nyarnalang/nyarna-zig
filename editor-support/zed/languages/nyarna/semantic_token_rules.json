@@ -9,8 +9,16 @@
     "style": ["string"]
   },
   {
-    "token_type": "string",
+    "token_type": "escape",
     "style": ["string"],
     "font_weight": "bold"
+  },
+  {
+    "token_type": "string",
+    "style": ["string.special", "string"]
+  },
+  {
+    "token_type": "number",
+    "style": ["number", "constant"]
   }
 ]

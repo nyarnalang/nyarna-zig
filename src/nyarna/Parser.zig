@@ -145,13 +145,19 @@ pub const SyntaxItem = struct {
     symref,
     /// the name of a named argument, e.g. `name` in `\f(name = …)`
     arg_name,
+    /// a quoted text and a numeric literal in verse.
+    string, number,
+    /// a reference to a variable in verse, which is the most basic construct
+    /// there and is not highlighted.
+    plain_ref,
     special, tag,
 
     pub fn kind(self: Role) Kind {
       return switch (self) {
         .type_ref, .func_ref, .symref => .symref,
-        // \highlighter does not highlight argument names (yet).
-        .arg_name => .text,
+        // \highlighter does not highlight argument names (yet), and verse
+        // literals are text.
+        .arg_name, .string, .number, .plain_ref => .text,
         inline else => |r| @field(Kind, @tagName(r)),
       };
     }
@@ -168,11 +174,18 @@ pub const SyntaxItem = struct {
     node: *model.Node,
     ns  : u15,
     name: []const u8,
+    /// whether the reference is in verse, where variables are not highlighted.
+    verse: bool = false,
 
     /// The node may have been resolved in the meantime, or may have been
     /// replaced by what it refers to (definitions in \declare) or by an
     /// expression. If that says nothing, the symbol is looked up by name.
     pub fn role(self: Ref, intpr: *Interpreter) Role {
+      const r = self.nodeRole(intpr);
+      return if (self.verse and r == .symref) .plain_ref else r;
+    }
+
+    fn nodeRole(self: Ref, intpr: *Interpreter) Role {
       return switch (self.node.data) {
         .resolved_symref => |*rs| symRole(rs.sym),
         .expression => |expr| switch (expr.data) {
