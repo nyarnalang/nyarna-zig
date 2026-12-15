@@ -15,7 +15,7 @@ pub const LexerError = enum {
   VerseDotAfterNumber, VerseUnterminatedString, VerseInvalidEscape,
   VerseMissingSuffix, VerseIllegalNsChar, VerseDivisionBySuffixedLiteral,
   VerseMixedCollection, VerseUnclosedBracket, VerseNonAssociative,
-  VerseKeywordAsName,
+  VerseKeywordAsName, VerseSwallowInHeader,
   VerseNotImplemented, VerseUnclosedBlock, VerseExpectedBlock,
 };
 

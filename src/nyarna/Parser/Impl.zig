@@ -1533,8 +1533,41 @@ fn configClosed(self: *@This()) !void {
   self.finalizeBlockConfig(self.lexer.walker.before);
   self.state = .after_block_config;
   if (self.verseHeader()) {
-    try self.finishBlockHeader(self.lexer.walker.before, null);
+    var at = self.lexer.walker.before;
+    var depth: ?u21 = null;
+    if (self.swallowIndicator(at)) |ind| {
+      at = ind.end;
+      if (self.block_header.context == .verse) {
+        // swallowing makes no sense for a verse block, but it is valid in the
+        // default header of a location or definition.
+        self.logger().VerseSwallowInHeader(self.source().between(
+          ind.start, ind.end));
+      } else depth = ind.depth;
+    }
+    try self.finishBlockHeader(at, depth);
   }
+}
+
+/// a swallow indicator `:>` or `:2>` at the given position, which is behind a
+/// block header read for verse.
+fn swallowIndicator(self: *@This(), at: model.Cursor) ?struct{
+  start: model.Cursor,
+  end  : model.Cursor,
+  depth: u21,
+} {
+  const content = self.source().content[at.byte_offset..];
+  if (content.len == 0 or content[0] != ':') return null;
+  var i: usize = 1;
+  var depth: u21 = 0;
+  while (content[i] >= '0' and content[i] <= '9') : (i += 1) {
+    depth = std.math.mul(u21, depth, 10) catch return null;
+    depth = std.math.add(u21, depth, content[i] - '0') catch return null;
+  }
+  if (content[i] != '>') return null;
+  var end = at;
+  end.before_column += @intCast(i + 1);
+  end.byte_offset   += i + 1;
+  return .{.start = at, .end = end, .depth = depth};
 }
 
 /// whether the verse parser has paused for a block header.

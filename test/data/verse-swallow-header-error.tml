@@ -1,0 +1,13 @@
+=== Verse block header with swallow indicator
+--- input
+\verse:
+  {<verse>:>
+    "x"
+  }
+  {<verse>:2>
+    "y"
+  }
+\end(verse)
+--- errors:expr
+4:11 - 4:13 VerseSwallowInHeader
+7:11 - 7:14 VerseSwallowInHeader

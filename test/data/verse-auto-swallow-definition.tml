@@ -1,0 +1,18 @@
+=== Auto swallowing declared in verse
+--- input:swlib
+\verse:>
+  library()
+  declare {
+    wrap = func[a: Text {primary}:<verse>:>] {
+      "[" & a & "]"
+    }
+  }
+--- input
+\standalone()
+
+\import(swlib)
+
+\wrap()
+  "swallowed" & 1 + 2
+--- output
+[swallowed3]
