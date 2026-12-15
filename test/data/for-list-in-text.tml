@@ -1,0 +1,10 @@
+=== For loop result mixed with text
+--- input
+\var[l: \List(\Text) = \listOf(a, b)]
+\for(\l):|\i|
+  \i
+\end(for)
+--- errors:expr
+4:1 - 6:10 IncompatibleTypes
+  main = List<Text>
+  other = input(3:38) Text

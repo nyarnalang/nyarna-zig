@@ -1003,10 +1003,12 @@ fn procAfterFlowList(self: *@This(), cur: model.TokenAt) !bool {
       try self.pushLevel(if (
         lvl.command.choseAstNodeParam()
       ) false else lvl.fullast);
-      if (lvl.implicitBlockConfig()) |config| {
+      // pushing may have moved the levels, so `lvl` must not be used anymore.
+      const parent = &self.levels.items[self.levels.items.len - 2];
+      if (parent.implicitBlockConfig()) |config| {
         try self.applyBlockConfig(self.source().at(cur.start), config);
       }
-      lvl.command.swallow_depth = swallow_depth;
+      parent.command.swallow_depth = swallow_depth;
       try self.closeSwallowing(swallow_depth);
       self.state = .start;
       return false;
@@ -1925,16 +1927,19 @@ fn finishBlockHeader(
   // may be overridden by block config.
   try self.pushLevel(
     if (parent.command.choseAstNodeParam()) false else parent.fullast);
+  // pushing may have moved the levels, so `parent` must not be used anymore.
+  const pushed_parent = &self.levels.items[self.levels.items.len - 2];
   if (self.block_header.config) |c| {
     try self.applyBlockConfig(self.source().at(start), c);
-  } else if (parent.implicitBlockConfig()) |c| {
+  } else if (pushed_parent.implicitBlockConfig()) |c| {
     try self.applyBlockConfig(self.source().at(start), c);
   }
   self.curLevel().capture = self.block_header.captures.items;
   self.state = .start;
 
   if (swallow_depth) |depth| {
-    parent.command.swallow_depth = swallow_depth;
+    self.levels.items[self.levels.items.len - 2].command.swallow_depth =
+      swallow_depth;
     try self.closeSwallowing(depth);
   }
 }

@@ -101,7 +101,7 @@ const InnerIntend = enum {
       },
       .named => |named| switch (named.data) {
         .every => InnerIntend.exalt,
-        .void  => InnerIntend.collapse,
+        .void, .poison => InnerIntend.collapse,
         .prototype, .schema, .enum_literal => InnerIntend.forbidden,
         else => InnerIntend.allowed,
       },

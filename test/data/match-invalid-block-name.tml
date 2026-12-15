@@ -1,0 +1,10 @@
+=== Match with block name that is no type
+--- input
+\match(x):
+:foo:|\bar|
+  y
+\end(match)
+--- errors:expr
+4:2 - 4:5 ExpectedExprOfTypeXGotY
+  main = Literal
+  other = .std.intrinsic Type

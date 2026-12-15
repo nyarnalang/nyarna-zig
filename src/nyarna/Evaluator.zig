@@ -1086,6 +1086,8 @@ fn doConvert(
                 },
                 .@"enum" => |*e| try builder.appendSlice(
                   self.ctx.global(), e.t.values.keys()[e.index]),
+                .num => |*num_val| try builder.appendSlice(
+                  self.ctx.global(), try self.toString(num_val)),
                 else => unreachable,
               }
               if (i < seq.content.items.len) {

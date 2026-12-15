@@ -1,0 +1,13 @@
+=== Paragraphs of dimension values
+--- input
+\declare:
+  Length = \Dimension(m=1u, km=1000u)
+\end(declare)
+\add(3 m, 4 m)
+
+\mult(2, 3 km)
+--- output
+
+7m
+
+6km

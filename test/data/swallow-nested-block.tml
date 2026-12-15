@@ -1,0 +1,8 @@
+=== Swallowing block nested in a block that ends with an end command
+--- input
+\if(true):
+  \block:>
+    x
+\end(if)
+--- output
+x

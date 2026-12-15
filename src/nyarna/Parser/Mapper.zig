@@ -202,6 +202,8 @@ pub const ToSignature = struct {
           self.last_key = (
             try self.intpr.node_gen.literal(pos, .text, name)
           ).node();
+          try self.checkFrameRoot(
+            self.signature.parameters[index].spec.t.structural.hashmap.value);
           return Cursor{
             .param  = .{.index = index},
             .config = flag == .block_with_config,
