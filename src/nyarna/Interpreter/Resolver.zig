@@ -522,6 +522,27 @@ fn searchAccessible(
   return null;
 }
 
+/// the values of an enum can be accessed via its namespace, e.g.
+/// `\Bool::true`. They are not symbols, but resolve to the enum value. Symbols
+/// in the type's namespace (functions and member types) take precedence.
+fn enumValue(
+  intpr: *Interpreter,
+  t    : model.Type,
+  name : []const u8,
+  pos  : model.Position,
+) !?*model.Expression {
+  const e = switch (t) {
+    .named => |named| switch (named.data) {
+      .@"enum" => |*en| en,
+      else => return null,
+    },
+    .structural => return null,
+  };
+  if (!e.values.contains(name)) return null;
+  const val = (try intpr.ctx.enumFrom(pos, name, e)) orelse return null;
+  return try intpr.ctx.createValueExpr(val.value());
+}
+
 fn resolveSymref(self: Resolver, rs: *model.Node.ResolvedSymref) Chain {
   switch (rs.sym.data) {
     .poison   => return Chain.poison,
@@ -631,6 +652,21 @@ fn resolveUAccess(
         else => null,
       };
 
+      if (type_val) |tv| {
+        if (name_lit) |name| {
+          const found = try searchAccessible(self.intpr, tv.t, name.content);
+          if (found == null) {
+            if (
+              try enumValue(self.intpr, tv.t, name.content, uacc.name.pos)
+            ) |expr| {
+              uacc.node().data = .{.expression = expr};
+              return Chain.runtimeChain(
+                rc.ns, uacc.node(), .empty, expr.expected_type,
+                uacc.name.pos, false);
+            }
+          }
+        }
+      }
       if (
         if (name_lit) |name| (
           try searchAccessible(
@@ -694,7 +730,17 @@ fn resolveUAccess(
             if (name_lit) |name| (
               try searchAccessible(self.intpr, t, name.content)
             ) else @as(?AccessResult, null)
-          ) orelse break :blk ref.ns;
+          ) orelse {
+            if (name_lit) |name| if (
+              try enumValue(self.intpr, t, name.content, uacc.name.pos)
+            ) |expr| {
+              uacc.node().data = .{.expression = expr};
+              return Chain.runtimeChain(
+                ref.ns, uacc.node(), .empty, expr.expected_type,
+                uacc.name.pos, false);
+            };
+            break :blk ref.ns;
+          };
           switch (target) {
             .field => {
               self.intpr.ctx.logger.FieldAccessWithoutInstance(

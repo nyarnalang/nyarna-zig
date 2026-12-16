@@ -1,0 +1,11 @@
+=== Enum values in the namespace of the enum in verse
+--- input
+\verse:
+  declare {
+    Color = Enum(.red, .green, .blue)
+    f = func[c: Color = Color.green] { c }
+  }
+  "" & Color.red & " " & Bool.true & " " & f() & " " & Color.blue
+\end(verse)
+--- output
+red true green blue

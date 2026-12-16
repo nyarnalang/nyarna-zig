@@ -113,7 +113,7 @@ declare {
   Definition = \unique[
     name     : Literal;
     merge    = false;
-    accessor = Accessor("none");
+    accessor = Accessor.none;
     item     : Ast {primary};
   ]
 
@@ -354,7 +354,7 @@ protosyms(Dimension) {
   value = builtin(return=Number)[
     value          : This;
     exp            : Optional(Exp);
-    rounding       = RoundingPolicy("halfEven");
+    rounding       = RoundingPolicy.halfEven;
     forceDecimals  = false;
   ]
   # renders the value with the given suffix, or with the value's current
@@ -364,7 +364,7 @@ protosyms(Dimension) {
     value          : This;
     suffix         : Optional(Suffix);
     exp            : Optional(Exp);
-    rounding       = RoundingPolicy("halfEven");
+    rounding       = RoundingPolicy.halfEven;
     forceDecimals  = false;
   ]
 }
@@ -394,7 +394,7 @@ protosyms(Numeric) {
   value = builtin(return=Number)[
     value          : This;
     exp            : Optional(Exp);
-    rounding       = RoundingPolicy("halfEven");
+    rounding       = RoundingPolicy.halfEven;
     forceDecimals  = false;
   ]
   # renders the value with the given suffix, or with the value's current
@@ -404,7 +404,7 @@ protosyms(Numeric) {
     value          : This;
     suffix         : Optional(Suffix);
     exp            : Optional(Exp);
-    rounding       = RoundingPolicy("halfEven");
+    rounding       = RoundingPolicy.halfEven;
     forceDecimals  = false;
   ]
 }

@@ -615,6 +615,12 @@ pub fn execute(self: *CycleResolution) !void {
         const res = try self.intpr.interpret(def.content);
         def.content.data = .{.expression = res};
       },
+      // an Enum whose values could not be generated immediately, e.g. because
+      // they are not enum literals or plain text. Force error generation.
+      .gen_enum => {
+        const res = try self.intpr.interpret(def.content);
+        def.content.data = .{.expression = res};
+      },
       else => {},
     };
 

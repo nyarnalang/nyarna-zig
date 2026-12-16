@@ -1,0 +1,18 @@
+=== Unknown enum values and enum values that are no literals
+--- input
+\declare:
+  Color = \Enum(red, green)
+\end(declare)
+\Color::purple
+\verse:
+  declare {
+    Shape = Enum(round, square)
+  }
+\end(verse)
+--- errors:expr
+9:18 - 9:23 UnknownSymbol
+  repr = round
+9:25 - 9:31 UnknownSymbol
+  repr = square
+6:9 - 6:15 UnknownSymbol
+  repr = purple

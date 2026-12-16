@@ -1,0 +1,14 @@
+=== Enum values in the namespace of the enum
+--- input
+\declare:
+  Color = \Enum(red, green, blue)
+  Mixed = \Record:
+    c: \Color = \Color::green
+  \end(Record)
+\end(declare)
+\var[x: \Color = \Color::red]
+\x \Bool::true \Mixed()::c \Color::blue
+--- output
+
+
+red true green blue
