@@ -327,13 +327,13 @@ protosyms(Dimension) {
   # enum of the suffixes of this dimension and its inverse.
   Suffix  = builtinType(Enum)
 
-  add = builtin(return=This)[values: List(This), {varargs}]
-  sub = builtin(return=This)[minuend, subtrahend: This]
+  add = builtin(This)[values: List(This), {varargs}]
+  sub = builtin(This)[minuend, subtrahend: This]
   # multiplies the base value with each of the factors. If `exp` is given, or
   # the result is of a decimal Numeric type, the result is rounded via
   # `rounding` (default: the Numeric type's rounding, else halfEven). The
   # result keeps the unit of `base` if it has the result's dimension.
-  scale = builtin(return=This)[
+  scale = builtin(This)[
     base    : This;
     factors : List(Number) , {varargs};
     exp     : Optional(Exp);
@@ -341,17 +341,17 @@ protosyms(Dimension) {
   ]
   # the reciprocal of the value. Keeps the value's unit, which will then be in
   # the denominator.
-  invert = builtin(return=Inverse)[value: This]
-  lt  = builtin(return=\Bool)[left, right: This]
-  gt  = builtin(return=Bool)[left, right: This]
-  lte = builtin(return=Bool)[left, right: This]
-  gte = builtin(return=Bool)[left, right: This]
-  eq  = builtin(return=Bool)[left, right: This]
-  neq = builtin(return=Bool)[left, right: This]
+  invert = builtin(Inverse)[value: This]
+  lt  = builtin(\Bool)[left, right: This]
+  gt  = builtin(Bool)[left, right: This]
+  lte = builtin(Bool)[left, right: This]
+  gte = builtin(Bool)[left, right: This]
+  eq  = builtin(Bool)[left, right: This]
+  neq = builtin(Bool)[left, right: This]
   # the value in units of factor 1 as Number. If `exp` is given, the value is
   # rounded to it. If `forceDecimals` is true, the result has exactly that
   # exponent; else, the largest exponent possible without losing precision.
-  value = builtin(return=Number)[
+  value = builtin(Number)[
     value          : This;
     exp            : Optional(Exp);
     rounding       = RoundingPolicy.halfEven;
@@ -360,7 +360,7 @@ protosyms(Dimension) {
   # renders the value with the given suffix, or with the value's current
   # unit. `exp` and `rounding` work like for `value`. If `forceDecimals` is
   # false, trailing zeros after the decimal point are removed.
-  fmt = builtin(return=Text)[
+  fmt = builtin(Text)[
     value          : This;
     suffix         : Optional(Suffix);
     exp            : Optional(Exp);
@@ -373,25 +373,25 @@ protosyms(Dimension) {
 # that dimension so that a Numeric type's constraints are only checked on the
 # result.
 protosyms(Numeric) {
-  add = builtin(return=This)[values: List(Base), {varargs}]
-  sub = builtin(return=This)[minuend, subtrahend: Base]
+  add = builtin(This)[values: List(Base), {varargs}]
+  sub = builtin(This)[minuend, subtrahend: Base]
   # see \Dimension::scale.
-  scale = builtin(return=This)[
+  scale = builtin(This)[
     base    : This;
     factors : List(Number) , {varargs};
     exp     : Optional(Exp);
     rounding: Optional(RoundingPolicy);
   ]
-  lt  = builtin(return=Bool)[left, right: Base]
-  gt  = builtin(return=Bool)[left, right: Base]
-  lte = builtin(return=Bool)[left, right: Base]
-  gte = builtin(return=Bool)[left, right: Base]
-  eq  = builtin(return=Bool)[left, right: Base]
-  neq = builtin(return=Bool)[left, right: Base]
+  lt  = builtin(Bool)[left, right: Base]
+  gt  = builtin(Bool)[left, right: Base]
+  lte = builtin(Bool)[left, right: Base]
+  gte = builtin(Bool)[left, right: Base]
+  eq  = builtin(Bool)[left, right: Base]
+  neq = builtin(Bool)[left, right: Base]
   # the value in units of factor 1 as Number. If `exp` is given, the value is
   # rounded to it. If `forceDecimals` is true, the result has exactly that
   # exponent; else, the largest exponent possible without losing precision.
-  value = builtin(return=Number)[
+  value = builtin(Number)[
     value          : This;
     exp            : Optional(Exp);
     rounding       = RoundingPolicy.halfEven;
@@ -400,7 +400,7 @@ protosyms(Numeric) {
   # renders the value with the given suffix, or with the value's current
   # unit. `exp` and `rounding` work like for `value`. If `forceDecimals` is
   # false, trailing zeros after the decimal point are removed.
-  fmt = builtin(return=Text)[
+  fmt = builtin(Text)[
     value          : This;
     suffix         : Optional(Suffix);
     exp            : Optional(Exp);
@@ -410,9 +410,12 @@ protosyms(Numeric) {
 }
 
 protosyms(Concat) {
-  len = builtin(return=Natural)[this: This]
-  item {getter} = builtin(return=Inner)[this : This; index: Positive]
-  set {setter} = builtin(return=Void)[
+  len = builtin(Natural)[this: This]
+  # equal if both have the same length and equal items at every position.
+  eq  = builtin(Bool)[self, other: This]
+  neq = builtin(Bool)[self, other: This]
+  item {getter} = builtin(Inner)[this : This; index: Positive]
+  set {setter} = builtin(Void)[
     this : This {mut};
     index: Positive;
     value: Inner;
@@ -420,9 +423,29 @@ protosyms(Concat) {
 }
 
 protosyms(List) {
-  len           = builtin(return=Natural)[this: This]
-  item {getter} = builtin(return=Inner)[this : This; index: Positive]
-  set  {setter} = builtin(return=Void)[
+  len           = builtin(Natural)[this: This]
+  # appends the items.
+  push   = builtin(Void)[self: This {mut}; items: List(Inner), {varargs}]
+  # removes the last `amount` items.
+  pop    = builtin(Void)[self: This {mut}; amount = Natural(1)]
+  # inserts the items in front of the item at index `before`. `before` may be
+  # the list's length + 1, which appends.
+  insert = builtin(Void)[
+    self  : This {mut};
+    before: Positive;
+    items : List(Inner), {varargs};
+  ]
+  # removes `amount` items starting at index `start`.
+  remove = builtin(Void)[
+    self  : This {mut};
+    start : Positive;
+    amount = Natural(1);
+  ]
+  clear  = builtin(Void)[self: This {mut}]
+  eq     = builtin(Bool)[self, other: This]
+  neq    = builtin(Bool)[self, other: This]
+  item {getter} = builtin(Inner)[this : This; index: Positive]
+  set  {setter} = builtin(Void)[
     this : This      {mut};
     index: Positive;
     value: Inner;
@@ -430,8 +453,11 @@ protosyms(List) {
 }
 
 protosyms(Sequence) {
-  item {getter} = builtin(return=Inner)[this : This; index: Positive]
-  set  {setter} = builtin(return=Void)[
+  len = builtin(Natural)[self: This]
+  eq  = builtin(Bool)[self, other: This]
+  neq = builtin(Bool)[self, other: This]
+  item {getter} = builtin(Inner)[this : This; index: Positive]
+  set  {setter} = builtin(Void)[
     this : This      {mut};
     index: Positive;
     value: Inner
@@ -439,25 +465,42 @@ protosyms(Sequence) {
 }
 
 protosyms(HashMap) {
-  item {getter} = builtin(return=Value)[this: This; key: Key]
-  set  {setter} = builtin(return=Void)[
+  len    = builtin(Natural)[self: This]
+  # removes the item with the given key. returns whether there was one.
+  remove = builtin(Bool)[self: This {mut}; key: Key]
+  # equal if both have the same keys, with equal values.
+  eq     = builtin(Bool)[self, other: This]
+  neq    = builtin(Bool)[self, other: This]
+  item {getter} = builtin(Value)[this: This; key: Key]
+  set  {setter} = builtin(Void)[
     this: This {mut};
     key : Key;
     value: Value;
   ]
 }
 
+protosyms(Enum) {
+  eq    = builtin(Bool)[self, other: This]
+  neq   = builtin(Bool)[self, other: This]
+  # number of values of the enum.
+  len   = builtin(Natural)[self: This]
+  # the value at the given position, counting from 1.
+  item  = builtin(This)[index: Positive]
+  # the position of the value, counting from 1.
+  index = builtin(Positive)[self: This]
+}
+
 protosyms(Textual) {
-  len   = builtin(return=Natural)[self: This]
-  eq    = builtin(return=Bool)[self, other: This]
-  neq   = builtin(return=Bool)[self, other: This]
-  slice = builtin(return=This)[self: This; start, end: Optional(Positive)]
+  len   = builtin(Natural)[self: This]
+  eq    = builtin(Bool)[self, other: This]
+  neq   = builtin(Bool)[self, other: This]
+  slice = builtin(This)[self: This; start, end: Optional(Positive)]
   # replaces every occurrence of an item in `old` with the item at the same
   # position in `new`. `old` is ordered by precedence, meaning that later
   # items are only checked after earlier items failed to match. the value
   # on which this is called is processed left-to-right. replacements will
   # not be done on the result of other replacements.
-  replace = builtin(return=This)[
+  replace = builtin(This)[
     self: This;
     # these two lists must have the same size, and `old` must not contain
     # empty values.
@@ -476,6 +519,6 @@ declare(SchemaDef) {
 }
 
 declare(Location) {
-  name = builtin(return=Identifier)[this: Location]
-  type = builtin(return=Type)[this: Location]
+  name = builtin(Identifier)[this: Location]
+  type = builtin(Type)[this: Location]
 }

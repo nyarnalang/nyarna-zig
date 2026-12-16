@@ -1,0 +1,21 @@
+=== List mutation and comparison
+--- input
+\declare:
+  Color = \Enum(red, green, blue)
+\end(declare)
+\var[l = \listOf(a, b, c); m = \listOf(a, b, c); c = \Color(green)]
+\l::push(d, e)\l::len() \eq(\l, \m) \neq(\l, \m)
+\l::pop()\l::len()
+\l::insert(1, x, y)\l::item(1) \l::len()
+\l::remove(2, 2)\l::len()
+\l::clear()\l::len()
+\eq(\c, green) \neq(\c, red) \c::len() \c::index() \Color::item(3)
+--- output
+
+
+5 false true
+4
+x 6
+4
+0
+true true 3 2 blue

@@ -1,0 +1,17 @@
+=== HashMap, Concat and Sequence
+--- input
+\declare:
+  chk = \func[x: \Concat(\List(\Text)); s: \Sequence(\Text)]:
+    \x::len() \eq(\x, \x) \neq(\x, \x) \s::len() \eq(\s, \s) \neq(\s, \s)
+  \end(func)
+\end(declare)
+\var[h = \mapOf(a, 1, b, 2); g = \mapOf(b, 2, a, 1)]
+\h::len() \eq(\h, \g) \h::remove(a) \h::remove(a) \h::len() \neq(\h, \g)
+\chk(\listOf(a)\listOf(b), p
+
+q)
+--- output
+
+
+2 true true false 1 true
+2 true false 1 true false

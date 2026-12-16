@@ -340,9 +340,9 @@ pub const IntrinsicOp = struct {
     dims   : []*Type.Dimension,
     /// additional factors from the relations' scaling factors.
     factors: []model.Num,
-    /// for comparisons of textual operands, their common type. `result` and
-    /// `dims` are meaningless then.
-    text   : ?Type = null,
+    /// for comparisons of textual, enum, concat, list, sequence or hashmap
+    /// operands, their common type. `result` and `dims` are meaningless then.
+    common : ?Type = null,
   };
 
   kind    : Kind,

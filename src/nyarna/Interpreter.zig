@@ -3865,9 +3865,23 @@ fn literalDimension(
   }
 }
 
+/// whether both types are enums, or structural types of the same prototype
+/// (concat, list, sequence, hashmap). Only the latter two are comparable by
+/// their `eq` function.
+fn sameTypeKind(a: model.Type, b: model.Type) bool {
+  return switch (a) {
+    .named => |n| b == .named and n.data == .@"enum" and
+      b.named.data == .@"enum",
+    .structural => |s| b == .structural and
+      std.meta.activeTag(s.*) == std.meta.activeTag(b.structural.*),
+  };
+}
+
 /// the plan of a comparison. Its operands are either all of the same dimension
-/// (literals without suffix have the dimension Number), or textual, in which
-/// case only \eq and \neq are defined.
+/// (literals without suffix have the dimension Number), or textual, or of an
+/// enum, concat, list, sequence or hashmap type. For the latter two cases, only
+/// \eq and \neq are defined, which call the `eq` / `neq` function of the
+/// operands' common type.
 fn comparisonPlan(
   self : *Interpreter,
   nop  : *model.Node.IntrinsicOp,
@@ -3881,6 +3895,9 @@ fn comparisonPlan(
   const kinds = try alloc.alloc(?model.Type, operands.len);
   var poison = false;
   var text_type: ?model.Type = null;
+  // common type of operands that are neither textual nor numeric.
+  var generic_type: ?model.Type = null;
+  var first_generic: usize = 0;
   var first_numeric: ?usize = null;
   for (operands, 0..) |op, i| {
     const t = (try self.probeType(op, stage, false)) orelse return null;
@@ -3906,18 +3923,60 @@ fn comparisonPlan(
         },
         .space => {},
         .poison => poison = true,
+        .@"enum" => {
+          if (generic_type == null) first_generic = i;
+          generic_type = if (generic_type) |gt| try types.sup(gt, t) else t;
+          kinds[i] = t;
+        },
         else => {
           self.ctx.logger.NotADimension(&.{t.at(op.pos)});
           poison = true;
         },
       },
-      .structural => {
-        self.ctx.logger.NotADimension(&.{t.at(op.pos)});
-        poison = true;
+      .structural => |s| switch (s.*) {
+        .concat, .list, .sequence, .hashmap => {
+          if (generic_type == null) first_generic = i;
+          generic_type = if (generic_type) |gt| try types.sup(gt, t) else t;
+          kinds[i] = t;
+        },
+        else => {
+          self.ctx.logger.NotADimension(&.{t.at(op.pos)});
+          poison = true;
+        },
       },
     }
   }
   if (poison) return .poison;
+  if (generic_type) |gt| {
+    if (nop.kind != .eq and nop.kind != .neq) {
+      self.ctx.logger.NotADimension(&.{gt.at(nop.node().pos)});
+      return .poison;
+    }
+    // operands must be of the same kind of type; literals are converted to the
+    // common type later.
+    const bad: ?usize = if (first_numeric) |i| i else for (kinds, 0..) |k, i| {
+      if (k) |kt| if (!sameTypeKind(kt, gt)) break i;
+    } else null;
+    if (bad) |i| {
+      const ref = if (i == first_generic) (
+        for (kinds, 0..) |k, j| {
+          if (k != null and j != i) break j;
+        } else (if (i == 0) @as(usize, 1) else 0)
+      ) else first_generic;
+      self.ctx.logger.ExpectedExprOfTypeXGotY(&.{
+        (kinds[ref] orelse gt).at(operands[ref].pos),
+        (kinds[i] orelse dims[i].typedef()).at(operands[i].pos)});
+      return .poison;
+    }
+    nop.operands = operands;
+    nop.resolved = .{
+      .result  = dims[0],
+      .dims    = dims,
+      .factors = &.{},
+      .common  = gt,
+    };
+    return .{.ok = nop.resolved.?};
+  }
   if (text_type) |tt| {
     // literals are text, so numeric operands are the only ones that conflict.
     if (first_numeric) |i| {
@@ -3939,7 +3998,7 @@ fn comparisonPlan(
     .result  = dims[0],
     .dims    = dims,
     .factors = &.{},
-    .text    = text_type,
+    .common  = text_type,
   };
   return .{.ok = nop.resolved.?};
 }
@@ -4162,7 +4221,7 @@ fn tryInterpretIntrinsicOp(
   switch (nop.kind) {
     .eq, .neq, .lt, .gt, .lte, .gte => {
       const name = @tagName(nop.kind);
-      if (plan.text) |tt| {
+      if (plan.common) |tt| {
         for (nop.operands) |op| {
           const expr = (
             try self.associate(op, tt.predef(), stage)

@@ -1,0 +1,10 @@
+=== Comparison errors for collections and enums
+--- input
+\declare:
+  Color = \Enum(red, green)
+\end(declare)
+\var[l = \listOf(a); c = \Color(red)]
+\lt(\c, \c)
+--- errors:expr
+7:1 - 7:12 NotADimension
+  main = Color

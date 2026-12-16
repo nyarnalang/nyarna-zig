@@ -1326,6 +1326,255 @@ pub const Impl = lib.Provider.Wrapper(struct {
     return concat.content.items[@as(usize, @intCast(i - 1))];
   }
 
+  //---------------------------------------------------------------
+  // equality, mutation of lists and hashmaps, enums
+  //---------------------------------------------------------------
+
+  fn boolValue(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    value: bool,
+  ) !*model.Value {
+    return (
+      try eval.ctx.values.@"enum"(
+        pos, &eval.ctx.types().system.boolean.named.data.@"enum",
+        if (value) 1 else 0)
+    ).value();
+  }
+
+  /// structural equality of two values of the same type.
+  fn valuesEqual(a: *model.Value, b: *model.Value) bool {
+    if (a == b) return true;
+    return switch (a.data) {
+      .text => |*t| b.data == .text and
+        std.mem.eql(u8, t.content, b.data.text.content),
+      .num => |*n| b.data == .num and n.dim == b.data.num.dim and
+        n.content.order(b.data.num.content) == .eq,
+      .@"enum" => |*e| b.data == .@"enum" and e.t == b.data.@"enum".t and
+        e.index == b.data.@"enum".index,
+      .@"type" => |*t| b.data == .@"type" and
+        model.Type.eql(t.t, b.data.@"type".t),
+      .void => b.data == .void,
+      .concat => |*c| b.data == .concat and
+        sliceEqual(c.content.items, b.data.concat.content.items),
+      .list => |*l| b.data == .list and
+        sliceEqual(l.content.items, b.data.list.content.items),
+      .seq => |*sq| blk: {
+        if (b.data != .seq) break :blk false;
+        const other = b.data.seq.content.items;
+        if (sq.content.items.len != other.len) break :blk false;
+        for (sq.content.items, other) |x, y| {
+          if (x.lf_after != y.lf_after or !valuesEqual(x.content, y.content)) {
+            break :blk false;
+          }
+        }
+        break :blk true;
+      },
+      .record => |*r| b.data == .record and r.t == b.data.record.t and
+        sliceEqual(r.fields, b.data.record.fields),
+      .hashmap => |*h| blk: {
+        if (b.data != .hashmap) break :blk false;
+        const other = &b.data.hashmap.items;
+        if (h.items.count() != other.count()) break :blk false;
+        var it = h.items.iterator();
+        while (it.next()) |entry| {
+          const found = other.get(entry.key_ptr.*) orelse break :blk false;
+          if (!valuesEqual(entry.value_ptr.*, found)) break :blk false;
+        }
+        break :blk true;
+      },
+      else => false,
+    };
+  }
+
+  fn sliceEqual(a: []const *model.Value, b: []const *model.Value) bool {
+    if (a.len != b.len) return false;
+    for (a, b) |x, y| if (!valuesEqual(x, y)) return false;
+    return true;
+  }
+
+  pub fn @"Concat::eq"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    self : *model.Value,
+    other: *model.Value,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(eval, pos, valuesEqual(self, other));
+  }
+  pub const @"List::eq"     = @"Concat::eq";
+  pub const @"Sequence::eq" = @"Concat::eq";
+  pub const @"HashMap::eq"  = @"Concat::eq";
+  pub const @"Enum::eq"     = @"Concat::eq";
+
+  pub fn @"Concat::neq"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    self : *model.Value,
+    other: *model.Value,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(eval, pos, !valuesEqual(self, other));
+  }
+  pub const @"List::neq"     = @"Concat::neq";
+  pub const @"Sequence::neq" = @"Concat::neq";
+  pub const @"HashMap::neq"  = @"Concat::neq";
+  pub const @"Enum::neq"     = @"Concat::neq";
+
+  pub fn @"Sequence::len"(
+    eval: *nyarna.Evaluator,
+    pos : model.Position,
+    seq : *model.Value.Seq,
+  ) nyarna.Error!*model.Value {
+    return try naturalValue(eval, pos, seq.content.items.len);
+  }
+
+  pub fn @"HashMap::len"(
+    eval: *nyarna.Evaluator,
+    pos : model.Position,
+    hm  : *model.Value.HashMap,
+  ) nyarna.Error!*model.Value {
+    return try naturalValue(eval, pos, hm.items.count());
+  }
+
+  pub fn @"HashMap::remove"(
+    eval: *nyarna.Evaluator,
+    pos : model.Position,
+    hm  : *model.Value.HashMap,
+    key : *model.Value,
+  ) nyarna.Error!*model.Value {
+    const removed = hm.items.fetchRemove(key);
+    if (removed) |kv| {
+      kv.key.release();
+      kv.value.release();
+    }
+    return try boolValue(eval, pos, removed != null);
+  }
+
+  fn listIndexError(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    len  : usize,
+    index: i64,
+  ) !*model.Value {
+    const msg = try eval.ctx.global().print(
+      "<List with {} items>: {}", .{len, index});
+    defer eval.ctx.global().free(msg);
+    eval.ctx.logger.IndexError(pos, msg);
+    return eval.ctx.values.poison(pos);
+  }
+
+  pub fn @"List::push"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    list : *model.Value.List,
+    items: *model.Value.List,
+  ) nyarna.Error!*model.Value {
+    const alloc = eval.ctx.global();
+    try list.content.ensureUnusedCapacity(alloc, items.content.items.len);
+    for (items.content.items) |item| {
+      item.retain();
+      list.content.appendAssumeCapacity(item);
+    }
+    return eval.ctx.values.@"void"(pos);
+  }
+
+  pub fn @"List::pop"(
+    eval  : *nyarna.Evaluator,
+    pos   : model.Position,
+    list  : *model.Value.List,
+    amount: *model.Value.NumScalar,
+  ) nyarna.Error!*model.Value {
+    const n = intArg(amount);
+    const len = list.content.items.len;
+    if (n > len) return try listIndexError(eval, pos, len, n);
+    const count: usize = @intCast(n);
+    for (list.content.items[len - count..]) |item| item.release();
+    list.content.shrinkRetainingCapacity(len - count);
+    return eval.ctx.values.@"void"(pos);
+  }
+
+  pub fn @"List::insert"(
+    eval  : *nyarna.Evaluator,
+    pos   : model.Position,
+    list  : *model.Value.List,
+    before: *model.Value.NumScalar,
+    items : *model.Value.List,
+  ) nyarna.Error!*model.Value {
+    const i = intArg(before);
+    const len = list.content.items.len;
+    if (i > len + 1) return try listIndexError(eval, pos, len, i);
+    for (items.content.items) |item| item.retain();
+    try list.content.insertSlice(
+      eval.ctx.global(), @intCast(i - 1), items.content.items);
+    return eval.ctx.values.@"void"(pos);
+  }
+
+  pub fn @"List::remove"(
+    eval  : *nyarna.Evaluator,
+    pos   : model.Position,
+    list  : *model.Value.List,
+    start : *model.Value.NumScalar,
+    amount: *model.Value.NumScalar,
+  ) nyarna.Error!*model.Value {
+    const i = intArg(start);
+    const n = intArg(amount);
+    const len = list.content.items.len;
+    if (i > len + 1 or n > len + 1 - @as(usize, @intCast(i))) {
+      return try listIndexError(eval, pos, len, i + n - 1);
+    }
+    const from: usize = @intCast(i - 1);
+    const count: usize = @intCast(n);
+    for (list.content.items[from..from + count]) |item| item.release();
+    list.content.replaceRangeAssumeCapacity(from, count, &.{});
+    return eval.ctx.values.@"void"(pos);
+  }
+
+  pub fn @"List::clear"(
+    eval: *nyarna.Evaluator,
+    pos : model.Position,
+    list: *model.Value.List,
+  ) nyarna.Error!*model.Value {
+    for (list.content.items) |item| item.release();
+    list.content.clearRetainingCapacity();
+    return eval.ctx.values.@"void"(pos);
+  }
+
+  pub fn @"Enum::len"(
+    eval: *nyarna.Evaluator,
+    pos : model.Position,
+    self: *model.Value.Enum,
+  ) nyarna.Error!*model.Value {
+    return try naturalValue(eval, pos, self.t.values.count());
+  }
+
+  pub fn @"Enum::item"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    index: *model.Value.NumScalar,
+  ) nyarna.Error!*model.Value {
+    const t = &eval.target_type.named.data.@"enum";
+    const i = intArg(index);
+    if (i > t.values.count()) {
+      const msg = try eval.ctx.global().print(
+        "<Enum with {} values>: {}", .{t.values.count(), i});
+      defer eval.ctx.global().free(msg);
+      eval.ctx.logger.IndexError(pos, msg);
+      return eval.ctx.values.poison(pos);
+    }
+    return (
+      try eval.ctx.values.@"enum"(pos, t, @intCast(i - 1))
+    ).value();
+  }
+
+  pub fn @"Enum::index"(
+    eval: *nyarna.Evaluator,
+    pos : model.Position,
+    self: *model.Value.Enum,
+  ) nyarna.Error!*model.Value {
+    return (try eval.ctx.intValue(
+      pos, &eval.ctx.types().system.positive.named.data.numeric,
+      @intCast(self.index + 1))).value();
+  }
+
   //----------------------
   // unique type functions
   //----------------------
