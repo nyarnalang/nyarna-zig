@@ -232,7 +232,7 @@ pub const ConstructionError = enum {
 
 pub const RuntimeError = enum {
   IndexError, NodePrematurelyProcessed, MismatchedListLengths, InvalidEmptyArg,
-  RoundingNecessary, DivisionByZero, InvariantViolated,
+  RoundingNecessary, DivisionByZero, InvariantViolated, InternalError,
 };
 
 pub const SystemNyError = enum {

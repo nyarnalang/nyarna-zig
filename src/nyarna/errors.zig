@@ -577,6 +577,9 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .DivisionByZero => self.renderError("division by zero: {s}", .{msg}),
         .InvariantViolated => self.renderError(
           "invariant violated: {s}", .{msg}),
+        .InternalError => self.renderError(
+          "internal error: {s} (this is a bug in the implementation)",
+          .{msg}),
         .NodePrematurelyProcessed =>
           self.renderError(
             "Node of kind {s} is either not a valid definition subject at all or" ++

@@ -229,8 +229,16 @@ const FixpointContext = struct {
         // body. These are errors since everything resolvable has been
         // resolved at this point. we call interpret solely for issuing error
         // messages.
+        const logger = fc.dres.intpr.ctx.logger;
+        const errors_before = logger.count;
         _ = try fc.dres.intpr.tryInterpret(
           fgen.body, .{.kind = .final, .resolve_ctx = &fc.ctx});
+        // if interpreting the body didn't yield an error, there is a bug
+        // somewhere: the type of the body must be known, but isn't. Don't let
+        // the function silently become poison.
+        if (logger.count == errors_before) logger.InternalError(
+          fgen.body.pos, "the return type of a function body could not " ++
+          "be determined, but no error has been reported for it");
         fgen.body.data = .poison;
         break :blk fc.dres.intpr.ctx.types().poison();
       };
@@ -247,9 +255,22 @@ const FixpointContext = struct {
       try fc.dres.intpr.probeType(matcher.body.node(), .{
         .kind = .intermediate, .resolve_ctx = &fc.ctx,
       }, false)
-    ) orelse (
-      fc.dres.intpr.ctx.types().poison()
-    );
+    ) orelse blk: {
+      // like for functions, this happens if there are still unknown symbols in
+      // the body, which are errors at this point. we call tryInterpret solely
+      // for issuing error messages.
+      const logger = fc.dres.intpr.ctx.logger;
+      const errors_before = logger.count;
+      _ = try fc.dres.intpr.tryInterpret(
+        matcher.body.node(), .{.kind = .final, .resolve_ctx = &fc.ctx});
+      // if no error has been issued, there is a bug somewhere: the type of the
+      // body must be known, but isn't. Don't let the matcher silently become
+      // poison.
+      if (logger.count == errors_before) logger.InternalError(
+        matcher.body.node().pos, "the return type of a matcher body could " ++
+        "not be determined, but no error has been reported for it");
+      break :blk fc.dres.intpr.ctx.types().poison();
+    };
     if (new_type.eql(matcher.cur_returns)) {
       return false;
     } else {

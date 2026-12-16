@@ -4642,10 +4642,13 @@ fn typeFromSymbol(self: *Interpreter, sym: *model.Symbol) !model.Type {
   return callable.typedef();
 }
 
+/// if `probing` is true, the caller only needs to know the type of the `\if`,
+/// so the condition does not need to be interpreted.
 fn tryResolveIfCond(
-  self : *Interpreter,
-  ifn  : *model.Node.If,
-  stage: Stage,
+  self   : *Interpreter,
+  ifn    : *model.Node.If,
+  stage  : Stage,
+  probing: bool,
 ) nyarna.Error!CheckResult {
   if (ifn.variable_state != .unprocessed) {
     if (ifn.condition.data.expression.expected_type.isNamed(.poison)) {
@@ -4657,7 +4660,23 @@ fn tryResolveIfCond(
       try self.interpretWithTargetScalar(
         ifn.condition, self.ctx.types().system.boolean.predef(), stage)
     ) else try self.tryInterpret(ifn.condition, stage)
-  ) orelse return .unfinished;
+  ) orelse {
+    // intrinsic ops (e.g. comparisons) are not interpreted in the intermediate
+    // stage, since generating their call is deferred. A comparison is known to
+    // be a Bool, which is all that is needed to probe the type of the `\if`
+    // (e.g. for inferring the return type of a function). The condition is
+    // interpreted when the final stage is reached.
+    if (
+      probing and ifn.condition.data == .intrinsic_op and
+      stage.kind == .intermediate
+    ) {
+      if (try self.probeType(ifn.condition, stage, false)) |ct| {
+        if (ct.isNamed(.poison)) return .poison;
+        if (ct.eql(self.ctx.types().system.boolean)) return .success;
+      }
+    }
+    return .unfinished;
+  };
   ifn.condition.data = .{.expression = cond_expr};
 
   switch (cond_expr.expected_type) {
@@ -4783,7 +4802,9 @@ pub fn probeType(
     },
     .relations     => return self.ctx.types().void(),
     .gen_prototype => return self.ctx.types().prototype(),
-    .@"if"         => |*ifn| switch (try self.tryResolveIfCond(ifn, stage)) {
+    .@"if"         => |*ifn| switch (
+      try self.tryResolveIfCond(ifn, stage, true)
+    ) {
       .success => if (ifn.@"else") |en| {
         const t = try self.probeNodeList(
           &.{ifn.then.root, en}, stage, sloppy);
@@ -5476,7 +5497,7 @@ pub fn interpretWithTargetScalar(
       var seen_unfinished = false;
       var seen_poison = false;
 
-      switch (try self.tryResolveIfCond(ifn, stage)) {
+      switch (try self.tryResolveIfCond(ifn, stage, false)) {
         .success    => {},
         .poison     => seen_poison     = true,
         .unfinished => seen_unfinished = true,
