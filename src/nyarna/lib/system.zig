@@ -1579,6 +1579,61 @@ pub const Impl = lib.Provider.Wrapper(struct {
   // unique type functions
   //----------------------
 
+  fn countTrue(items: *model.Value.List) usize {
+    var n: usize = 0;
+    for (items.content.items) |item| n += item.data.@"enum".index;
+    return n;
+  }
+
+  pub fn @"Bool::not"(
+    eval: *nyarna.Evaluator,
+    pos : model.Position,
+    self: *model.Value.Enum,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(eval, pos, self.index == 0);
+  }
+
+  pub fn @"Bool::or"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    items: *model.Value.List,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(eval, pos, countTrue(items) > 0);
+  }
+
+  pub fn @"Bool::and"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    items: *model.Value.List,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(eval, pos, countTrue(items) == items.content.items.len);
+  }
+
+  pub fn @"Bool::nor"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    items: *model.Value.List,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(eval, pos, countTrue(items) == 0);
+  }
+
+  pub fn @"Bool::nand"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    items: *model.Value.List,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(eval, pos, countTrue(items) != items.content.items.len);
+  }
+
+  pub fn @"Bool::xor"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    self : *model.Value.Enum,
+    other: *model.Value.Enum,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(eval, pos, self.index != other.index);
+  }
+
   pub fn @"Location::name"(
     eval: *nyarna.Evaluator,
     pos : model.Position,
@@ -1684,6 +1739,12 @@ pub const Checker = struct {
     .{"Accessor",        .@"enum"},
     .{"Ast",             .ast},
     .{"Bool",            .@"enum", .boolean},
+    .{"Bool::and",       .builtin},
+    .{"Bool::nand",      .builtin},
+    .{"Bool::nor",       .builtin},
+    .{"Bool::not",       .builtin},
+    .{"Bool::or",        .builtin},
+    .{"Bool::xor",       .builtin},
     .{"Concat",          .prototype},
     .{"Definition",      .definition},
     .{"Dimension",       .prototype},

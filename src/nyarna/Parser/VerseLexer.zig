@@ -49,7 +49,7 @@ pub const Kind = enum {
   /// a quoted text, its decoded content is `stringContent()`.
   string,
   dot, comma, lparen, rparen, lbracket, rbracket, lbrace, rbrace,
-  amp, assign, colon, colon_assign, semicolon, pipe, qmark, bang, caret,
+  amp, ampamp, pipepipe, assign, colon, colon_assign, semicolon, pipe, qmark, bang, caret,
   plus, minus, star, slash, dslash,
   eqeq, neq, lt, gt, lte, gte,
   /// an unescaped newline, followed by `blank_lines` blank lines. Covers
@@ -428,9 +428,9 @@ pub fn next(self: *VerseLexer, expect: Expect) Token {
     ']' => self.single(&tok, .rbracket),
     '{' => self.single(&tok, .lbrace),
     '}' => self.single(&tok, .rbrace),
-    '&' => self.single(&tok, .amp),
+    '&' => self.pair(&tok, .amp, '&', .ampamp),
     ';' => self.single(&tok, .semicolon),
-    '|' => self.single(&tok, .pipe),
+    '|' => self.pair(&tok, .pipe, '|', .pipepipe),
     '?' => self.single(&tok, .qmark),
     '^' => self.single(&tok, .caret),
     '+' => self.single(&tok, .plus),

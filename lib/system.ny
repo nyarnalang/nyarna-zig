@@ -518,6 +518,17 @@ declare(SchemaDef) {
   ]
 }
 
+declare(Bool) {
+  not  = builtin(Bool)[self: Bool]
+  # true if at least one item is true. false for no items.
+  or   = builtin(Bool)[items: List(Bool), {varargs}]
+  # true if all items are true. true for no items.
+  and  = builtin(Bool)[items: List(Bool), {varargs}]
+  nor  = builtin(Bool)[items: List(Bool), {varargs}]
+  nand = builtin(Bool)[items: List(Bool), {varargs}]
+  xor  = builtin(Bool)[self, other: Bool]
+}
+
 declare(Location) {
   name = builtin(Identifier)[this: Location]
   type = builtin(Type)[this: Location]

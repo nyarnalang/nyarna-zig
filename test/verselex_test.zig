@@ -11,6 +11,11 @@ test "Verse lexer numbers" {
   defer resolver.deinit();
   try testing.verseLexTest(&resolver);
 }
+test "Verse lexer boolean operators" {
+  var resolver = try testing.TestDataResolver.init("test/data/verse-lexer-boolean-operators.tml");
+  defer resolver.deinit();
+  try testing.verseLexTest(&resolver);
+}
 test "Verse lexer strings" {
   var resolver = try testing.TestDataResolver.init("test/data/verse-lexer-strings.tml");
   defer resolver.deinit();

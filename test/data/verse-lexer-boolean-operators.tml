@@ -1,0 +1,18 @@
+=== Verse lexer boolean operators
+--- input
+a && b || !c ^ d & e | f
+--- verse-tokens
+3:1[0] identifier "a" ^0
+3:3[2] ampamp
+3:6[5] identifier "b"
+3:8[7] pipepipe
+3:11[10] bang
+3:12[11] identifier "c"
+3:14[13] caret
+3:16[15] identifier "d"
+3:18[17] amp
+3:20[19] identifier "e"
+3:22[21] pipe
+3:24[23] identifier "f"
+3:25[24] newline blank=0
+4:1[25] end_source ^0

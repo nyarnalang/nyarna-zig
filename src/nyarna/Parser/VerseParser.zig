@@ -72,21 +72,24 @@ const Val = struct {
   chain: bool = false,
 };
 
-const OpKind = enum {neg, mul, div, add, sub, cmp, amp};
+const OpKind = enum {neg, not, mul, div, add, sub, cmp, bool_op, amp};
 
 const Op = struct {
   kind: OpKind,
   /// the kind of intrinsic op for `.cmp`.
   cmp : model.Node.IntrinsicOp.Kind = .eq,
+  /// the function of `Bool` for `.bool_op`.
+  func: []const u8 = "",
   pos : model.Position,
 
   /// binding strength, higher binds stronger.
   fn prec(self: Op) u8 {
     return switch (self.kind) {
-      .neg       => 6,
-      .mul, .div => 5,
-      .add, .sub => 4,
-      .cmp       => 3,
+      .neg, .not => 7,
+      .mul, .div => 6,
+      .add, .sub => 5,
+      .cmp       => 4,
+      .bool_op   => 3,
       .amp       => 2,
     };
   }
@@ -360,8 +363,8 @@ fn exprEmpty(self: *VerseParser, f: *const Frame) bool {
 
 fn startsOperand(kind: VerseLexer.Kind) bool {
   return switch (kind) {
-    .number, .string, .identifier, .ns_identifier, .dot, .minus, .lparen,
-    .lbracket, .lbrace => true,
+    .number, .string, .identifier, .ns_identifier, .dot, .minus, .bang,
+    .lparen, .lbracket, .lbrace => true,
     else => false,
   };
 }
@@ -686,6 +689,10 @@ fn operandToken(self: *VerseParser, impl: *Impl, tok: Token) Error!bool {
       try self.ops.append(alloc, .{.kind = .neg, .pos = self.posOf(tok)});
       return true;
     },
+    .bang => {
+      try self.ops.append(alloc, .{.kind = .not, .pos = self.posOf(tok)});
+      return true;
+    },
     .lparen => {
       try self.frames.append(alloc, .{
         .kind = .group, .open = tok, .vals_base = self.vals.items.len,
@@ -805,6 +812,9 @@ fn binaryOp(kind: VerseLexer.Kind, pos: model.Position) ?Op {
     .star  => .{.kind = .mul, .pos = pos},
     .slash => .{.kind = .div, .pos = pos},
     .amp   => .{.kind = .amp, .pos = pos},
+    .ampamp   => .{.kind = .bool_op, .func = "and", .pos = pos},
+    .pipepipe => .{.kind = .bool_op, .func = "or",  .pos = pos},
+    .caret    => .{.kind = .bool_op, .func = "xor", .pos = pos},
     .eqeq  => .{.kind = .cmp, .cmp = .eq,  .pos = pos},
     .neq   => .{.kind = .cmp, .cmp = .neq, .pos = pos},
     .lt    => .{.kind = .cmp, .cmp = .lt,  .pos = pos},
@@ -832,8 +842,8 @@ fn isTerminator(f: *const Frame, tok: Token, operand: bool) bool {
     .newline => !f.inline_mode,
     .lbrace, .pipe => !operand and !f.after_args,
     .colon => !operand and !f.call_open,
-    .plus, .minus, .star, .slash, .amp, .eqeq, .neq, .lt, .gt, .lte, .gte,
-    .dslash => f.postfix_only,
+    .plus, .minus, .star, .slash, .amp, .ampamp, .pipepipe, .caret, .eqeq, .neq,
+    .lt, .gt, .lte, .gte, .dslash => f.postfix_only,
     else => false,
   };
 }
@@ -873,7 +883,8 @@ fn operatorToken(self: *VerseParser, impl: *Impl, tok: Token) Error!bool {
     // there is no operand that the token could continue.
     switch (tok.kind) {
       .dot, .dslash, .lparen, .lbracket, .lbrace, .pipe, .plus, .minus, .star,
-      .slash, .amp, .eqeq, .neq, .lt, .gt, .lte, .gte => {
+      .slash, .amp, .ampamp, .pipepipe, .caret, .eqeq, .neq, .lt, .gt, .lte,
+      .gte => {
         self.unexpected(impl, tok);
         self.expect = .operand;
         return true;
@@ -1029,13 +1040,21 @@ fn reduceTop(self: *VerseParser, impl: *Impl) !void {
       impl, try self.intrinsic(impl, .mult, &.{operand, minus_one}));
     return;
   }
+  if (op.kind == .not) {
+    const operand = self.vals.pop().?.node;
+    try self.pushVal(impl, try self.boolCall(impl, op, "not", &.{operand}));
+    return;
+  }
   const rhs_val = self.vals.pop().?;
   const lhs_val = self.vals.pop().?;
   const rhs = rhs_val.node;
   const lhs = lhs_val.node;
   var res: Val = undefined;
   switch (op.kind) {
-    .neg => unreachable,
+    .neg, .not => unreachable,
+    .bool_op => res = .{
+      .node = try self.boolCall(impl, op, op.func, &.{lhs, rhs}),
+    },
     .amp => {
       if (lhs_val.chain) {
         const old   = lhs.data.concat.items;
@@ -1085,6 +1104,26 @@ fn reduceTop(self: *VerseParser, impl: *Impl) !void {
     .cmp => res = .{.node = try self.intrinsic(impl, op.cmp, &.{lhs, rhs})},
   }
   try self.vals.append(alloc, res);
+}
+
+/// a call of the function `name` in the namespace of `Bool`.
+fn boolCall(
+  self    : *VerseParser,
+  impl    : *Impl,
+  op      : Op,
+  name    : []const u8,
+  operands: []const *model.Node,
+) !*model.Node {
+  _ = self;
+  const intpr = impl.intpr();
+  const args  = try impl.allocator().alloc(
+    model.Node.UnresolvedCall.ProtoArg, operands.len);
+  for (operands, args) |node, *arg| arg.* = .{
+    .kind = .position, .content = node, .had_explicit_block_config = false,
+  };
+  const pos = op.pos.span(operands[0].pos).span(operands[operands.len - 1].pos);
+  return try intpr.typeFuncCall(
+    pos, intpr.ctx.types().system.boolean, name, args);
 }
 
 fn intrinsic(
@@ -1425,6 +1464,8 @@ fn specialChars(kind: VerseLexer.Kind) []const u21 {
     .lbrace    => &.{'{'},
     .rbrace    => &.{'}'},
     .amp       => &.{'&'},
+    .ampamp    => &.{'&', '&'},
+    .pipepipe  => &.{'|', '|'},
     .assign    => &.{'='},
     .colon     => &.{':'},
     .colon_assign => &.{':', '='},

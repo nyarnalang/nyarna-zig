@@ -4173,7 +4173,7 @@ fn reinterpretAs(
 }
 
 /// generates a node calling the function `name` in the namespace of `t`.
-fn typeFuncCall(
+pub fn typeFuncCall(
   self: *Interpreter,
   pos : model.Position,
   t   : model.Type,
