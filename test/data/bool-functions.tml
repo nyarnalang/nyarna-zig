@@ -4,36 +4,15 @@
 \Bool::nor(false, false) \Bool::nand(true, true) \Bool::xor(true, false) \Bool::xor(true, true)
 \verse:
   !true
-\end(verse)
-\verse:
   true && false
-\end(verse)
-\verse:
   true || false
-\end(verse)
-\verse:
   true ^ false
-\end(verse)
-\verse:
   true ^ true
-\end(verse)
-\verse:
   !false && true || false
-\end(verse)
-\verse:
   1 < 2 && 2 < 3
-\end(verse)
-\verse:
   !(1 == 1) || 2 != 3
 \end(verse)
 --- output
 false true false false true
 true false true false
-false
-false
-true
-true
-false
-true
-true
-true
+falsefalsetruetruefalsetruetruetrue

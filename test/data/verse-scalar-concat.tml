@@ -1,0 +1,18 @@
+=== Verse concatenation of enum and numeric values
+--- input
+\declare:
+  Color = \Enum(red, green)
+\end(declare)
+\verse:
+  true
+  !true
+  1 < 2 && true
+  Color.red
+  1 + 2
+  3
+\end(verse)
+\Color(red)\Color(green)
+--- output
+
+truefalsetruered33
+redgreen

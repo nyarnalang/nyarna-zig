@@ -4752,6 +4752,7 @@ pub fn probeType(
         (try self.probeNodeList(con.items, stage, sloppy)) orelse return null;
       if (!inner.isNamed(.poison)) {
         inner = (try self.ctx.types().concat(inner)) orelse blk: {
+          if (isTextCoercibleScalar(inner)) break :blk self.ctx.types().text();
           self.ctx.logger.InvalidInnerConcatType(&.{inner.at(node.pos)});
           break :blk self.ctx.types().poison();
         };
@@ -5190,6 +5191,18 @@ fn typeWithoutSpace(
   };
 }
 
+/// whether values of the type are scalars that can't be concatenated, but
+/// coerce to Text.
+fn isTextCoercibleScalar(t: model.Type) bool {
+  return switch (t) {
+    .named => |named| switch (named.data) {
+      .@"enum", .numeric, .dimension => true,
+      else => false,
+    },
+    .structural => false,
+  };
+}
+
 fn mixIfCompatible(
   self  : *Interpreter,
   target: *model.Type,
@@ -5371,8 +5384,26 @@ pub fn interpretWithTargetScalar(
         }
       }
       const expr = try self.ctx.global().create(model.Expression);
-      const expr_type =
+      var expr_type =
         if (seen_poison) null else try self.ctx.types().concat(inner_type);
+      if (
+        expr_type == null and !seen_poison and isTextCoercibleScalar(inner_type)
+      ) {
+        // enum and numeric values can't be concatenated, but they coerce to
+        // Text, so concatenating them yields Text.
+        const text = self.ctx.types().text();
+        for (exprs) |*item| if (!item.*.expected_type.eql(text)) {
+          const conv = try self.ctx.global().create(model.Expression);
+          conv.* = .{
+            .pos = item.*.pos,
+            .data = .{.conversion = .{.inner = item.*, .target_type = text}},
+            .expected_type = text,
+          };
+          item.* = conv;
+        };
+        inner_type = text;
+        expr_type  = try self.ctx.types().concat(text);
+      }
       if (expr_type) |target_type| {
         if (seen_sequence) {
           for (exprs) |*item| {
