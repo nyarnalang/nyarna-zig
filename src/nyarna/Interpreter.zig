@@ -71,7 +71,8 @@ pub const Stage = struct {
 pub const Namespace = struct {
   index: ?usize,
   data : std.array_hash_map.String(*model.Symbol) = .empty,
-  /// the `{getter}` and `{setter}` of the type whose namespace this is.
+  /// the `{getter}`, `{setter}` and `{invariant}` of the type whose namespace
+  /// this is.
   accessors: Accessors.Pair = .{},
 
   pub fn tryRegister(
@@ -368,8 +369,12 @@ pub fn registerAccessor(
     sym.accessor = .none;
     return;
   }
-  const other = ns.accessors.slot(
-    if (kind == .getter) .setter else .getter).*;
+  const other = switch (kind) {
+    .getter    => ns.accessors.setter,
+    .setter    => ns.accessors.getter,
+    .invariant => null,
+    .none      => unreachable,
+  };
   if (!Accessors.check(self.ctx, t, sym, kind, other, pos)) {
     sym.accessor = .none;
     return;

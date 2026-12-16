@@ -348,8 +348,16 @@ pub const Context = struct {
         seen_error = true;
       };
     }
-    return if (seen_error) null
-    else try self.values.textScalar(pos, t.typedef(), input);
+    if (seen_error) return null;
+    const scalar = try self.values.textScalar(pos, t.typedef(), input);
+    // all conversions to a textual type end up here: literals converted
+    // statically, values coerced at runtime, and constructor calls. The
+    // type's `{invariant}`, if any, is checked for each of them.
+    var eval = self.evaluator();
+    if (try eval.violatesInvariant(scalar.value(), t.typedef(), pos)) {
+      return null;
+    }
+    return scalar;
   }
 
   pub fn unaryTypeVal(

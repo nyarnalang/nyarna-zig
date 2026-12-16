@@ -1,0 +1,45 @@
+=== Invariant
+--- input
+\declare:
+  Range = \Record:
+    lo, hi: \Integer
+  \end(Record)
+  Pair = \Record:
+    range: \Range
+  \end(Record)
+  widen = \func[r: \Range {mut}; by: \Integer]:
+    \r::hi:=(\add(\r::hi, \by))
+  \end(func)
+  shrink = \func[r: \Range {mut}; by: \Integer]:
+    \r::hi:=(\sub(\r::hi, \by))
+  \end(func)
+  # the invariant is only checked once the outermost borrow ends.
+  wobble = \func[r: \Range {mut}]:
+    \shrink(\r, 100)
+    \widen(\r, 100)
+  \end(func)
+\end(declare)
+
+\declare(\Range):
+  check {invariant} = \func[r: \Range]:
+    \if(\r::lo::gt(\r::hi)):
+      lo \r::lo > hi \r::hi
+    \end(if)
+  \end(func)
+\end(declare)
+
+\var[a = \Range(1, 5); p = \Pair(\Range(2, 3))]
+\a::hi,
+\widen(\a, 3)\a::hi,
+\wobble(\a)\a::hi,
+\wobble(\p::range)\p::range::hi,
+\shrink(\p::range, 1)\p::range::hi
+--- output
+
+5,
+8,
+
+8,
+
+3,
+2

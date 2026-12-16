@@ -98,6 +98,7 @@ fn appendValue(
           .merge  = def.merge,
           .getter = def.getter,
           .setter = def.setter,
+          .invariant = def.invariant,
           .public = pdef,
         });
         self.defs[self.count] = def_node;

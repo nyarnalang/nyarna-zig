@@ -1,0 +1,35 @@
+=== Invariant violations
+--- input
+\declare:
+  Range = \Record:
+    lo, hi: \Integer
+  \end(Record)
+  shrink = \func[r: \Range {mut}; by: \Integer]:
+    \r::hi:=(\sub(\r::hi, \by))
+  \end(func)
+  inner = \func[r: \Range {mut}]:
+    \shrink(\r, 100)
+  \end(func)
+\end(declare)
+
+\declare(\Range):
+  check {invariant} = \func[r: \Range]:
+    \if(\r::lo::gt(\r::hi)):
+      lo \r::lo > hi \r::hi
+    \end(if)
+  \end(func)
+\end(declare)
+
+\var[a = \Range(7, 5); b = \Range(1, 5); c = \Range(1, 5)]
+\a::hi
+\shrink(\b, 10)
+\b::hi
+\inner(\c)
+\c::lo
+--- errors:document
+23:10 - 23:22 InvariantViolated
+  msg = lo 7 > hi 5
+25:9 - 25:11 InvariantViolated
+  msg = lo 1 > hi -5
+27:8 - 27:10 InvariantViolated
+  msg = lo 1 > hi -95

@@ -1,0 +1,79 @@
+=== Invariant definition errors
+--- input
+\declare:
+  Dup = \Record:
+    n: \Integer
+  \end(Record)
+  Many = \Record:
+    n: \Integer
+  \end(Record)
+  Mutating = \Record:
+    n: \Integer
+  \end(Record)
+  Wrong = \Record:
+    n: \Integer
+  \end(Record)
+  Count = \Record:
+    n: \Integer
+  \end(Record)
+  Both = \Record:
+    n: \Integer
+  \end(Record)
+  Fine = \Record:
+    n: \Integer
+  \end(Record)
+  free {invariant} = \func[b: \Fine]:
+    \Void()
+  \end(func)
+\end(declare)
+
+\declare(\Dup):
+  one {invariant} = \func[b: \Dup]:
+    \Void()
+  \end(func)
+  two {invariant} = \func[b: \Dup]:
+    \Void()
+  \end(func)
+\end(declare)
+\declare(\Many):
+  many {invariant} = \func[b: \Many; c: \Many]:
+    \Void()
+  \end(func)
+\end(declare)
+\declare(\Mutating):
+  mutating {invariant} = \func[b: \Mutating {mut}]:
+    \Void()
+  \end(func)
+\end(declare)
+\declare(\Wrong):
+  wrong {invariant} = \func[b: \Integer]:
+    \Void()
+  \end(func)
+\end(declare)
+\declare(\Count):
+  number {invariant} = \func[b: \Count]:
+    \Integer(3)
+  \end(func)
+\end(declare)
+\declare(\Both):
+  both {getter, invariant} = \func[b: \Both]:
+    \Void()
+  \end(func)
+\end(declare)
+\declare(\Fine):
+  fine {invariant} = \func[b: \Fine]:
+    \Void()
+  \end(func)
+\end(declare)
+--- errors:document
+25:9 - 25:18 AccessorOutsideType
+34:8 - 34:17 DuplicateAccessor
+  repr = two
+  previous = input(31:3)
+39:9 - 39:18 InvariantParameterCount
+44:32 - 44:50 AccessorWrongThisMutability
+49:29 - 49:40 AccessorWrongThisType
+54:11 - 54:20 InvariantWrongReturnType
+59:17 - 59:26 IncompatibleFlag
+  repr = invariant
+  previous = input(59:9)

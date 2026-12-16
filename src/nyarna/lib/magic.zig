@@ -195,7 +195,7 @@ const Impl = lib.Provider.Wrapper(struct {
     var funcs: std.ArrayList(Types.PrototypeSyms.FuncItem) = .empty;
     var mtypes: std.ArrayList(Types.PrototypeSyms.TypeItem) = .empty;
     var names: std.StringHashMapUnmanaged(model.Position) = .empty;
-    var seen_accessors: [3]?model.Position = @splat(null);
+    var seen_accessors: [4]?model.Position = @splat(null);
     for (decls) |decl| {
       const name = decl.name.content;
       const name_pos = decl.name.node().pos;
@@ -229,20 +229,16 @@ const Impl = lib.Provider.Wrapper(struct {
               intpr, bg.params.resolved.locations),
             .returns    = bg.returns.expr,
             .impl_index = impl_index,
-            .accessor   =
-              if (decl.getter != null) .getter
-              else if (decl.setter != null) .setter
-              else .none,
+            .accessor   = declAccessor(decl),
           });
-          if (decl.getter != null or decl.setter != null) {
-            const acc_kind: model.Symbol.Accessor =
-              if (decl.getter != null) .getter else .setter;
+          if (declAccessor(decl) != .none) {
+            const acc_kind = declAccessor(decl);
+            const acc_pos = decl.getter orelse decl.setter orelse
+              decl.invariant.?;
             if (seen_accessors[@intFromEnum(acc_kind)]) |prev| {
-              intpr.ctx.logger.DuplicateAccessor(
-                name, decl.getter orelse decl.setter.?, prev);
+              intpr.ctx.logger.DuplicateAccessor(name, acc_pos, prev);
               funcs.items[funcs.items.len - 1].accessor = .none;
-            } else seen_accessors[@intFromEnum(acc_kind)] =
-              decl.getter orelse decl.setter.?;
+            } else seen_accessors[@intFromEnum(acc_kind)] = acc_pos;
           }
         } else {
           _ = try intpr.tryInterpretBuiltin(bg, .{.kind = .final});
@@ -283,6 +279,13 @@ const Impl = lib.Provider.Wrapper(struct {
     return (try intpr.node_gen.builtinType(pos, kind)).node();
   }
 });
+
+fn declAccessor(decl: *const model.Node.Definition) model.Symbol.Accessor {
+  return if (decl.getter != null) .getter
+  else if (decl.setter != null) .setter
+  else if (decl.invariant != null) .invariant
+  else .none;
+}
 
 /// the name of a symbol declared via \protosyms, as globally allocated value.
 fn symbolName(

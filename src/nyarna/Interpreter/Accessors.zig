@@ -1,7 +1,9 @@
-//! Checks for definitions flagged `{getter}` or `{setter}`, see
+//! Checks for definitions flagged `{getter}`, `{setter}` or `{invariant}`, see
 //! `nyarna-spec/mutation-spec.md`. Each type namespace holds at most one of
 //! each. They are used for indexing: `\a[1]` calls the getter, and `\a[1]:=(x)`
-//! or passing `\a[1]` to a `{mut}` parameter use the setter.
+//! or passing `\a[1]` to a `{mut}` parameter use the setter. The invariant is
+//! not used for indexing: it is called to validate values of the type, see
+//! `Evaluator.checkInvariant`.
 
 const nyarna = @import("../../nyarna.zig");
 
@@ -13,11 +15,15 @@ pub const Kind = model.Symbol.Accessor;
 pub const Pair = struct {
   getter: ?*model.Symbol = null,
   setter: ?*model.Symbol = null,
+  /// takes a value of the type and returns Optional(Text), which is void if
+  /// the value is valid and a description of the violation otherwise.
+  invariant: ?*model.Symbol = null,
 
   pub fn slot(self: *Pair, kind: Kind) *?*model.Symbol {
     return switch (kind) {
       .getter => &self.getter,
       .setter => &self.setter,
+      .invariant => &self.invariant,
       .none   => unreachable,
     };
   }
@@ -41,6 +47,43 @@ pub fn check(
     return false;
   }
   const params = sym.data.func.sig().parameters;
+  if (kind == .invariant) {
+    if (params.len != 1) {
+      ctx.logger.InvariantParameterCount(pos);
+      return false;
+    }
+    if (!params[0].spec.t.eql(t)) {
+      ctx.logger.AccessorWrongThisType(params[0].pos);
+      return false;
+    }
+    if (params[0].capture == .mut) {
+      ctx.logger.AccessorWrongThisMutability(params[0].pos);
+      return false;
+    }
+    // the result is void if the value is valid, else text that describes the
+    // violation. Literal text, i.e. the result of a function body that is plain
+    // text, is fine, too.
+    const returns = sym.data.func.sig().returns;
+    const inner = switch (returns) {
+      .structural => |struc| switch (struc.*) {
+        .optional => |opt| opt.inner,
+        else      => returns,
+      },
+      .named => returns,
+    };
+    const ok = switch (inner) {
+      .named => |named| switch (named.data) {
+        .textual, .literal, .space, .void, .poison => true,
+        else => false,
+      },
+      .structural => false,
+    };
+    if (!ok) {
+      ctx.logger.InvariantWrongReturnType(pos);
+      return false;
+    }
+    return true;
+  }
   const is_setter = kind == .setter;
   if (params.len < @as(usize, if (is_setter) 2 else 1)) {
     ctx.logger.AccessorMissingParameters(pos);

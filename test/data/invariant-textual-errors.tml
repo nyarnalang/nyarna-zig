@@ -1,0 +1,29 @@
+=== Invariant violations of textual type
+--- input
+\declare:
+  Code = \Textual(cats=Lu)
+  Holder = \Record:
+    code: \Code
+  \end(Record)
+  take = \func[c: \Code]:
+    got \c
+  \end(func)
+\end(declare)
+\declare(\Code):
+  check {invariant} = \func[c: \Code]:
+    \if(\c::eq(ABC)):
+      ABC is reserved
+    \end(if)
+  \end(func)
+\end(declare)
+\take(ABC)
+\Code(ABC)
+\var[h = \Holder(ABC)]
+\var[c: \Code = ABC]
+--- errors:expr
+19:7 - 19:10 InvariantViolated
+  msg = ABC is reserved
+21:18 - 21:21 InvariantViolated
+  msg = ABC is reserved
+22:17 - 22:20 InvariantViolated
+  msg = ABC is reserved

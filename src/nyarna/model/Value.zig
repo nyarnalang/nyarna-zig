@@ -69,9 +69,11 @@ pub const Definition = struct {
     @"type": model.Type,
   },
   merge: ?model.Position = null,
-  /// position of the `{getter}` / `{setter}` flag, see Node.Definition.
-  getter: ?model.Position = null,
-  setter: ?model.Position = null,
+  /// position of the `{getter}` / `{setter}` / `{invariant}` flag, see
+  /// Node.Definition.
+  getter   : ?model.Position = null,
+  setter   : ?model.Position = null,
+  invariant: ?model.Position = null,
 
   pub fn value(self: *@This()) *Value {
     return Value.parent(self);
@@ -426,6 +428,15 @@ pub fn eachChild(
     },
     else => {},
   }
+}
+
+/// replaces the value with poison, in place. Used if the value has been found
+/// to violate the invariant of its type: everything that holds the value will
+/// see poison. The value must not be shared, so that no holder expects it to be
+/// unchanged.
+pub fn replaceWithPoison(self: *Value) void {
+  if (self.isMutable() and self.refs > 0) self.releaseChildren();
+  self.data = .poison;
 }
 
 fn releaseChildren(self: *Value) void {

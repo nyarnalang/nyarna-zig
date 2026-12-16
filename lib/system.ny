@@ -270,7 +270,7 @@ declare {
   mapOf = keyword[items: List(Ast), {varargs}]
 
   Bool = Enum(.false, .true)
-  Accessor = Enum(.none, .getter, .setter)
+  Accessor = Enum(.none, .getter, .setter, .invariant)
   RoundingPolicy = Enum(
     .floor, .ceil, .halfUp, .halfDown, .halfEven, .zero, .error
   )

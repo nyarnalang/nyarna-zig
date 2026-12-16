@@ -59,6 +59,7 @@ pub const Types = lib.Provider.Wrapper(struct {
     switch (accessor.index) {
       1 => def_val.getter = accessor.value().origin,
       2 => def_val.setter = accessor.value().origin,
+      3 => def_val.invariant = accessor.value().origin,
       else => {},
     }
     return intpr.genValueNode(def_val.value());

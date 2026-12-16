@@ -130,6 +130,7 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         .merge   = def.merge,
         .getter  = def.getter,
         .setter  = def.setter,
+        .invariant = def.invariant,
       })
     ).node(),
     .expression => |expr| blk: {

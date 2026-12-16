@@ -119,11 +119,13 @@ pub const Definition = struct {
   content: *Node,
   /// position of `|=` if any.
   merge: ?model.Position,
-  /// position of the `{getter}` or `{setter}` flag, if given. At most one of
-  /// them may be given. They declare the definition as accessor for indexing
-  /// into the type whose namespace it is declared in.
-  getter: ?model.Position = null,
-  setter: ?model.Position = null,
+  /// position of the `{getter}`, `{setter}` or `{invariant}` flag, if given. At
+  /// most one of them may be given. The first two declare the definition as
+  /// accessor for indexing into the type whose namespace it is declared in,
+  /// the latter as the invariant check of that type.
+  getter   : ?model.Position = null,
+  setter   : ?model.Position = null,
+  invariant: ?model.Position = null,
   /// initially false, may be set to true during \declare processing
   public: bool,
 

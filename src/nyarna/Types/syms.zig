@@ -25,7 +25,8 @@ pub const PrototypeSyms = struct {
     /// expression that returns a type, may reference prototype variables.
     returns   : *model.Expression,
     impl_index: usize,
-    /// whether this function is the `{getter}` or `{setter}` of the instances.
+    /// whether this function is the `{getter}`, `{setter}` or `{invariant}` of
+    /// the instances.
     accessor  : model.Symbol.Accessor = .none,
   };
   /// a type that exists in the namespace of every instance of the prototype.
@@ -297,6 +298,10 @@ pub const InstanceSyms = struct {
     if (ret.setter) |sym| {
       if (!Accessors.check(
         ctx, t, sym, .setter, ret.getter, sym.defined_at)) ret.setter = null;
+    }
+    if (ret.invariant) |sym| {
+      if (!Accessors.check(
+        ctx, t, sym, .invariant, null, sym.defined_at)) ret.invariant = null;
     }
     self.accessor_syms = ret;
     return ret;

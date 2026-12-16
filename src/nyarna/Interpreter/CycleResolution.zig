@@ -1036,8 +1036,8 @@ pub fn execute(self: *CycleResolution) !void {
   try self.registerAccessors(ns_data);
 }
 
-/// registers the definitions flagged `{getter}` or `{setter}` as accessors of
-/// the type whose namespace is declared.
+/// registers the definitions flagged `{getter}`, `{setter}` or `{invariant}` as
+/// accessors of the type whose namespace is declared.
 fn registerAccessors(
   self   : *CycleResolution,
   ns_data: *Interpreter.Namespace,
@@ -1045,8 +1045,8 @@ fn registerAccessors(
   for (self.defs) |def| {
     const kind: model.Symbol.Accessor =
       if (def.getter != null) .getter else if (def.setter != null) .setter
-      else continue;
-    const pos = def.getter orelse def.setter.?;
+      else if (def.invariant != null) .invariant else continue;
+    const pos = def.getter orelse def.setter orelse def.invariant.?;
     const t = switch (self.in) {
       .t  => |t| t,
       .ns => {

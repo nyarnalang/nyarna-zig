@@ -71,6 +71,7 @@ pub const SymbolDefs = struct {
   mut    : ?model.Position = null,
   getter : ?model.Position = null,
   setter : ?model.Position = null,
+  invariant: ?model.Position = null,
   header : ?*model.Value.BlockHeader = null,
   @"type": ?*model.Node = null,
   expr   : ?*model.Node = null,
@@ -166,6 +167,7 @@ pub const SymbolDefs = struct {
     l.mut     = null;
     l.getter  = null;
     l.setter  = null;
+    l.invariant = null;
     l.header  = null;
     l.@"type" = null;
     l.expr    = null;
@@ -532,6 +534,7 @@ pub const SymbolDefs = struct {
             std.hash.Adler32.hash("varmap")  => &self.varmap,
             std.hash.Adler32.hash("getter")  => &self.getter,
             std.hash.Adler32.hash("setter")  => &self.setter,
+            std.hash.Adler32.hash("invariant") => &self.invariant,
             else => {
               self.logger().UnknownFlag(pos, id);
               return .none;
@@ -1100,7 +1103,7 @@ pub const SymbolDefs = struct {
     for (self.names.items) |name| {
       const node = try switch (self.variant) {
         .locs => blk: {
-          inline for (.{"getter", "setter"}) |item| {
+          inline for (.{"getter", "setter", "invariant"}) |item| {
             if (@field(self, item)) |p| self.logger().NonLocationFlag(p);
           }
           break :blk self.genLineNode(
@@ -1116,13 +1119,20 @@ pub const SymbolDefs = struct {
           if (self.header) |bh| {
             self.logger().BlockHeaderNotAllowedForDefinition(bh.value().origin);
           }
-          if (self.getter) |gpos| if (self.setter) |spos| {
-            self.logger().IncompatibleFlag("setter", spos, gpos);
-            self.setter = null;
-          };
+          // at most one of the accessor flags may be given.
+          var first_accessor: ?model.Position = null;
+          inline for (.{"getter", "setter", "invariant"}) |item| {
+            if (@field(self, item)) |p| {
+              if (first_accessor) |fpos| {
+                self.logger().IncompatibleFlag(item, p, fpos);
+                @field(self, item) = null;
+              } else first_accessor = p;
+            }
+          }
           break :blk self.genLineNode(
             name, line_pos, "definition", "content", null,
-            &[_][]const u8{"merge", "getter", "setter"}, &[_][]const u8{});
+            &[_][]const u8{"merge", "getter", "setter", "invariant"},
+            &[_][]const u8{});
         },
       };
       try self.produced.append(self.intpr.allocator(), node);

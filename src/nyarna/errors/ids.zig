@@ -33,6 +33,7 @@ pub const GenericParserError = enum {
   NoGetter, NoSetter, OddNumberOfMapItems, UnboundEnumLiteral, ExpectedEnumLiteral, MutArgumentNotAPlace, AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
   AccessorWrongThisType, AccessorWrongThisMutability,
   AccessorParametersMismatch, AccessorValueTypeMismatch,
+  InvariantParameterCount, InvariantWrongReturnType,
   NonDefinitionFlag, BlockHeaderNotAllowedForDefinition, MissingSymbolName,
   MissingSymbolType, MissingSymbolEntity, PrefixedSymbolMustBeCalled,
   AstNodeInNonKeyword, CannotResolveImmediately, InvalidLvalue, CantBeCalled,
@@ -231,7 +232,7 @@ pub const ConstructionError = enum {
 
 pub const RuntimeError = enum {
   IndexError, NodePrematurelyProcessed, MismatchedListLengths, InvalidEmptyArg,
-  RoundingNecessary, DivisionByZero,
+  RoundingNecessary, DivisionByZero, InvariantViolated,
 };
 
 pub const SystemNyError = enum {

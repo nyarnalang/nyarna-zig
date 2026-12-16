@@ -131,6 +131,9 @@ pub const Borrowed = struct {
   };
 
   values: std.ArrayList(*model.Value) = .empty,
+  /// position of the argument of the `{mut}` parameter, at which violations of
+  /// invariants are reported.
+  arg_pos: ?model.Position = null,
   steps : std.ArrayList(Step) = .empty,
   /// index arguments, which are released at the end.
   owned : std.ArrayList(*model.Value) = .empty,
@@ -149,6 +152,7 @@ pub const Borrowed = struct {
       i -= 1;
       try eval.applySetter(self, self.steps.items[i]);
     }
+    try eval.endBorrows(self);
   }
 
   /// ends the borrows and releases everything.
@@ -163,6 +167,67 @@ pub const Borrowed = struct {
     if (self.arena) |*arena| arena.deinit();
   }
 };
+
+/// ends the borrows of the call, innermost value first. A value whose `borrowed`
+/// counter reaches 0 while it is still alive is checked against the
+/// `{invariant}` of its type, if any. If it is violated, the value is replaced
+/// with poison. Borrows that have been ended are removed from `borrowed`, so
+/// that `release()` doesn't end them again.
+fn endBorrows(self: *Evaluator, borrowed: *Borrowed) nyarna.Error!void {
+  while (borrowed.values.pop()) |val| {
+    val.unborrow();
+    if (!val.isMutable() or val.borrowed > 0 or val.refs == 0) continue;
+    const t = try self.ctx.types().valueType(val);
+    if (
+      try self.violatesInvariant(val, t, borrowed.arg_pos orelse val.origin)
+    ) val.replaceWithPoison();
+  }
+}
+
+/// calls the `{invariant}` of the type `t` with the given value, if the type
+/// has one. If the invariant is violated (i.e. it does not return void), logs
+/// a runtime error with the returned text and returns true.
+pub fn violatesInvariant(
+  self: *Evaluator,
+  val : *model.Value,
+  t   : model.Type,
+  pos : model.Position,
+) nyarna.Error!bool {
+  if (val.data == .poison) return false;
+  const pair = try self.ctx.types().accessorsOf(self.ctx, t);
+  const sym = pair.invariant orelse return false;
+  var borrowed = Borrowed{};
+  defer borrowed.release(self);
+  const res = try self.callWithValues(&borrowed, sym.data.func, &.{val});
+  defer res.release();
+  switch (res.data) {
+    .text => |*txt| {
+      self.ctx.logger.InvariantViolated(pos, txt.content);
+      return true;
+    },
+    // errors inside of the invariant have already been logged.
+    .void, .poison => return false,
+    else => unreachable,
+  }
+}
+
+/// the result of a constructor call is checked against the type's
+/// `{invariant}`. A violating value is replaced by poison.
+fn checkConstructed(
+  self    : *Evaluator,
+  impl_ctx: anytype,
+  val     : RetTypeForCtx(@TypeOf(impl_ctx)),
+  t       : model.Type,
+  pos     : model.Position,
+) nyarna.Error!RetTypeForCtx(@TypeOf(impl_ctx)) {
+  if (@TypeOf(impl_ctx) != *Evaluator) return val;
+  // values of textual types are checked when they are created, see
+  // `Context.textFromString`.
+  if (t == .named and t.named.data == .textual) return val;
+  if (!(try self.violatesInvariant(val, t, pos))) return val;
+  val.release();
+  return try self.ctx.values.poison(pos);
+}
 
 /// calls the given function with the given values as arguments. Returns the
 /// owned result.
@@ -285,6 +350,7 @@ fn bindMutArgument(
   borrowed: *Borrowed,
 ) !*model.Value {
   const alloc = self.ctx.data.backing_allocator;
+  borrowed.arg_pos = expr.pos;
   if (!isChain(expr)) return try self.bindTemporary(expr, borrowed);
 
   // determine the chain. This does not change anything. The part of the chain
@@ -610,16 +676,20 @@ fn evalCall(
               }
               ret.value().retain();
               try borrowed.finish(self);
-              return ret.value();
+              return try self.checkConstructed(
+                impl_ctx, ret.value(), tv.t, call.expr().pos);
             } else return poison(impl_ctx, call.expr().pos);
           },
           else => {},
         },
         else => {},
       } else unreachable;
-      return self.callConstructor(
-        impl_ctx, call.expr().pos, call.exprs,
-        try self.ctx.types().typeConstructor(tv.t), tv.t);
+      return try self.checkConstructed(
+        impl_ctx,
+        try self.callConstructor(
+          impl_ctx, call.expr().pos, call.exprs,
+          try self.ctx.types().typeConstructor(tv.t), tv.t),
+        tv.t, call.expr().pos);
     },
     .poison => return switch (@TypeOf(impl_ctx)) {
       *Evaluator => self.ctx.values.poison(call.expr().pos),
@@ -881,6 +951,7 @@ fn evalAccess(
 ) nyarna.Error!*model.Value {
   var cur = try self.evaluate(access.subject);
   defer cur.release();
+  if (cur.data == .poison) return cur;
   const res = try self.walkPath(&cur, access.path, false, null);
   // the result is owned. The subject is released only afterwards since it may
   // be the only holder of the result.
@@ -1732,6 +1803,9 @@ fn evalVarRetr(
   retr: *model.Expression.VarRetrieval,
 ) nyarna.Error!*model.Value {
   const ret = retr.variable.curPtr().*;
+  // a variable may hold poison, e.g. after its value violated an invariant.
+  // The error has been logged already.
+  if (ret.data == .poison) return ret;
   const v_type = try self.ctx.types().valueType(ret);
   if (
     !self.ctx.types().lesserEqual(v_type, retr.variable.spec.t) and
