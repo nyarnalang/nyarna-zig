@@ -1,0 +1,81 @@
+=== Match Coverage And Reachability Errors
+--- input
+\declare:
+  A = \Record:
+    a: \Text
+  \end(Record)
+
+  B = \Record(\A):
+    b: \Text
+  \end(Record)
+
+  other = \Record:
+    o: \Text
+  \end(Record)
+
+  f1 = \func[x: \Intersection(\A, \other)]:
+    \match(\x):
+    :(\A):|\v|
+      A
+    \end(match)
+  \end(func)
+
+  f2 = \func[x: \A]:
+    \match(\x):
+    :(\A):|\v|
+      A
+    :(\other):|\v|
+      other
+    \end(match)
+  \end(func)
+
+  f3 = \func[x: \Intersection(\Text, \A)]:
+    \match(\x):
+    :(\A):|\v|
+      A
+    \end(match)
+  \end(func)
+
+  f4 = \func[x: \A]:
+    \match(\x):
+    :(\A):|\v|
+      A
+    :(\Text):|\v|
+      text
+    \end(match)
+  \end(func)
+
+  third = \Record:
+    t: \Text
+  \end(Record)
+
+  f5 = \func[x: \Intersection(\other, \third)]:
+    \match(\x):
+    :(\A):|\v|
+      A
+    :(\B):|\v|
+      B
+    :(\Text):|\v|
+      text
+    \end(match)
+  \end(func)
+\end(declare)
+--- errors:expr
+17:5 - 20:16 UncoveredMatchType
+  main = other
+27:7 - 27:13 UnreachableMatchBranch
+  main = other
+33:5 - 36:16 UncoveredMatchType
+  main = Text
+43:7 - 43:12 UnreachableMatchBranch
+  main = Text
+54:7 - 54:9 UnreachableMatchBranch
+  main = A
+56:7 - 56:9 UnreachableMatchBranch
+  main = B
+53:5 - 60:16 UncoveredMatchType
+  main = other
+53:5 - 60:16 UncoveredMatchType
+  main = third
+58:7 - 58:12 UnreachableMatchBranch
+  main = Text

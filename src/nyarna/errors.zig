@@ -483,6 +483,15 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .InvalidMatchType => {
           self.renderError("invalid match type: {f}", .{main});
         },
+        .UnreachableMatchBranch => {
+          self.renderError(
+            "unreachable match branch for type {f}: the subject has no " ++
+            "value of this type", .{main});
+        },
+        .UncoveredMatchType => {
+          self.renderError(
+            "no match branch accepts values of type {f}", .{main});
+        },
         .NotCallable => {
           self.renderError("expression of type {f} is not callable", .{main});
         },

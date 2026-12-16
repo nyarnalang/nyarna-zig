@@ -287,6 +287,14 @@ pub const Record = struct {
   first_own  : usize,
   abstract   : bool,
 
+  /// true if `self` is `other` or has `other` embedded (directly or
+  /// transitively). Values of `self` can be used where `other` is expected.
+  pub fn isOrEmbeds(self: *const @This(), other: *const @This()) bool {
+    if (self == other) return true;
+    for (self.embeds) |embed| if (embed.t == other) return true;
+    return false;
+  }
+
   pub fn pos(self: *@This()) Position {
     return Named.pos(self);
   }

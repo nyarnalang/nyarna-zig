@@ -1,0 +1,24 @@
+=== Embedded Record Assigned To Embed Location
+--- input
+\declare:
+  Base = \Record:
+    a: \Text
+  \end(Record)
+
+  Ext = \Record(\Base):
+    b: \Text
+  \end(Record)
+
+  getA = \func[x: \Base]:
+    \x::a
+  \end(func)
+\end(declare)
+
+\var:
+  e = \Ext(one, two)
+  b: \Base = \e
+\end(var)
+
+\b::a \getA(\e)
+--- output
+one one

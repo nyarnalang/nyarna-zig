@@ -199,6 +199,11 @@ pub const TypeError = enum {
    MultipleScalarTypes,
    /// gives one type.
    InvalidMatchType,
+   /// gives one type: a match branch that can never be selected since the
+   /// subject has no value of that type.
+   UnreachableMatchBranch,
+   /// gives one type: a type the subject may have that no match branch accepts.
+   UncoveredMatchType,
    /// gives one type.
    NotCallable,
    /// gives one type.

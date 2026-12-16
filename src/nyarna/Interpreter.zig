@@ -2235,6 +2235,17 @@ fn tryInterpretMatch(
     .unfinished => return null,
     else        => {}
   }
+  const subject_type =
+    (try self.probeType(match.subject, stage, false)) orelse return null;
+  if (!try builder.checkSubject(subject_type)) {
+    const expr = try self.ctx.global().create(model.Expression);
+    expr.* = .{
+      .pos = match.node().pos,
+      .data = .poison,
+      .expected_type = self.ctx.types().poison(),
+    };
+    return expr;
+  }
   if (
     try self.associate(
       match.subject,
@@ -3414,10 +3425,11 @@ fn tryGenRecord(
           if (nres.found_existing) {
             self.ctx.logger.DuplicateSymbolName(
               param.name, param.pos, nres.value_ptr.*);
-          } else {
-            try b.pushParam(param);
-            nres.value_ptr.* = param.pos;
-          }
+          } else nres.value_ptr.* = param.pos;
+          // the parameter is pushed even if its name is a duplicate: the
+          // signature's size and the callable's position in the type lattice
+          // (`finder`) are based on all parameters. The error has been logged.
+          try b.pushParam(param);
         }
       }
       for (res.locations) |*loc| switch (loc.*) {
@@ -3430,17 +3442,21 @@ fn tryGenRecord(
             if (names.get(lval.name.content)) |pos| {
               self.ctx.logger.DuplicateSymbolName(
                 lval.name.content, lval.value().origin, pos);
-            } else try b.push(lval);
+            }
+            try b.push(lval);
             // no need to push the name name into names because duplicate names
             // within locations have already been accounted for.
           },
           .poison => {},
           else => unreachable,
         },
-        .value => |lval| if (names.get(lval.name.content)) |pos| {
-          self.ctx.logger.DuplicateSymbolName(
-            lval.name.content, lval.value().origin, pos);
-        } else try b.push(lval),
+        .value => |lval| {
+          if (names.get(lval.name.content)) |pos| {
+            self.ctx.logger.DuplicateSymbolName(
+              lval.name.content, lval.value().origin, pos);
+          }
+          try b.push(lval);
+        },
         .poison => {},
       };
       const builder_res = b.finish();

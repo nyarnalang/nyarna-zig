@@ -1,0 +1,40 @@
+=== Match Selects Most Specific Branch Of Embedding Chain
+--- input
+\declare:
+  A = \Record:
+    a: \Text
+  \end(Record)
+
+  B = \Record(\A):
+    b: \Text
+  \end(Record)
+
+  C = \Record(\B):
+    c: \Text
+  \end(Record)
+
+  other = \Record:
+    o: \Text
+  \end(Record)
+
+  which = \func[x: \Intersection(\A, \other)]:
+    \match(\x):
+    :(\A):|\v|
+      A \v::a
+    :(\B):|\v|
+      B \v::b
+    :(\other):|\v|
+      other \v::o
+    \end(match)
+  \end(func)
+\end(declare)
+
+\which(\A(1))
+\which(\B(1, 2))
+\which(\C(1, 2, 3))
+\which(\other(4))
+--- output
+A 1
+B 2
+B 2
+other 4

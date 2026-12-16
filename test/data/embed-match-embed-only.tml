@@ -1,0 +1,22 @@
+=== Embedded Record Match Without Original Case
+--- input
+\declare:
+  Base = \Record:
+    a: \Text
+  \end(Record)
+
+  Ext = \Record(\Base):
+    b: \Text
+  \end(Record)
+
+  which = \func[x: \Base]:
+    \match(\x):
+    :(\Base):|\v|
+      Base \v::a
+    \end(match)
+  \end(func)
+\end(declare)
+
+\which(\Ext(one, two))
+--- output
+Base one

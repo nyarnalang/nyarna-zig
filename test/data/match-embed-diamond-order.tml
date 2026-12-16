@@ -1,0 +1,28 @@
+=== Match Of Unrelated Embeds Uses Embed Order
+--- input
+\declare:
+  A = \Record:
+    a: \Text
+  \end(Record)
+
+  B = \Record:
+    b: \Text
+  \end(Record)
+
+  D = \Record(\B, \A):
+    d: \Text
+  \end(Record)
+
+  which = \func[x: \Intersection(\A, \B)]:
+    \match(\x):
+    :(\A):|\v|
+      A \v::a
+    :(\B):|\v|
+      B \v::b
+    \end(match)
+  \end(func)
+\end(declare)
+
+\which(\D(1, 2, 3))
+--- output
+B 1

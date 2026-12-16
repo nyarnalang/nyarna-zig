@@ -1,0 +1,39 @@
+=== Embedded Record Diamond
+--- input
+\declare:
+  A = \Record:
+    a: \Text
+  \end(Record)
+
+  B = \Record(\A):
+    b: \Text
+  \end(Record)
+
+  C = \Record(\A):
+    c: \Text
+  \end(Record)
+
+  D = \Record(\B, \C):
+    d: \Text
+  \end(Record)
+
+  getA = \func[x: \A]:
+    \x::a
+  \end(func)
+  getB = \func[x: \B]:
+    \x::a \x::b
+  \end(func)
+  getC = \func[x: \C]:
+    \x::a \x::c
+  \end(func)
+\end(declare)
+
+\var:
+  v = \D(one, two, three, four)
+\end(var)
+
+\v::a \v::b \v::c \v::d
+\getA(\v) | \getB(\v) | \getC(\v)
+--- output
+one two three four
+one | one two | one three

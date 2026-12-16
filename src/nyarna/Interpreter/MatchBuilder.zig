@@ -57,6 +57,116 @@ pub fn push(
   }
 }
 
+fn posLess(a: model.Position, b: model.Position) bool {
+  if (a.source != b.source) {
+    return std.mem.order(u8, a.source.name, b.source.name) == .lt;
+  }
+  return a.start.byte_offset < b.start.byte_offset;
+}
+
+fn branchLess(_: void, a: model.SpecType, b: model.SpecType) bool {
+  return posLess(a.pos, b.pos);
+}
+
+fn recordLess(_: void, a: model.Type, b: model.Type) bool {
+  return posLess(a.named.at, b.named.at);
+}
+
+/// checks the branches against the type of the subject. Every value the
+/// subject may have must be accepted by a branch, and every branch must be
+/// able to receive a value. Returns false (after logging errors) if not.
+///
+/// The scalar type of the subject, if any, must be exactly the scalar type of
+/// the branches. A record is accepted by a branch for a record it embeds. If
+/// the subject's type is not a record, scalar or intersection of these (or not
+/// yet known), nothing is checked here: type association reports it.
+///
+/// Errors are reported ordered by position (the order of cases in the hash map
+/// and of types in an intersection depends on addresses), so that the output
+/// is reproducible.
+pub fn checkSubject(
+  self   : *@This(),
+  subject: model.Type,
+) std.mem.Allocator.Error!bool {
+  var scalar: ?model.Type = null;
+  var records: []const model.Type = &.{};
+  switch (subject) {
+    .structural => |strct| switch (strct.*) {
+      .intersection => |*inter| {
+        scalar  = inter.scalar;
+        records = inter.types;
+      },
+      else => return true,
+    },
+    .named => |named| switch (named.data) {
+      .record => records = @as([*]const model.Type, @ptrCast(&subject))[0..1],
+      .textual => scalar = subject,
+      else => return true,
+    },
+  }
+  const alloc = self.intpr.allocator();
+  const sorted_records = try alloc.dupe(model.Type, records);
+  defer alloc.free(sorted_records);
+  std.mem.sort(model.Type, sorted_records, {}, recordLess);
+  records = sorted_records;
+  const branches = try alloc.alloc(model.SpecType, self.match.cases.count());
+  defer alloc.free(branches);
+  {
+    var keys = self.match.cases.keyIterator();
+    var i: usize = 0;
+    while (keys.next()) |key| : (i += 1) branches[i] = key.*;
+  }
+  std.mem.sort(model.SpecType, branches, {}, branchLess);
+
+  var ok = true;
+  var branch_scalar: ?model.SpecType = null;
+  for (branches) |branch| {
+    if (!branch.t.isNamed(.record)) {
+      branch_scalar = branch;
+      continue;
+    }
+    const brec = &branch.t.named.data.record;
+    const reachable = for (records) |r| {
+      const rrec = &r.named.data.record;
+      if (rrec.isOrEmbeds(brec) or brec.isOrEmbeds(rrec)) break true;
+    } else false;
+    if (!reachable) {
+      self.intpr.ctx.logger.UnreachableMatchBranch(&.{branch});
+      ok = false;
+    }
+  }
+  for (records) |r| {
+    const rrec = &r.named.data.record;
+    var covered = false;
+    for (branches) |key| {
+      if (
+        key.t.isNamed(.record) and
+        rrec.isOrEmbeds(&key.t.named.data.record)
+      ) {
+        covered = true;
+        break;
+      }
+    }
+    if (!covered) {
+      self.intpr.ctx.logger.UncoveredMatchType(&.{r.at(self.match.expr().pos)});
+      ok = false;
+    }
+  }
+  if (scalar) |s| {
+    if (branch_scalar == null or !branch_scalar.?.t.eql(s)) {
+      self.intpr.ctx.logger.UncoveredMatchType(&.{s.at(self.match.expr().pos)});
+      ok = false;
+    }
+  }
+  if (branch_scalar) |bs| {
+    if (scalar == null or !bs.t.eql(scalar.?)) {
+      self.intpr.ctx.logger.UnreachableMatchBranch(&.{bs});
+      ok = false;
+    }
+  }
+  return ok;
+}
+
 pub fn finalize(
   self: *@This(),
   subject: *model.Expression,

@@ -1502,6 +1502,13 @@ pub fn expectedType(
           if (self.lesserEqual(actual, scalar_type)) break :blk scalar_type;
         for (inter.types) |cur|
           if (self.lesserEqual(actual, cur)) break :blk cur;
+        // a record that embeds one of the intersection's records.
+        if (actual.isNamed(.record)) for (inter.types) |cur| {
+          if (cur.isNamed(.record) and
+              actual.named.data.record.isOrEmbeds(&cur.named.data.record)) {
+            break :blk cur;
+          }
+        };
         // type checking ensures we'll never end up here.
         unreachable;
       },
@@ -1558,7 +1565,15 @@ fn innerConvertible(
           } else false,
           else => false,
         },
-        .structural => false,
+        // a record can be converted to an intersection if it is, or embeds,
+        // one of the intersection's records.
+        .structural => |to_struc| switch (to_struc.*) {
+          .intersection => |*inter| for (inter.types) |t| {
+            if (t.isNamed(.record) and
+                from_rec.isOrEmbeds(&t.named.data.record)) break true;
+          } else false,
+          else => false,
+        },
       },
       .schema_def => return to.isNamed(.schema),
       .space => to.isStruc(.concat) or to.isStruc(.sequence),
@@ -1591,7 +1606,7 @@ fn innerConvertible(
          ) else true
       ) and (
         for (int.types) |t| {
-          if (!self.lesserEqual(t, to)) break false;
+          if (!self.innerConvertible(t, to, false)) break false;
         } else true
       ),
       .optional => |*opt| (

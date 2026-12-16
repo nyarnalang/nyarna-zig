@@ -1135,7 +1135,9 @@ fn doConvert(
         }
         return ret.value();
       },
-      .intersection => unreachable,
+      // a record that embeds one of the intersection's records. The value
+      // stays unchanged so that the original is available later.
+      .intersection => return value,
       .list         => |*lst| {
         const ret = try self.ctx.values.list(value.origin, lst);
         for (value.data.list.content.items) |item| {
@@ -1498,6 +1500,41 @@ fn evalMap(
   }
 }
 
+/// selects the branch of a match for a value of the given type.
+///
+/// An exact match is always the most specific. Otherwise, if the type is a
+/// record, the candidates are the branches for records it embeds. Of these,
+/// those that embed another candidate are less specific and dropped. If more
+/// than one remains (the embedding record embeds unrelated records that have
+/// branches), the first in the embedding record's embed list wins. Scalar
+/// values select the match's only scalar branch since scalar subtypes are not
+/// accepted by the static check.
+fn findMatchCase(
+  match : *model.Expression.Match,
+  s_type: model.Type,
+) ?*model.Expression.Match.Body {
+  if (match.cases.getPtr(s_type.predef())) |case| return case;
+  if (s_type.isNamed(.record)) {
+    const rec = &s_type.named.data.record;
+    for (rec.embeds) |cand| {
+      const case = match.cases.getPtr(
+        cand.t.typedef().predef()) orelse continue;
+      const minimal = for (rec.embeds) |other| {
+        if (other.t != cand.t and
+            match.cases.contains(other.t.typedef().predef()) and
+            other.t.isOrEmbeds(cand.t)) break false;
+      } else true;
+      if (minimal) return case;
+    }
+    return null;
+  }
+  var iter = match.cases.iterator();
+  while (iter.next()) |entry| {
+    if (!entry.key_ptr.t.isNamed(.record)) return entry.value_ptr;
+  }
+  return null;
+}
+
 fn evalMatch(
   self : *Evaluator,
   match: *model.Expression.Match,
@@ -1508,7 +1545,7 @@ fn evalMatch(
     subject.origin = match.expr().pos;
     return subject;
   }
-  if (match.cases.get(s_type.predef())) |case| {
+  if (findMatchCase(match, s_type)) |case| {
     const frame = try self.setupParameterStackFrame(
       case.container.num_values, case.has_var, case.container.cur_frame);
     case.container.cur_frame = frame;
@@ -1669,6 +1706,27 @@ fn evalVarmap(
   return map.value();
 }
 
+/// true if `t` is a record type and `target` is a record or intersection
+/// containing a record that `t` is or embeds.
+fn recordFitsType(t: model.Type, target: model.Type) bool {
+  if (!t.isNamed(.record)) return false;
+  const rec = &t.named.data.record;
+  return switch (target) {
+    .named => |named| switch (named.data) {
+      .record => |*trec| rec.isOrEmbeds(trec),
+      else    => false,
+    },
+    .structural => |strct| switch (strct.*) {
+      .intersection => |*inter| for (inter.types) |it| {
+        if (it.isNamed(.record) and rec.isOrEmbeds(&it.named.data.record)) {
+          break true;
+        }
+      } else false,
+      else => false,
+    },
+  };
+}
+
 fn evalVarRetr(
   self: *Evaluator,
   retr: *model.Expression.VarRetrieval,
@@ -1677,10 +1735,7 @@ fn evalVarRetr(
   const v_type = try self.ctx.types().valueType(ret);
   if (
     !self.ctx.types().lesserEqual(v_type, retr.variable.spec.t) and
-    (!v_type.isNamed(.record) or !retr.variable.spec.t.isNamed(.record) or
-     !for (v_type.named.data.record.embeds) |embed| {
-      if (embed.t == &retr.variable.spec.t.named.data.record) break true;
-     } else false)
+    !recordFitsType(v_type, retr.variable.spec.t)
   ) {
     if (comptime builtin.cpu.arch != .wasm32 and builtin.cpu.arch != .wasm64) {
       std.debug.print("{f}: corrupted stack at {}! stack contents:\n", .{
@@ -1908,6 +1963,11 @@ fn coerce(
         std.debug.assert(
           for (inter.types) |t| {
             if (value_type.eql(t)) break true;
+            // the value may be a record that embeds one of the types. It stays
+            // unchanged.
+            if (value_type.isNamed(.record) and t.isNamed(.record) and
+                value_type.named.data.record.isOrEmbeds(
+                  &t.named.data.record)) break true;
           } else false
         );
         return value;

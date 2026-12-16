@@ -1,0 +1,34 @@
+=== Embedded Record Diamond Conflicting Fields
+--- input
+\declare:
+  A = \Record:
+    a: \Text
+  \end(Record)
+
+  B = \Record(\A):
+    x: \Text
+  \end(Record)
+
+  C = \Record(\A):
+    x: \Text
+  \end(Record)
+
+  D = \Record(\B, \C):
+    d: \Text
+  \end(Record)
+
+  E = \Record(\A):
+    a: \Text
+  \end(Record)
+\end(declare)
+
+\var:
+  v = \D(1, 2, 3, 4)
+\end(var)
+--- errors:expr
+13:5 - 14:3 DuplicateSymbolName
+  repr = x
+  previous = input(9:5)
+21:5 - 22:3 DuplicateSymbolName
+  repr = a
+  previous = input(5:5)
