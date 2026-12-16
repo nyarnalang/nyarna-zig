@@ -126,6 +126,9 @@ ns_mapping_stack: std.ArrayList(u16),
 
 lexer    : Lexer,
 state    : State,
+/// set in the start state of a level when the indentation of a line has been
+/// read, so that a following space is content.
+start_indented: bool = false,
 /// used for reporting errors that span multiple tokens. Set at the start of
 /// the erroneous content.
 stored_cursor: ?model.Cursor = null,
@@ -246,8 +249,44 @@ pub fn procRootStart(self: *@This(), implicit_fullast: bool) !void {
   self.state = .start;
 }
 
+/// whether the content of the current level is verse, which handles
+/// whitespace by itself.
+fn startsVerse(self: *@This()) bool {
+  const lvl = self.curLevel();
+  return self.levels.items.len > 1 and lvl.block_config != null and
+    lvl.block_config.?.verse != null;
+}
+
 fn procStart(self: *@This(), cur: model.TokenAt) !bool {
-  if (cur.isIn(.{.space, .indent, .ws_break, .comment})) return true;
+  if (cur.token == .indent) {
+    self.start_indented = true;
+    return true;
+  }
+  if (
+    cur.token == .space and
+    std.mem.findScalar(
+      u8, self.lexer.walker.contentFrom(cur.start.byte_offset), '\n') != null
+  ) {
+    // the line break, at the beginning of a line. A zero-width indentation
+    // (at root level) has no token of its own.
+    self.start_indented = true;
+    return true;
+  }
+  // a space behind the indentation of a line is part of the content: it is
+  // indentation exceeding the one of the block, just like the one in front of
+  // the following paragraphs. This only happens behind a swallowing header,
+  // which continues the surrounding block's indentation. Other blocks take the
+  // indentation of their first line as their own.
+  if (
+    cur.token == .space and self.start_indented and
+    self.curLevel().syntax_proc == null and !self.startsVerse()
+  ) {
+    self.start_indented = false;
+    self.state = .default;
+    return false;
+  }
+  if (cur.isIn(.{.space, .ws_break, .comment})) return true;
+  self.start_indented = false;
   const lvl = self.curLevel();
   if (
     self.levels.items.len > 1 and lvl.syntax_proc == null and

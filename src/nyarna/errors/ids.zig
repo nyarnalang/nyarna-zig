@@ -52,6 +52,9 @@ pub const GenericParserError = enum {
   MissingBlockName, InvalidRelationSide, RelationOnNumber,
   DimensionOnBothSides, InverseIsSquare, NothingToOverride,
   MultWithoutFactors, AddWithoutSummands, NoInlineLocationsParameter,
+  /// the field types of a record in a \declare could not be resolved, and no
+  /// error explaining why has been logged.
+  RecordFieldsUnresolvable,
   /// a ',' in the default value of a location. Locations are separated by
   /// ';', and a comma that is part of the value must be escaped.
   UnescapedCommaInDefaultValue,
@@ -178,6 +181,8 @@ pub const TypeError = enum {
    AutoTypeNeedsPrimary,
    /// gives two types
    AutoTypeParamNotOptional,
+   /// gives two types: first the auto type, then the direct type.
+   AutoTypeWithDirectType,
    /// gives one type.
    InvalidMappingKeyType,
    /// gives two types: first the one currently given, then the previous one.

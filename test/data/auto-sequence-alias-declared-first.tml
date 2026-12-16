@@ -1,0 +1,28 @@
+=== Named Sequence with auto type is the type of a field declared before it
+--- input
+\declare:
+  FlowSeq = \Sequence(\Div, auto=\P)
+
+  P = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  Div = \Record:
+    content: \FlowSeq {primary}:>
+  \end(Record)
+\end(declare)
+
+\fragment(root=\Div)
+
+\Div:>
+Lorem ipsum
+--- document
++RECORD Div
+  >FIELD content
+  +SEQUENCE
+    +RECORD P
+      >FIELD content
+      =TEXT Text "Lorem ipsum"
+    -RECORD
+  -SEQUENCE
+-RECORD

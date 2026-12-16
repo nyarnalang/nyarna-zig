@@ -1,0 +1,18 @@
+=== Record default calling a function declared later
+--- input
+\declare:
+  T = \Record:
+    x: \Text = \mk(first)
+    y = \mk(second)
+  \end(Record)
+
+  mk = \func[a: \Text]:
+    from mk: \a
+  \end(func)
+\end(declare)
+\T()::x
+\T()::y
+--- output
+
+from mk: first
+from mk: second

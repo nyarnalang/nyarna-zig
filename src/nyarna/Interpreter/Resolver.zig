@@ -603,7 +603,17 @@ fn fromResult(
     .unfinished_function => |t| return Chain.functionReturning(t, ns),
     .unfinished_variable => |t|
       return Chain.runtimeChain(ns, node, .empty, t, name_pos, true),
-    else => return Chain{.failed = ns},
+    // a reference to a type of the surrounding \declare that has not been
+    // finalized yet, e.g. a named Sequence used as type of a record field.
+    // The type is only used to construct other types, see
+    // `Context.Result.unfinished_type`.
+    .unfinished_type => |t| {
+      const expr = try self.intpr.ctx.createValueExpr(
+        (try self.intpr.ctx.values.@"type"(node.pos, t)).value());
+      node.data = .{.expression = expr};
+      return Chain.runtimeChain(
+        ns, node, .empty, expr.expected_type, name_pos, false);
+    },
   }
 }
 

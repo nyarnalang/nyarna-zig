@@ -1,0 +1,46 @@
+=== Extra indentation at the start of a paragraph is content
+--- input
+\declare:
+  Span = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  P = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  Html = \Record:
+    content: \Sequence(\Span, auto=\P) {primary}
+  \end(Record)
+\end(declare)
+
+\fragment(root=\Html)
+
+\Html:
+   Lorem
+
+     Ipsum
+   dolor sit
+
+       sed
+\end(Html)
+--- document
++RECORD Html
+  >FIELD content
+  +SEQUENCE
+    +RECORD P
+      >FIELD content
+      =TEXT Text "Lorem"
+    -RECORD
+    =SEP 2
+    +RECORD P
+      >FIELD content
+      =TEXT Text "  Ipsum\ndolor sit"
+    -RECORD
+    =SEP 2
+    +RECORD P
+      >FIELD content
+      =TEXT Text "    sed"
+    -RECORD
+  -SEQUENCE
+-RECORD

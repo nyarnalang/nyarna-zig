@@ -1,0 +1,51 @@
+=== Sequence of records given as intersection, with auto type
+--- input
+\declare:
+  Span = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  B = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  P = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  Flow = \Intersection(\Span, \B)
+
+  Html = \Record:
+    content: \Sequence(\Flow, auto=\P) {primary}:>
+  \end(Record)
+\end(declare)
+
+\fragment(root=\Html)
+
+\Html:
+  Lorem ipsum
+
+  \Span(dolor)
+
+  \B(sit)
+\end(Html)
+--- document
++RECORD Html
+  >FIELD content
+  +SEQUENCE
+    +RECORD P
+      >FIELD content
+      =TEXT Text "Lorem ipsum"
+    -RECORD
+    =SEP 2
+    +RECORD Span
+      >FIELD content
+      =TEXT Text "dolor"
+    -RECORD
+    =SEP 2
+    +RECORD B
+      >FIELD content
+      =TEXT Text "sit"
+    -RECORD
+  -SEQUENCE
+-RECORD

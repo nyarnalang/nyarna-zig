@@ -422,6 +422,15 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
             "  {f} field defined here with type '{f}'\n",
             .{types[1].pos.startFormatter(), field}) catch unreachable;
         },
+        .AutoTypeWithDirectType => {
+          self.renderError(
+            "Sequence cannot have both a direct type and an auto type: '{f}'",
+            .{main});
+          const direct = types[1].t.formatter();
+          self.writer.print(
+            "  {f} direct type is '{f}'\n",
+            .{types[1].pos.startFormatter(), direct}) catch unreachable;
+        },
         .InvalidMappingKeyType => {
           self.renderError("cannot use type as mapping key: '{f}'", .{main});
         },

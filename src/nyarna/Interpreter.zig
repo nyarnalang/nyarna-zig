@@ -1664,7 +1664,9 @@ pub fn processLocations(
   var index: usize = 0;
   var failed_some = false;
   var first_mut: ?model.Position = null;
-  locsLoop: while (index < locs.len) {
+  // `index` must advance on every path, including the ones that skip a
+  // location: retrying a location that failed would never terminate.
+  locsLoop: while (index < locs.len) : (index += 1) {
     const loc = &locs.*[index];
     const lval = valueLoop: while (true) switch (loc.*) {
       .node => |nl| {
@@ -1699,7 +1701,6 @@ pub fn processLocations(
       } else first_mut = mut_pos;
     }
     try collector.push(lval);
-    index += 1;
   }
   return !failed_some;
 }
@@ -5192,6 +5193,23 @@ fn probeCheckOrPoison(
 }
 
 /// removes any .space type from concats and paragraphs within t and t itself
+/// if the given expression is a concatenation in which only one item is not
+/// void, returns that item. Else, returns the expression itself.
+fn unwrapSingleItem(expr: *model.Expression) *model.Expression {
+  switch (expr.data) {
+    .concatenation => |items| {
+      var single: ?*model.Expression = null;
+      for (items) |item| {
+        if (item.expected_type.isNamed(.void)) continue;
+        if (single != null) return expr;
+        single = item;
+      }
+      return single orelse expr;
+    },
+    else => return expr,
+  }
+}
+
 fn typeWithoutSpace(
   self: *Interpreter,
   t   : model.Type,
@@ -5600,10 +5618,22 @@ pub fn interpretWithTargetScalar(
       for (seq.items) |item| {
         var para_type = (try self.probeType(item.content, stage, false)).?;
         var stype = spec;
+        // set if the paragraph contains whitespace that is dropped, in which
+        // case the type of the interpreted paragraph is authoritative.
+        var space_dropped: ?*model.Expression = null;
         if (Types.containedScalar(para_type)) |contained| {
           if (contained.isNamed(.space)) {
             stype = self.ctx.types().@"void"().at(spec.pos);
             para_type = try self.typeWithoutSpace(para_type);
+            // whitespace in front of or between commands, e.g. the extra
+            // indentation of a paragraph that starts with a command. Once it
+            // is dropped, a concatenation of a single item is that item, so
+            // that the paragraph is not mistaken for a concatenation.
+            const interpreted = (try self.interpretWithTargetScalar(
+              item.content, stype, .{.kind = .final})).?;
+            const unwrapped = unwrapSingleItem(interpreted);
+            space_dropped = unwrapped;
+            para_type = unwrapped.expected_type;
           } else {
             para_type = if (
               try self.ctx.types().replaceScalar(para_type, stype.t)
@@ -5620,8 +5650,10 @@ pub fn interpretWithTargetScalar(
         const bres = try builder.push(pst, false);
         if (bres == .success) {
           res[next] = .{
-            .content = (try self.interpretWithTargetScalar(
-              item.content, stype, .{.kind = .final})).?,
+            .content = space_dropped orelse (
+              try self.interpretWithTargetScalar(
+                item.content, stype, .{.kind = .final})
+            ).?,
             .lf_after = item.lf_after,
           };
           next += 1;

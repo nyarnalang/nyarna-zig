@@ -1,0 +1,45 @@
+=== Named Sequence with auto type used by two records
+--- input
+\declare:
+  Html = \Record:
+    content: \FlowSeq {primary}:>
+  \end(Record)
+
+  Div = \Record:
+    content: \FlowSeq {primary}:>
+  \end(Record)
+
+  P = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  FlowSeq = \Sequence(\Div, auto=\P)
+\end(declare)
+
+\fragment(root=\Html)
+
+\Html:>
+Lorem ipsum
+
+\Div:>
+dolor sit
+--- document
++RECORD Html
+  >FIELD content
+  +SEQUENCE
+    +RECORD P
+      >FIELD content
+      =TEXT Text "Lorem ipsum"
+    -RECORD
+    =SEP 2
+    +RECORD Div
+      >FIELD content
+      +SEQUENCE
+        +RECORD P
+          >FIELD content
+          =TEXT Text "dolor sit"
+        -RECORD
+      -SEQUENCE
+    -RECORD
+  -SEQUENCE
+-RECORD

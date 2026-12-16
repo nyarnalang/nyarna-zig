@@ -1,0 +1,18 @@
+=== The first paragraph of a swallowed block keeps extra indentation like the others
+--- input
+\block:
+   \block:>
+     first
+
+       second
+     third
+
+     fourth
+\end(block)
+--- output
+  first
+
+    second
+  third
+
+  fourth

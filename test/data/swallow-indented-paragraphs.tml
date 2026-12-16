@@ -1,0 +1,44 @@
+=== Paragraphs of an indented swallowed block start with commands
+--- input
+\declare:
+  Span = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  P = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  Html = \Record:
+    content: \Sequence(\Span, auto=\P) {primary}
+  \end(Record)
+\end(declare)
+
+\fragment(root=\Html)
+
+\Html:>
+  Lorem ipsum
+
+  \Span(dolor)
+
+  \Span(sit)
+--- document
++RECORD Html
+  >FIELD content
+  +SEQUENCE
+    +RECORD P
+      >FIELD content
+      =TEXT Text "  Lorem ipsum"
+    -RECORD
+    =SEP 2
+    +RECORD Span
+      >FIELD content
+      =TEXT Text "dolor"
+    -RECORD
+    =SEP 2
+    +RECORD Span
+      >FIELD content
+      =TEXT Text "sit"
+    -RECORD
+  -SEQUENCE
+-RECORD

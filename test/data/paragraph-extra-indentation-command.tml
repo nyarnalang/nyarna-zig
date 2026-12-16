@@ -1,0 +1,45 @@
+=== Extra indentation in front of a command at the start of a paragraph
+--- input
+\declare:
+  Span = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  P = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  Html = \Record:
+    content: \Sequence(\Span, auto=\P) {primary}
+  \end(Record)
+\end(declare)
+
+\fragment(root=\Html)
+
+\Html:
+   Lorem
+
+     \Span(ipsum)
+
+   \Span(dolor)
+\end(Html)
+--- document
++RECORD Html
+  >FIELD content
+  +SEQUENCE
+    +RECORD P
+      >FIELD content
+      =TEXT Text "Lorem"
+    -RECORD
+    =SEP 2
+    +RECORD Span
+      >FIELD content
+      =TEXT Text "ipsum"
+    -RECORD
+    =SEP 2
+    +RECORD Span
+      >FIELD content
+      =TEXT Text "dolor"
+    -RECORD
+  -SEQUENCE
+-RECORD

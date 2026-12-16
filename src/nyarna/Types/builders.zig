@@ -432,6 +432,7 @@ pub const SequenceBuilder = struct {
     auto: union(enum) {
       not_disjoint: model.SpecType,
       non_optional: model.SpecType,
+      with_direct : model.SpecType,
       success, invalid_inner, no_primary,
     },
 
@@ -444,6 +445,8 @@ pub const SequenceBuilder = struct {
         .not_disjoint  => |t| logger.TypesNotDisjoint(&.{auto_type.?, t}),
         .non_optional  => |t|
           logger.AutoTypeParamNotOptional(&.{auto_type.?, t}),
+        .with_direct   => |t|
+          logger.AutoTypeWithDirectType(&.{auto_type.?, t}),
         .invalid_inner => logger.InvalidInnerSequenceType(&.{auto_type.?}),
         .no_primary    => logger.AutoTypeNeedsPrimary(&.{auto_type.?}),
         .success       => {},
@@ -553,7 +556,19 @@ pub const SequenceBuilder = struct {
           }
           return res;
         },
-        .concat, .intersection => spec,
+        .concat => spec,
+        .intersection => |*inter| blk: {
+          // an intersection of records only is a set of alternatives that
+          // are paragraphs of their own, so its records are inner types.
+          // Making the intersection the direct type would make it
+          // impossible to combine it with an auto type.
+          if (inter.scalar != null) break :blk spec;
+          for (inter.types) |t| {
+            const res = try self.push(t.at(spec.pos), force_direct);
+            if (res != .success) return res;
+          }
+          return PushResult.success;
+        },
         .sequence => |*seq| {
           self.non_voids += 1;
           if (seq.direct) |other_direct| {
@@ -660,13 +675,10 @@ pub const SequenceBuilder = struct {
       .named => |named| switch (named.data) {
         .record => |*rec| blk: {
           if (self.direct) |direct| {
-            if (
-              self.types.lesserEqual(at.t, direct.t) or
-              self.types.greater(at.t, direct.t)
-            ) {
-              res.auto = .{.not_disjoint = direct};
-              break :blk null;
-            }
+            // the evaluator converts into either the direct or the auto
+            // type, never both.
+            res.auto = .{.with_direct = direct};
+            break :blk null;
           }
           for (self.list.items, 0..) |item, i| {
             if (item == rec) {

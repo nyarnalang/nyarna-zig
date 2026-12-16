@@ -788,10 +788,16 @@ pub fn execute(self: *CycleResolution) !void {
           .gen_concat, .gen_intersection, .gen_list, .gen_map, .gen_optional,
           .gen_sequence => try tr.process(def),
           .gen_record => |*rgen| {
+            const errors_before = self.intpr.ctx.logger.count;
             if (
               !(try self.intpr.tryInterpretLocationsList(
                 &rgen.fields, .{.kind = .final, .resolve_ctx = &tr.ctx}))
             ) {
+              // failure to resolve the fields must never go unnoticed, else
+              // the record silently turns into a poison symbol.
+              if (self.intpr.ctx.logger.count == errors_before) {
+                self.intpr.ctx.logger.RecordFieldsUnresolvable(def.name.node().pos);
+              }
               const sym = try self.genSym(def.name, .poison, def.public);
               _ = try ns_data.tryRegister(self.intpr, sym);
               def.content.data = .poison;

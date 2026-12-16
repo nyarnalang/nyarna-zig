@@ -1,0 +1,26 @@
+=== Sequence with both a direct type and an auto type
+--- input
+\declare:
+  Span = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  P = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  WithDirect = \Record:
+    content: \Sequence(\Span, direct=\Text, auto=\P) {primary}
+  \end(Record)
+
+  WithScalarIntersection = \Record:
+    content: \Sequence(\Intersection(\Text, \Span), auto=\P) {primary}
+  \end(Record)
+\end(declare)
+--- errors:expr
+13:50 - 13:52 AutoTypeWithDirectType
+  main = P
+  other = input(13:38) Text
+17:58 - 17:60 AutoTypeWithDirectType
+  main = P
+  other = input(17:24) {Text, Span}
