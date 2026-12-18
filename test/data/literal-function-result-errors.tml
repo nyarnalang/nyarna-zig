@@ -1,0 +1,49 @@
+=== The Text returned by a literal function is no Natural or enum
+--- input
+\declare:
+  Color = \Enum(red, green)
+
+  number = \func[]:
+    12
+  \end(func)
+
+  color = \func[]:
+    green
+  \end(func)
+
+  describe = \matcher:
+  :(\Text):|\t|
+    12
+  \end(matcher)
+
+  Holder = \Record:
+    n: \Natural = \number()
+  \end(Record)
+\end(declare)
+
+\var[n: \Natural = \number(); c: \Color = \color(); m: \Natural = \describe(x)]
+--- errors:expr
+20:19 - 20:28 ScalarTypesMismatch
+  main = Text
+  other = .std.intrinsic Natural
+20:19 - 20:28 ExpectedExprOfTypeXGotY
+  main = Text
+  other = input(20:8) Natural
+24:20 - 24:29 ScalarTypesMismatch
+  main = Text
+  other = .std.intrinsic Natural
+24:20 - 24:29 ExpectedExprOfTypeXGotY
+  main = Text
+  other = input(24:9) Natural
+24:43 - 24:51 ScalarTypesMismatch
+  main = Text
+  other = .std.intrinsic Color
+24:43 - 24:51 ExpectedExprOfTypeXGotY
+  main = Text
+  other = input(24:34) Color
+24:67 - 24:79 ScalarTypesMismatch
+  main = Text
+  other = .std.intrinsic Natural
+24:67 - 24:79 ExpectedExprOfTypeXGotY
+  main = Text
+  other = input(24:56) Natural

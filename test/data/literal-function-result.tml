@@ -1,0 +1,25 @@
+=== A function whose body is a literal returns Text
+--- input
+\declare:
+  greeting = \func[]:
+    hello
+  \end(func)
+
+  shout = \matcher:
+  :(\Text):|\t|
+    literal result
+  \end(matcher)
+
+  number = \func[]:
+    \Natural(12)
+  \end(func)
+
+  Holder = \Record:
+    text: \Text = \greeting()
+    n   : \Natural = \number()
+  \end(Record)
+\end(declare)
+
+\greeting() world, \shout(x)! \number() \Holder()::text \Holder()::n
+--- output
+hello world, literal result! 12 hello 12

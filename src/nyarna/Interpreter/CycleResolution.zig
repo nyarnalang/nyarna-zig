@@ -221,10 +221,12 @@ const FixpointContext = struct {
         .@"type" => |*tval| break :blk tval.t,
         else => unreachable,
       }
-    } else (
+    } else if (
       try fc.dres.intpr.probeType(
         fgen.body, .{.kind = .intermediate, .resolve_ctx = &fc.ctx}, false)
-      ) orelse blk: {
+    ) |body_type| (
+      try fc.dres.intpr.inferredReturnType(body_type)
+    ) else blk: {
         // this happens if there are still unknown symbols in the function
         // body. These are errors since everything resolvable has been
         // resolved at this point. we call interpret solely for issuing error
@@ -251,11 +253,13 @@ const FixpointContext = struct {
   }
 
   fn probeMatcher(fc: *FixpointContext, matcher: *model.Node.Matcher) !bool {
-    const new_type = (
+    const new_type = if (
       try fc.dres.intpr.probeType(matcher.body.node(), .{
         .kind = .intermediate, .resolve_ctx = &fc.ctx,
       }, false)
-    ) orelse blk: {
+    ) |body_type| (
+      try fc.dres.intpr.inferredReturnType(body_type)
+    ) else blk: {
       // like for functions, this happens if there are still unknown symbols in
       // the body, which are errors at this point. we call tryInterpret solely
       // for issuing error messages.

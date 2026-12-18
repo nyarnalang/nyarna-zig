@@ -1218,11 +1218,32 @@ fn tryForBodyToFunc(
   scalar_type: ?model.SpecType,
   stage      : Stage,
 ) !?*model.Expression {
+  // text in the body that isn't given a scalar type by the context can't be
+  // interpreted before the final stage, since its type isn't known yet. The
+  // body is the body of a function, so its type is Text then.
+  const body_scalar: ?model.SpecType = scalar_type orelse blk: {
+    if (try self.probeType(f_node.body, stage, false)) |body_type| {
+      if (Types.containedScalar(body_type)) |scalar| {
+        if (scalar.isNamed(.literal)) {
+          break :blk self.ctx.types().text().at(f_node.body.pos);
+        }
+      }
+    }
+    break :blk null;
+  };
   if (
-    if (scalar_type) |st| (
+    if (body_scalar) |st| (
       try self.interpretWithTargetScalar(f_node.body, st, stage)
     ) else try self.tryInterpret(f_node.body, stage)
-  ) |expr| {
+  ) |body_expr| {
+    // the body is the body of a function, whose result must not be Literal.
+    var expr = body_expr;
+    const ret_type = try self.inferredReturnType(expr.expected_type);
+    if (!ret_type.eql(expr.expected_type)) {
+      expr = (
+        try self.associate(f_node.body, ret_type.at(expr.pos), stage)
+      ).?;
+    }
     f_node.body.data = .{.expression = expr};
 
     var builder = try Types.SigBuilder.init(
@@ -1558,7 +1579,7 @@ pub fn variablesFromLocations(
           const probed = (
             try self.probeType(nl.default.?, .{.kind = .final}, false)
           ).?;
-          loc_type = self.storableType(probed.at(nl.default.?.pos));
+          loc_type = try self.storableType(probed.at(nl.default.?.pos));
         }
         borrowed = if (nl.additionals) |a| a.mut != null else false;
       },
@@ -1579,7 +1600,7 @@ pub fn variablesFromLocations(
             .poison  => loc_type = self.ctx.types().poison().predef(),
             else => unreachable,
           } else {
-            loc_type = self.storableType(
+            loc_type = try self.storableType(
               lexpr.default.?.expected_type.at(lexpr.default.?.pos));
           }
           borrowed = if (lexpr.additionals) |a| a.mut != null else false;
@@ -1742,16 +1763,35 @@ pub fn tryPregenFunc(
   return ret;
 }
 
+/// If the return type of a function is inferred from its body and the body
+/// has the type Literal (or contains it as scalar), the function returns Text
+/// instead, see `Types.withoutLiteral`. Converting the text into something else
+/// is up to the caller, which will then get a type error.
+pub fn inferredReturnType(
+  self: *Interpreter,
+  t   : model.Type,
+) std.mem.Allocator.Error!model.Type {
+  return try self.ctx.types().withoutLiteral(t);
+}
+
+/// calculates the type of a location (variable, field, parameter) whose type
+/// is not given but inferred from its default value.
+///
 /// enum literals are only valid where they are coerced to an enum type, so
 /// the type of an enum literal cannot be the type of a location or the return
 /// type of a function. Logs an error and returns poison if it is.
+///
+/// A default value of type Literal (e.g. the result of an `\if` with literal
+/// branches) makes the location a Text, see `inferredReturnType`.
 pub fn storableType(
   self: *Interpreter,
   spec: model.SpecType,
-) model.SpecType {
-  if (!spec.t.isNamed(.enum_literal)) return spec;
-  self.ctx.logger.UnboundEnumLiteral(spec.pos);
-  return self.ctx.types().poison().at(spec.pos);
+) std.mem.Allocator.Error!model.SpecType {
+  if (spec.t.isNamed(.enum_literal)) {
+    self.ctx.logger.UnboundEnumLiteral(spec.pos);
+    return self.ctx.types().poison().at(spec.pos);
+  }
+  return (try self.inferredReturnType(spec.t)).at(spec.pos);
 }
 
 pub fn tryInterpretFuncBody(
@@ -1771,7 +1811,7 @@ pub fn tryInterpretFuncBody(
     ) else try self.tryInterpret(func.body, stage)
   ) orelse return null;
   if (res.expected_type.isNamed(.enum_literal)) {
-    _ = self.storableType(res.expected_type.at(res.pos));
+    _ = try self.storableType(res.expected_type.at(res.pos));
     res.data = .{.value = try self.ctx.values.poison(res.pos)};
     res.expected_type = self.ctx.types().poison();
   }
@@ -1814,12 +1854,18 @@ pub fn tryInterpretFunc(
       },
       else => {},
     }
-    const body_expr = (
+    var body_expr = (
       try self.tryInterpretFuncBody(func, null, stage)
     ) orelse return null;
     if (failed_parts) return null;
-    const ret = (try self.tryPregenFunc(
-      func, body_expr.expected_type, stage)).?;
+    const ret_type = try self.inferredReturnType(body_expr.expected_type);
+    if (!ret_type.eql(body_expr.expected_type)) {
+      body_expr = (
+        try self.associate(func.body, ret_type.at(body_expr.pos), stage)
+      ).?;
+      func.body.data = .{.expression = body_expr};
+    }
+    const ret = (try self.tryPregenFunc(func, ret_type, stage)).?;
     ret.data.ny.body = body_expr;
     return ret;
   }
@@ -2319,12 +2365,13 @@ pub fn tryInterpretMatcher(
   stage  : Stage,
 ) nyarna.Error!?*model.Function {
   const pregen_func = if (matcher.pregen) |pregen| pregen else (
-    if (try self.probeType(matcher.body.node(), stage, false)) |ret_type| (
-      if (ret_type.isNamed(.poison)) {
+    if (try self.probeType(matcher.body.node(), stage, false)) |body_type| (
+      if (body_type.isNamed(.poison)) {
         matcher.node().data = .poison;
         return null;
       } else (
-        try self.tryPregenMatcherFunc(matcher, ret_type, stage)
+        try self.tryPregenMatcherFunc(
+          matcher, try self.inferredReturnType(body_type), stage)
       ) orelse return null
     ) else return null
   );

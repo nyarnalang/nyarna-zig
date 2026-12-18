@@ -1286,7 +1286,10 @@ fn evalLocation(
       self.ctx.logger.UnboundEnumLiteral(default.pos);
       break :blk self.ctx.types().poison().at(default.pos);
     }
-    break :blk default.expected_type.at(default.pos);
+    // the type of a Literal default is Text, see `Types.withoutLiteral`.
+    break :blk (
+      try self.ctx.types().withoutLiteral(default.expected_type)
+    ).at(default.pos);
   } else blk: {
     self.ctx.logger.MissingSymbolType(loc.expr().pos);
     break :blk self.ctx.types().poison().predef();

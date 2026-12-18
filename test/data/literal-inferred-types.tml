@@ -1,0 +1,25 @@
+=== Inferred types of locations and loop bodies are never Literal
+--- input
+\declare:
+  Holder = \Record:
+    x = \if(true, 1, 2)
+  \end(Record)
+
+  words = \func[items: \List(\Text)]:
+    \for(\items, collector=\List):|\i|
+      lit
+    \end(for)
+  \end(func)
+
+  join = \func[items: \List(\Text)]:
+    \for(\items, collector=\Concat):|\i|
+      <\i>
+    \end(for)
+  \end(func)
+\end(declare)
+
+\var[a = \if(true, 1, 2)]
+\a \Holder()::x \join(\words(\listOf(x, y)))
+--- output
+
+1 1 <lit><lit>

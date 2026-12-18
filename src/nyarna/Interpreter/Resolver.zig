@@ -548,8 +548,11 @@ fn resolveSymref(self: Resolver, rs: *model.Node.ResolvedSymref) Chain {
     .poison   => return Chain.poison,
     .variable => |*v| {
       if (v.spec.t.isNamed(.every)) {
-        std.debug.assert(self.stage.kind == .intermediate);
-        return Chain{.failed = rs.ns};
+        if (self.stage.kind == .intermediate) return Chain{.failed = rs.ns};
+        // the variable never got its type, which happens if the expression
+        // it is initialized with could not be interpreted. An error has been
+        // reported for that, so this is a follow-up.
+        return Chain.poison;
       } else {
         return Chain.runtimeChain(
           rs.ns, rs.node(), .empty, v.spec.t, rs.name_pos, false);

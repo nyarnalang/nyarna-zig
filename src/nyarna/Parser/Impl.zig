@@ -1216,8 +1216,14 @@ fn procSpecial(self: *@This(), cur: model.TokenAt) !bool {
       self.state = .default;
       return false;
     },
-    else => std.debug.panic("{f}: unexpected token in special: {s}\n",
-      .{self.source().at(cur.start).formatter(), @tagName(cur.token)}),
+    else => {
+      // this can happen as follow-up of a lexer error that leaves the lexer
+      // in a state that doesn't match the special syntax. Recover by
+      // skipping the token.
+      self.logger().UnexpectedTokenInSpecialSyntax(
+        self.lexer.walker.posFrom(cur.start));
+      return true;
+    },
   };
   switch (result) {
     .none => {},

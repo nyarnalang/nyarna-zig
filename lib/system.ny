@@ -38,6 +38,38 @@
 \magic(predef=Ast, FrameRoot, HashMap, List, Optional, Type, keyword):<verse>:>
 
 allNamespaces {
+  # This keyword declares symbols that reference functions or types.
+  #
+  # If a `namespace` is given, the symbols are declared inside of it.
+  # For example, `declare(Ze) { hir = func[] { 42 } }` declares `Ze.hir`.
+  #
+  # If no `namespace` is given, the symbols are declared in the namespace to
+  # which the `declare` call belongs, i.e. `declare {…}` uses the standard
+  # namespace of the current verse block, `@declare {…}` would use the
+  # namespace of `@`, and in prose syntax, it's always the namespace of the
+  # character introducing the `declare` keyword.
+  #
+  # All symbols defined in `public` will be exported by the current module;
+  # another module importing it will see those symbols. All symbols defined in
+  # `private` will only be available in this module. All symbols in both
+  # arguments will only be visible in this module until the block surrounding
+  # the call to `declare` ends.
+  #
+  # `relations` declare relationships between Dimension types. For example,
+  #
+  #     declare {
+  #       Length   = \Dimension(m=1u)
+  #       Duration = \Dimension(sec=1u)
+  #       Speed    = \Dimension(mps=1u)
+  #     } :relations {
+  #       Length = Speed * Duration
+  #     }
+  #
+  # `relations` can refer to types declared in `public` or `private`, as shown.
+  # The lifetime of a relationship is bound to the referenced type with the
+  # shortest lifetime. It is exported if all participating types are exported.
+  # Relationships are used by the `mult` and `div`, and the corresponding
+  # `*` and `/` / `//` operators.
   declare = keyword[
     namespace: Optional(Type);
     public   : Optional(Ast), {primary}:<syntax definitions>;
@@ -45,23 +77,65 @@ allNamespaces {
     relations: Optional(Ast), {}:<syntax relations>;
   ]
 
+  # This keyword defines a runtime function. The function's canonical name is
+  # the name to which it is assigned in a `declare` block, if any.
+  #
+  # The return type can be explicitly specified in `return`; if it isn't, it
+  # will be inferred from the given `body`. The function's parameters are
+  # specified in `params` and will be available in the `body` as symbol in the
+  # namespace from which `func` was called.
   func = keyword[
     return: Optional(Ast);
     params: Optional(Ast), {}:<syntax locations>;
     body  : FrameRoot {primary};
   ]
 
+  # This keyword imports another module into the current one. All exported
+  # symbols of the referenced module will be established in the namespace
+  # from which `import` was called.
   import = keyword[locator: Ast]
 
+  # This keyword defines a set of variables defined in `defs`.
+  # The variable symbols will be visible until block surrounding the call to
+  # `var` ends; the variables are established in the current FrameRoot (e.g. a
+  # function body).
   var = keyword[defs: Ast {primary}:<syntax locations>]
 }
 
-# These symbols are defined in an initial declare block so that their block
-# configurations are available in the following declare block.
+# This initial `declare` block defines symbols whose block configurations must
+# be available inside the following main `declare` block.
 declare {
+  # This type describes the abstract syntax tree and will take any content.
+  # It is used for compile-time keyword signatures; usually, the keyword's
+  # semantics restrict the possible contents, which might not be describable
+  # via the type system. It might also be that using the proper type is not
+  # possible since it would introduce a bootstrapping loop.
+  #
+  # This is a virtual type, no value will have this type.
   Ast = unique()
+
+  # This keyword defines a keyword. The keyword's canonical name is the name
+  # to which it is assigned in a `declare` block, and it may only be used
+  # that way – defining a keyword not directly inside a `declare` block is
+  # not allowed.
+  #
+  # The keyword must be backed in the implementation, be it defined by the base
+  # implementation or via the implementation's API, if any. The canonical name
+  # of the keyword and the namespace it is defined in will be used to look up
+  # its native implementation.
+  #
+  # The return type of the keyword is always Ast. A call to a keyword will
+  # always be evaluated statically upon encountering it, unless it is part of
+  # a block with `fullast` header. The actual result of the evaluation will
+  # replace the keyword call in the static Ast. Keywords may have side effects,
+  # for example `declare` will establish symbols.
   keyword = keyword[params: Ast {primary}:<syntax locations>]
 
+  # This keyword defines a builtin function. It works like a function, but must
+  # be backed by the implementation like a keyword, and may only be used
+  # directly inside of a `declare` block.
+  #
+  # The `return` type must be explicitly given since it cannot be inferred.
   builtin = keyword[
     return: Ast;
     params: Ast {primary}:<syntax locations>;
@@ -74,18 +148,32 @@ declare {
   # the order of types tells the interpreter in which order to resolve them so
   # that everything works.
 
+  # This prototype defines an enumeration type. `values` must be a list of
+  # either literal text (e.g. `"xe"`) or enum literals (e.g. `.xem`). Each
+  # given value will also be available inside the type's namespace, e.g.
+  # `declare { Xers = Enum(.fae, .faer) }` would define `Xers.fae` and
+  # `Xers.faer`.
   Enum = prototype[values: List(Ast), {varargs}] :constructor {
     input: Literal {primary}
   }
 
-  # a dimension is the base of Numeric types and a type of its own. Its
-  # suffixes are the units with which its values can be written.
+  # This prototype defines a dimension type. Dimension types can hold numeric
+  # values. Each dimension type may define any number of suffices, and each
+  # suffix will have a factor. The suffixes may be used to write numeric
+  # literals of the dimension type.
   Dimension = prototype[suffixes: HashMap(Literal, Ast), {varmap}] :constructor {
     input: Literal {primary}
   }
 
-  # `exp` is the minimal exponent of a decimal type, whose values are rounded
-  # to it via `rounding`. Without `exp`, values may be arbitrary fractions.
+  # This prototype defines a numeric type. Numeric types have as `base` a
+  # dimension type, and restrain it:
+  #
+  #  * `min` and `max` are the inclusive minimal and maximal allowed value.
+  #  * `exp`, if given, is the minimal decimal exponent to which values are
+  #    rounded. e.g. `exp=-2` will round `1.234` to `1.23`.
+  #    `rounding`, which must be a RoundingPolicy if given, will define how
+  #    this rounding is implemented – if not given, RoundingPolicy.halfEven
+  #    will be used.
   Numeric = prototype[
     base         : Ast;
     min, max     : Optional(Ast);
@@ -94,11 +182,18 @@ declare {
     input: Literal {primary}
   }
 
+  # A Type describes any Nyarna type. Types are first-class values.
   Type = unique()
+
+  # The Void type is used to describe the abscense of a value. `null` is its
+  # only value, which can be generated by calling `Void()` (useful in prose).
   Void = unique() {
     # has a constructor that takes no parameters
   }
 
+  # A Location describes a variable, parameter, or record field. It is usually
+  # defined in locations syntax, though it may also be constructed
+  # programatically via its constructor.
   Location = unique [
     name    : Literal;
     type    : Type;
@@ -110,6 +205,9 @@ declare {
     default : Optional(Ast), {primary};
   ]
 
+  # A Definition describes a function or type symbol. It is usually defined
+  # in definitions syntax, though it may also be constructed programatically
+  # via its constructor.
   Definition = \unique[
     name     : Literal;
     merge    = false;

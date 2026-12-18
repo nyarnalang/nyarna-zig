@@ -52,6 +52,11 @@ pub const GenericParserError = enum {
   MissingBlockName, InvalidRelationSide, RelationOnNumber,
   DimensionOnBothSides, InverseIsSquare, NothingToOverride,
   MultWithoutFactors, AddWithoutSummands, NoInlineLocationsParameter,
+  /// the lexer returned a token that cannot be part of a special syntax, e.g.
+  /// the text that follows a block start in an argument list (which has been
+  /// reported as error) while the content of inline locations is read. The
+  /// token is skipped.
+  UnexpectedTokenInSpecialSyntax,
   /// the field types of a record in a \declare could not be resolved, and no
   /// error explaining why has been logged.
   RecordFieldsUnresolvable,

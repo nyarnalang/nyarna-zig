@@ -1,0 +1,32 @@
+=== The Text inferred for literal results is no Natural
+--- input
+\declare:
+  Holder = \Record:
+    x = \if(true, 1, 2)
+  \end(Record)
+\end(declare)
+
+\var[a = \if(true, 1, 2)]
+\var[b: \Natural = \a]
+\var[c: \Natural = \Holder()::x]
+\var:
+  l: \List(\Natural) = \for(\listOf(x)):|\i|
+    1
+  \end(for)
+\end(var)
+--- errors:expr
+10:20 - 10:22 ScalarTypesMismatch
+  main = Text
+  other = .std.intrinsic Natural
+10:20 - 10:22 ExpectedExprOfTypeXGotY
+  main = Text
+  other = input(10:9) Natural
+11:20 - 11:32 ScalarTypesMismatch
+  main = Text
+  other = .std.intrinsic Natural
+11:20 - 11:32 ExpectedExprOfTypeXGotY
+  main = Text
+  other = input(11:9) Natural
+13:24 - 15:12 ExpectedExprOfTypeXGotY
+  main = List<Text>
+  other = input(13:6) List<Natural>

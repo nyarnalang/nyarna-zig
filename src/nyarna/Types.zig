@@ -1686,6 +1686,19 @@ pub fn replaceScalar(
   };
 }
 
+/// `Literal` is a static intermediate type for text whose target type is not
+/// known yet. It cannot be named by user code, so it must not become the type
+/// of anything that exists at runtime. This returns the given type with Text
+/// as scalar if its scalar is Literal, and the type itself otherwise.
+pub fn withoutLiteral(
+  self: *Self,
+  t   : model.Type,
+) std.mem.Allocator.Error!model.Type {
+  const scalar = containedScalar(t) orelse return t;
+  if (!scalar.isNamed(.literal)) return t;
+  return (try self.replaceScalar(t, self.text())) orelse t;
+}
+
 /// searches direct scalar types as well as scalar types in concatenation,
 /// optional and sequence types.
 pub fn containedScalar(t: model.Type) ?model.Type {

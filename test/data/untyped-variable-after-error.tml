@@ -1,0 +1,24 @@
+=== Variable whose initializer has errors is poison, not a failed assertion
+--- input
+\var[f = \func[]:
+  hello
+\end(func)]
+\f()
+--- errors:expr
+3:17 - 3:18 IllegalBlocksStartInArgs
+4:3 - 4:8 UnexpectedTokenInSpecialSyntax
+5:1 - 5:11 InvalidEndCommand
+5:11 - 5:12 UnexpectedTokenInSpecialSyntax
+7:1 - 7:1 MissingClosingParenthesis
+4:1 - 4:3 IncompatibleTypes
+  main = Space
+  other = input(3:10) [function] () -> Void
+4:1 - 4:3 IncompatibleTypes
+  main = Space
+  other = input(3:10) [function] () -> Void
+4:1 - 4:3 IncompatibleTypes
+  main = Space
+  other = input(3:10) [function] () -> Void
+4:1 - 4:3 IncompatibleTypes
+  main = Space
+  other = input(3:10) [function] () -> Void

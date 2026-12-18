@@ -67,7 +67,7 @@ pub fn node(self: @This(), n: *model.Node) nyarna.Error!*model.Node {
       } else if (
         try self.ip.probeType(
           loc.default.?, .{.kind = .intermediate}, false)
-      ) |t| self.ip.storableType(t.at(loc.default.?.pos))
+      ) |t| try self.ip.storableType(t.at(loc.default.?.pos))
       else self.ip.ctx.types().every().predef();
       return try self.variable(loc.name.pos, spec, name,
         loc.default orelse (try self.defaultValue(spec.t, n.pos)) orelse {
