@@ -25,6 +25,21 @@ const TestSet = struct {
   }
 };
 
+/// writes the head of a test declaration, `test "name"`. Zig only allows a
+/// string literal with escape sequences as name of a test. Test names are given
+/// in a single line, so only backslashes and quotes need to be escaped.
+fn writeTestName(w: *std.Io.Writer, name: []const u8) !void {
+  try w.writeAll("test \"");
+  for (name) |c| switch (c) {
+    '\\', '"' => {
+      try w.writeByte('\\');
+      try w.writeByte(c);
+    },
+    else => try w.writeByte(c),
+  };
+  try w.writeByte('"');
+}
+
 fn genTests(io: std.Io, dir: std.Io.Dir, sets: []TestSet) !void {
   var i = dir.iterate();
 
@@ -56,9 +71,8 @@ fn genTests(io: std.Io, dir: std.Io.Dir, sets: []TestSet) !void {
         (is_output and content.params.output.count() > 0) or
         content.items.get(set.tml_item) != null
       ) {
-        try set.impl.interface.writeAll("test \"");
-        try set.impl.interface.writeAll(content.name);
-        try set.impl.interface.writeAll(\\" {
+        try writeTestName(&set.impl.interface, content.name);
+        try set.impl.interface.writeAll(\\ {
           \\  var resolver = try testing.TestDataResolver.init("test/data/
         );
         try set.impl.interface.writeAll(entry.name);
@@ -73,7 +87,7 @@ fn genTests(io: std.Io, dir: std.Io.Dir, sets: []TestSet) !void {
         );
       }
       if (content.params.errors.get(set.tml_item) != null) {
-        try set.impl.interface.print("test \"{s}\"", .{content.name});
+        try writeTestName(&set.impl.interface, content.name);
         try set.impl.interface.writeAll(\\ {
           \\  var resolver = try testing.TestDataResolver.init("test/data/
         );

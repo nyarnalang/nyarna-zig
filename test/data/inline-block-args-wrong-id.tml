@@ -1,0 +1,7 @@
+=== Block arguments in inline locations, ended by an end command with unknown id
+--- input
+\var[f = \func[]:
+  hello
+\end(zzz)]
+--- errors:expr
+3:17 - 5:10 IllegalBlockArgumentsInInlineSyntax

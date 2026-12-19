@@ -125,7 +125,62 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
     ) void {
       const self: *@This() = @fieldParentPtr("reporter", reporter);
       self.style(.{.bold}, "{f}", .{pos.startFormatter()});
-      self.renderError("(lex) {s}", .{@tagName(id)});
+      if (lexerMessage(id)) |msg| self.renderError("{s}", .{msg})
+      else self.renderError("(lex) {s}", .{@tagName(id)});
+    }
+
+    /// the message for the given error, null for errors that don't have one
+    /// (yet). They are rendered as their id.
+    fn lexerMessage(id: ids.LexerError) ?[]const u8 {
+      return switch (id) {
+        .UnknownConfigDirective =>
+          "unknown item in block header",
+        .MissingClosingParenthesis =>
+          "missing closing parenthesis or bracket",
+        .InvalidUtf8Encoding =>
+          "source is not valid UTF-8",
+        .IllegalCodePoint =>
+          "this character is not allowed in Nyarna source",
+        .IllegalOpeningParenthesis =>
+          "'(' is not allowed here, except at the start of a call's arguments",
+        .IllegalBlockArgumentsInInlineSyntax =>
+          "block arguments are not allowed inside of an argument list or " ++
+          "inline locations; they are ignored up to the end command that " ++
+          "closes them",
+        .IllegalUnclosedBlockArgumentsInInlineSyntax =>
+          "block arguments are not allowed inside of an argument list or " ++
+          "inline locations; they are ignored up to here, where the " ++
+          "surrounding syntax continues",
+        .IllegalCommandChar =>
+          "illegal command character",
+        .MixedIndentation =>
+          "this line's indentation mixes tabs and spaces",
+        .IllegalIndentation =>
+          "this line is indented with other characters than the block's " ++
+          "first line",
+        .InsufficientIndentation =>
+          "this line is indented less than the first line of its block",
+        .IllegalContentAtHeader =>
+          "no content is allowed behind a block start in the same line",
+        .IllegalCharacters =>
+          "these characters are not allowed here",
+        .InvalidEndCommand =>
+          "invalid end command; it must look like `\\end(id)` and may only " ++
+          "end a block",
+        .IllegalNameSep =>
+          "unexpected '=': the name of an argument must stand at its start",
+        .AssignmentWithoutExpression =>
+          "this assignment has no value",
+        .MissingId =>
+          "missing id behind '='",
+        .IllegalContentAfterId =>
+          "unexpected content behind the id of the call",
+        .IllegalContentInBlockName =>
+          "this is not a valid block name",
+        .MissingColon =>
+          "missing ':' behind the arguments of a block name",
+        else => null,
+      };
     }
 
     fn parserError(
@@ -135,7 +190,15 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
     ) void {
       const self: *@This() = @fieldParentPtr("reporter", reporter);
       self.style(.{.bold}, "{f}", .{pos.startFormatter()});
-      self.renderError("(parse) {s}", .{@tagName(id)});
+      switch (id) {
+        .UnexpectedTokenInSpecialSyntax => self.renderError(
+          "unexpected content; this is a follow-up of a previous error", .{}),
+        .KeywordMustBeCalled => self.renderError(
+          "a keyword cannot be used as a value, it must be called", .{}),
+        .RecordFieldsUnresolvable => self.renderError(
+          "the fields of this record cannot be resolved", .{}),
+        else => self.renderError("(parse) {s}", .{@tagName(id)}),
+      }
     }
 
     fn wrongItemError(

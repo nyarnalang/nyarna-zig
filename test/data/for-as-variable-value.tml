@@ -1,0 +1,18 @@
+=== A \for loop with a literal body is a valid value of a "\var:" definition
+--- input
+\var:
+  l = \listOf(a, b)
+  words = \for(\l, collector=\List):|\i|
+    lit
+  \end(for)
+  joined = \for(\l, collector=\Concat):|\i|
+    <\i>
+  \end(for)
+  literals = \for(\l, collector=\Concat):|\i|
+    lit
+  \end(for)
+\end(var)
+\words::len() \joined \literals
+--- output
+
+2 <a><b> litlit

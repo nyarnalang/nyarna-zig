@@ -1,0 +1,6 @@
+=== A keyword as default value of a variable is an error
+--- input
+\var[a = \block]
+\a
+--- errors:expr
+3:10 - 3:16 KeywordMustBeCalled

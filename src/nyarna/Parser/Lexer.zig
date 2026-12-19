@@ -233,6 +233,9 @@ const Level = struct {
   /// whether this level is a block of prose inside verse content, which a `}`
   /// at the start of a line ends.
   verse_host : bool = false,
+  /// the value of `paren_depth` outside of this level, i.e. when the command
+  /// that owns the level started.
+  parens     : u16 = 0,
 };
 
 /// describes where a modification was imposed
@@ -255,6 +258,12 @@ comments_disabled_at: ?ModStart,
 
 /// whether the pending bracket directly followed an argument list.
 bracket_after_arglist: bool = false,
+
+/// set while recovering from block arguments in inline syntax that are not
+/// closed, when the following '\end(…)' ends a parent of the inline syntax.
+/// Then, '\end(…)' is recognized as end command although the lexer is inside
+/// of inline syntax, and closes that syntax.
+closing_inline: bool = false,
 
 /// the end of the recently emitted token
 /// (the start equals the end of the previously emitted token)
@@ -898,6 +907,9 @@ fn procAfterDepth(self: *Lexer, cur: *u21) ?Token {
 }
 
 fn procBeforeEndId(self: *Lexer) Token {
+  const closing_inline = self.closing_inline;
+  self.closing_inline = false;
+  var ended_parens = self.level.parens;
   var res = self.matchEndCommand(true);
   if (res == .call_id) {
     self.level = self.levels.pop().?;
@@ -908,10 +920,14 @@ fn procBeforeEndId(self: *Lexer) Token {
     }  else {
       var i = @intFromEnum(res) + 1;
       while (i >= @intFromEnum(Token.skipping_call_id)) : (i = i - 1) {
+        ended_parens = self.level.parens;
         self.level = self.levels.pop().?;
       }
     }
   }
+  // the inline syntax that has been closed by the end command was not closed
+  // itself, so the parentheses it opened are still counted.
+  if (closing_inline) self.paren_depth = ended_parens;
   for (self.mods()) |mod| if (mod.*) |ms| {
     if (self.levels.items.len < ms.level_index) mod.* = null;
   };
@@ -1146,14 +1162,14 @@ fn processContent(
     else => if (self.intpr.command_characters.get(cur.*)) |ns| {
       self.ns = ns;
       if (ctx != .capture) {
-        return self.genCommand(cur, ctx != .args and ctx != .locations);
+        return self.genCommand(cur, self.endAllowed(ctx));
       } else {
         const ret = self.genCommand(cur, false);
         self.state = .capture_param;
         return ret;
       }
     } else if (cur.* == self.level.end_char and self.checkEndCommand()) {
-      return self.genCommand(cur, ctx != .args and ctx != .locations);
+      return self.genCommand(cur, self.endAllowed(ctx));
     },
   }
 
@@ -1244,6 +1260,13 @@ fn readLiteral(
     };
   }
   self.cur_stored = cur.*;
+}
+
+/// whether `\end(…)` is an end command in the given kind of content. It is
+/// not inside of arguments, with the exception of recovering from block
+/// arguments in inline syntax, see `closing_inline`.
+fn endAllowed(self: *Lexer, comptime ctx: Surrounding) bool {
+  return (ctx != .args and ctx != .locations) or self.closing_inline;
 }
 
 fn genCommand(
@@ -1494,6 +1517,7 @@ fn exprContinuation(
           .id = "",
           .end_char = self.level.end_char,
           .special = .disabled,
+          .parens = self.paren_depth,
         };
       } else {
         try self.pushLevel();
@@ -1509,10 +1533,7 @@ fn exprContinuation(
         if (self.paren_depth == 0) {
           if (!after_arglist) try self.pushLevel();
           return .blocks_sep;
-        } else {
-          self.state = .in_arg;
-          return .illegal_blocks_start_in_args;
-        }
+        } else return try self.skipBlockArgs(after_arglist);
       };
       switch (cur.*) {
         ':' => {
@@ -1539,10 +1560,7 @@ fn exprContinuation(
             if (!after_arglist) try self.pushLevel();
             self.state = .after_blocks_colon;
             return .blocks_sep;
-          } else {
-            self.state = .in_arg;
-            return .illegal_blocks_start_in_args;
-          }
+          } else return try self.skipBlockArgs(after_arglist);
         },
       }
     },
@@ -1554,6 +1572,168 @@ fn exprContinuation(
       return null;
     }
   }
+}
+
+/// Called at the ':' that starts block arguments inside of inline syntax, i.e.
+/// an argument list `(…)`, inline locations `[…]` or an index. Block arguments
+/// are illegal there. `cur_stored` is the character behind the ':'.
+///
+/// To report the error with as few follow-up errors as possible, this skips the
+/// block arguments. They are lexed as if they were legal (in particular,
+/// nested calls with block arguments and named blocks of the call are part of
+/// them), and the resulting tokens are discarded, until
+///
+///  * a ',' or the closing character of the inline syntax is found in the
+///    block arguments (not in nested blocks), or
+///  * the source ends, or
+///  * an `\end(…)` is found that ends the block arguments, i.e. it contains the
+///    id of the call, no id that doesn't match any open call, or an id of a
+///    call that is nested in the block arguments, or
+///  * an `\end(…)` is found that contains the id of a call that encloses the
+///    inline syntax.
+///
+/// In the first two cases and the last one, the block arguments are unclosed
+/// and `illegal_unclosed_block_args_in_inline` is returned. The lexer then
+/// continues behind the call, in front of the character or `\end(…)` that ended
+/// the block arguments. That `\end(…)` ends the enclosing call and closes the
+/// inline syntax (see `closing_inline`).
+/// In the third case, the `\end(…)` is part of what is skipped, and
+/// `illegal_block_args_in_inline` is returned.
+fn skipBlockArgs(
+  self         : *Lexer,
+  after_arglist: bool,
+) std.mem.Allocator.Error!Token {
+  const alloc = self.intpr.allocator();
+  const start_level  = self.level;
+  const start_levels = try alloc.dupe(Level, self.levels.items);
+  const start_paren  = self.paren_depth;
+  const start_mods   = [2]?ModStart{
+    self.colons_disabled_at, self.comments_disabled_at,
+  };
+  const enclosing =
+    if (after_arglist) start_levels[start_levels.len - 1] else start_level;
+  const opener: u8 = if (enclosing.special == .@"inline" or enclosing.index)
+    '[' else '(';
+  const closer: u8 = if (opener == '[') ']' else ')';
+
+  if (!after_arglist) try self.pushLevel();
+  // our level is the current level if there are this many parent levels.
+  const own = self.levels.items.len;
+  self.state = .after_blocks_colon;
+  // while the block header is read, swallowing must not be entered since
+  // swallowing ends the block, which we want to skip. Behind the header, the
+  // block content is lexed like a legal block.
+  var in_header = true;
+  // number of opener characters in the block arguments that are not closed.
+  var open: usize = 0;
+
+  const Outcome = union(enum) {
+    /// stopped in front of the character that terminates the block arguments.
+    terminator,
+    /// the source has ended.
+    eof,
+    /// consumed the '\end(…)' that ends the block arguments.
+    own_end,
+    /// stopped in front of the '\end(…)' of a parent call, whose start is the
+    /// given cursor.
+    parent_end: model.Cursor,
+  };
+
+  const outcome: Outcome = loop: while (true) {
+    if (in_header and !switch (self.state) {
+      .after_blocks_colon, .config_item_start, .config_item_arg,
+      .after_config, .after_depth, .capture_start, .capture_param,
+      .at_header => true,
+      else => false,
+    }) {
+      in_header = false;
+      self.paren_depth = 0;
+    }
+    const tok_start = self.recent_end;
+    if (
+      self.levels.items.len == own and (
+        self.state == .in_block or self.state == .at_header or
+        self.state == .after_blocks_colon
+      )
+    ) if (self.cur_stored) |c| {
+      if (c == ',' or (c == closer and open == 0)) break :loop .terminator;
+    } else |_| {};
+    const tok = self.next() catch continue;
+    if (self.levels.items.len < own) {
+      // the level of the block arguments has ended without an end command.
+      break :loop .terminator;
+    }
+    switch (tok) {
+      .end_source => break :loop .eof,
+      .literal => if (self.levels.items.len == own) {
+        const text = self.walker.source.content[
+          tok_start.byte_offset..self.recent_end.byte_offset];
+        for (text, 0..) |c, i| {
+          if (c == opener) {
+            open += 1;
+          } else if (c == closer and open > 0) {
+            open -= 1;
+          } else if (c == ',' or c == closer) {
+            // the literal is read again, up to this character.
+            var steps: usize = 0;
+            for (text[0..i]) |b| if ((b & 0xC0) != 0x80) {
+              steps += 1;
+            };
+            self.resumeAt(tok_start);
+            while (steps > 0) : (steps -= 1) {
+              self.cur_stored = self.walker.nextInline();
+            }
+            break :loop .terminator;
+          }
+        }
+      },
+      .block_end_open => {
+        const depth = self.levels.items.len;
+        const id_tok = self.next() catch continue;
+        // index of the ended level, where our level has index `own` (counting
+        // from the root, and the current level being the last one).
+        const ended = switch (id_tok) {
+          .call_id, .wrong_call_id, .no_block_call_id => depth,
+          else => if (
+            @intFromEnum(id_tok) >= @intFromEnum(Token.skipping_call_id)
+          ) depth - id_tok.numSkippedEnds() else depth,
+        };
+        if (ended > own) continue;
+        if (ended < own) break :loop .{.parent_end = tok_start};
+        // skip the ')' that ends the end command.
+        if (self.cur_stored) |c| if (c == ')') {
+          self.cur_stored = self.walker.nextInline();
+        } else {} else |_| {}
+        break :loop .own_end;
+      },
+      else => {},
+    }
+  };
+
+  if (outcome == .own_end) {
+    // like after the end of a legal block.
+    self.paren_depth = start_paren;
+    self.state       = .after_id;
+    self.recent_id   = "";
+    return .illegal_block_args_in_inline;
+  }
+  switch (outcome) {
+    .parent_end => |at| self.resumeAt(at),
+    else => {},
+  }
+  // restore the state before the block arguments, as if they weren't there.
+  self.levels.clearRetainingCapacity();
+  try self.levels.appendSlice(alloc, start_levels);
+  self.level                = start_level;
+  self.paren_depth          = start_paren;
+  self.colons_disabled_at   = start_mods[0];
+  self.comments_disabled_at = start_mods[1];
+  self.state                = if (after_arglist) .after_args else .after_id;
+  switch (outcome) {
+    .parent_end => self.closing_inline = true,
+    else => {},
+  }
+  return .illegal_unclosed_block_args_in_inline;
 }
 
 pub const BracketMode = enum {
@@ -1584,6 +1764,7 @@ pub fn beginBracket(self: *Lexer, mode: BracketMode) !void {
           .end_char = self.level.end_char,
           .special = .disabled,
           .index = true,
+          .parens = self.paren_depth,
         };
       } else {
         try self.pushLevel();
@@ -1603,6 +1784,7 @@ fn pushLevel(self: *Lexer) !void {
     .id = self.recent_id,
     .end_char = self.code_point,
     .special = .disabled,
+    .parens = self.paren_depth,
   };
 }
 

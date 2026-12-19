@@ -98,8 +98,15 @@ pub const Token = enum(u16) {
   /// '(' inside an arglist when not part of a sub-command structure
   illegal_opening_parenthesis,
   /// ':' after an expression that would start blocks when inside an argument
-  /// list.
-  illegal_blocks_start_in_args,
+  /// list or inline locations, together with the block arguments that follow
+  /// and the matching '\end(…)' that ends them. The lexer has skipped all of
+  /// this.
+  illegal_block_args_in_inline,
+  /// like illegal_block_args_in_inline, but the block arguments have not been
+  /// closed by a matching '\end(…)'. They end in front of a ',', the closing
+  /// character of the inline syntax, the '\end(…)' of an open parent call, or
+  /// the end of the source, none of which has been skipped.
+  illegal_unclosed_block_args_in_inline,
   /// command character inside a block name or id_setter
   illegal_command_char,
   /// non-identifier characters occurring where an identifier is expected

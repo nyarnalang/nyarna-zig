@@ -1,0 +1,13 @@
+=== Block arguments in inline locations with nested and named blocks
+--- input
+\var[f = \func[]:
+  \if(true):
+    a, b
+  :else:
+    c
+  \end(if)
+:other:
+  more
+\end(func)]
+--- errors:expr
+3:17 - 11:11 IllegalBlockArgumentsInInlineSyntax

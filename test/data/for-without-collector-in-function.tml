@@ -1,0 +1,35 @@
+=== A for loop without collector can be the body of a declared function
+--- input
+\declare:
+  literals = \func[items: \List(\Text)]:
+    \for(\items):|\i|
+      lit
+    \end(for)
+  \end(func)
+
+  captures = \func[items: \List(\Text)]:
+    \for(\items):|\i|
+      <\i>
+    \end(for)
+  \end(func)
+
+  conditional = \func[items: \List(\Text)]:
+    \for(\items):|\i|
+      \if(true, yes, no)
+    \end(for)
+  \end(func)
+
+  join = \func[items: \List(\Text)]:
+    \for(\items, collector=\Concat):|\i|
+      \i,
+    \end(for)
+  \end(func)
+\end(declare)
+
+\var[items = \listOf(x, y)]
+\literals(\items)::len() \captures(\items)::len() \conditional(\items)::len()
+\join(\literals(\items)) \join(\captures(\items)) \join(\conditional(\items))
+--- output
+
+2 2 2
+lit,lit, <x>,<y>, yes,yes,

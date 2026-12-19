@@ -4669,6 +4669,26 @@ fn probeForScalarType(
   return Types.containedScalar(t) orelse return self.ctx.types().@"void"();
 }
 
+/// returns the type of a reference to the given symbol, for probing the type of
+/// `node`. A reference to a keyword is an error since keywords must be called.
+/// It is reported (like `tryInterpretSymref` does) and the node is poisoned,
+/// so that it is not reported again.
+fn probeSymbolType(
+  self: *Interpreter,
+  node: *model.Node,
+  sym : *model.Symbol,
+) !model.Type {
+  switch (sym.data) {
+    .func => |func| if (func.sig().isKeyword()) {
+      self.ctx.logger.KeywordMustBeCalled(node.pos);
+      node.data = .poison;
+      return self.ctx.types().poison();
+    },
+    else => {},
+  }
+  return try self.typeFromSymbol(sym);
+}
+
 fn typeFromSymbol(self: *Interpreter, sym: *model.Symbol) !model.Type {
   const callable = switch (sym.data) {
     .func      => |f| f.callable,
@@ -5044,7 +5064,7 @@ pub fn probeType(
         return try self.probeType(node, stage, sloppy);
       } else return rc.sig.returns;
     },
-    .resolved_symref => |*ref| return try self.typeFromSymbol(ref.sym),
+    .resolved_symref => |*ref| return try self.probeSymbolType(node, ref.sym),
     .seq             => |*seq| {
       var builder = nyarna.Types.SequenceBuilder.init(
         self.ctx.types(), self.allocator(), false);
@@ -5065,7 +5085,7 @@ pub fn probeType(
     .unresolved_access, .unresolved_call, .unresolved_symref => {
       return switch (try Resolver.init(self, stage).resolveChain(node)) {
         .runtime => |*rc| rc.t,
-        .sym_ref => |*sr| try self.typeFromSymbol(sr.sym),
+        .sym_ref => |*sr| try self.probeSymbolType(node, sr.sym),
         .failed, .function_returning => null,
         .poison  => blk: {
           node.data = .poison;

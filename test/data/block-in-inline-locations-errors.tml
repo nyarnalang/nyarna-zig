@@ -1,11 +1,7 @@
-=== Block start in inline locations is reported without panicking
+=== Block arguments in inline locations, closed by their end command
 --- input
 \var[f = \func[]:
   hello
 \end(func)]
 --- errors:expr
-3:17 - 3:18 IllegalBlocksStartInArgs
-4:3 - 4:8 UnexpectedTokenInSpecialSyntax
-5:1 - 5:11 InvalidEndCommand
-5:11 - 5:12 UnexpectedTokenInSpecialSyntax
-6:1 - 6:1 MissingClosingParenthesis
+3:17 - 5:11 IllegalBlockArgumentsInInlineSyntax

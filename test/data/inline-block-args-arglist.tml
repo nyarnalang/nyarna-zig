@@ -1,0 +1,8 @@
+=== Block arguments in an argument list, ended by the closing parenthesis
+--- input
+\Text(\block:
+  hello
+)
+--- errors:expr
+3:13 - 5:1 IllegalUnclosedBlockArgumentsInInlineSyntax
+3:7 - 3:13 KeywordMustBeCalled

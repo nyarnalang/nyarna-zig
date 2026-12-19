@@ -480,8 +480,10 @@ fn advance(impl: *Impl) model.TokenAt {
       .illegal_code_point => errors.Handler.IllegalCodePoint,
       .illegal_opening_parenthesis =>
         errors.Handler.IllegalOpeningParenthesis,
-      .illegal_blocks_start_in_args =>
-        errors.Handler.IllegalBlocksStartInArgs,
+      .illegal_block_args_in_inline =>
+        errors.Handler.IllegalBlockArgumentsInInlineSyntax,
+      .illegal_unclosed_block_args_in_inline =>
+        errors.Handler.IllegalUnclosedBlockArgumentsInInlineSyntax,
       .illegal_command_char      => errors.Handler.IllegalCommandChar,
       .illegal_characters        => errors.Handler.IllegalCharacters,
       .mixed_indentation         => errors.Handler.MixedIndentation,
@@ -509,7 +511,10 @@ pub fn getNext(self: *@This()) bool {
     .missing_block_name_sep       => errors.Handler.MissingBlockNameEnd,
     .illegal_code_point           => errors.Handler.IllegalCodePoint,
     .illegal_opening_parenthesis  => errors.Handler.IllegalOpeningParenthesis,
-    .illegal_blocks_start_in_args => errors.Handler.IllegalBlocksStartInArgs,
+    .illegal_block_args_in_inline =>
+      errors.Handler.IllegalBlockArgumentsInInlineSyntax,
+    .illegal_unclosed_block_args_in_inline =>
+      errors.Handler.IllegalUnclosedBlockArgumentsInInlineSyntax,
     .illegal_command_char         => errors.Handler.IllegalCommandChar,
     .illegal_characters           => errors.Handler.IllegalCharacters,
     .mixed_indentation            => errors.Handler.MixedIndentation,

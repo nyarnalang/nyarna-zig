@@ -4,7 +4,9 @@ const model = @import("../model/lexing.zig");
 
 pub const LexerError = enum {
   UnknownConfigDirective, MissingClosingParenthesis, InvalidUtf8Encoding,
-  IllegalCodePoint, IllegalOpeningParenthesis, IllegalBlocksStartInArgs,
+  IllegalCodePoint, IllegalOpeningParenthesis,
+  IllegalBlockArgumentsInInlineSyntax,
+  IllegalUnclosedBlockArgumentsInInlineSyntax,
   IllegalCommandChar, MixedIndentation, IllegalIndentation,
   InsufficientIndentation,
   IllegalContentAtHeader, IllegalCharacters, InvalidEndCommand,

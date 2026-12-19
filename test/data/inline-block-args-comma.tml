@@ -1,0 +1,10 @@
+=== Block arguments in an argument list, ended by a comma
+--- input
+\Text(\block:
+  hello, world
+\end(block))
+--- errors:expr
+3:13 - 4:8 IllegalUnclosedBlockArgumentsInInlineSyntax
+3:7 - 3:13 KeywordMustBeCalled
+5:1 - 5:12 InvalidEndCommand
+4:10 - 4:15 TooManyArguments

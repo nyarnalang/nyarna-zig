@@ -1,0 +1,7 @@
+=== Block arguments in inline locations, ended by the closing bracket
+--- input
+\var[f = \func[]:
+  hello
+]
+--- errors:expr
+3:17 - 5:1 IllegalUnclosedBlockArgumentsInInlineSyntax

@@ -1,0 +1,10 @@
+=== A keyword as default value of a record field is an error
+--- input
+\declare:
+  T = \Record:
+    x = \block
+  \end(Record)
+\end(declare)
+\T()::x
+--- errors:expr
+5:9 - 5:15 KeywordMustBeCalled

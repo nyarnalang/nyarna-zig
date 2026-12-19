@@ -1,0 +1,12 @@
+=== Block arguments in inline locations, ended by the end command of a parent
+--- input
+\block:
+  \var[f = \func[]:
+    hello
+\end(block)
+--- errors:expr
+4:19 - 6:1 IllegalUnclosedBlockArgumentsInInlineSyntax
+6:6 - 6:11 SkippingCallId
+  expected = 'var'
+  got = 'block'
+  defined_at = input(4:3)
