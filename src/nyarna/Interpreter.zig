@@ -4642,9 +4642,13 @@ fn probeNodeList(
       const t = (try self.probeType(node, stage, sloppy)) orelse continue;
       const new = try self.ctx.types().sup(sup, t);
       if (new.isNamed(.poison)) {
-        if (try self.tryInterpret(node, .{.kind = .final})) |expr| {
-          node.data = .{.expression = expr};
-        } else node.data = .poison;
+        // the node is interpreted to report errors in its own content. It is
+        // poisoned regardless of the result: an expression would keep the
+        // type that conflicts with the other nodes, and the conflict would be
+        // reported again whenever the list is probed again (e.g. in the
+        // iterations of the function return type calculation).
+        _ = try self.tryInterpret(node, .{.kind = .final});
+        node.data = .poison;
       } else sup = new;
     }
   }
