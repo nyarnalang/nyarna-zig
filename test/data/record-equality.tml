@@ -1,0 +1,25 @@
+=== Records can be compared
+--- input
+\declare:
+  Inner = \Record:
+    n: \Natural
+  \end(Record)
+  P = \Record:
+    x: \Natural
+    y: \Text
+    i: \Inner
+    l: \List(\Natural)
+  \end(Record)
+\end(declare)
+\var[a = \P(1, a, \Inner(1), \List(\Natural)(1, 2))]
+\var[b = \P(1, a, \Inner(1), \List(\Natural)(1, 2))]
+\var[c = \P(1, a, \Inner(2), \List(\Natural)(1, 2))]
+\var[d = \P(1, a, \Inner(1), \List(\Natural)(1, 3))]
+\eq(\a, \b) \eq(\a, \c) \eq(\a, \d) \neq(\a, \c) \a::eq(\b) \a::neq(\b)
+--- output
+
+
+
+
+
+true false false true true false

@@ -1460,6 +1460,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
   pub const @"Sequence::eq" = @"Concat::eq";
   pub const @"HashMap::eq"  = @"Concat::eq";
   pub const @"Enum::eq"     = @"Concat::eq";
+  pub const @"Record::eq"   = @"Concat::eq";
 
   pub fn @"Concat::neq"(
     eval : *nyarna.Evaluator,
@@ -1473,6 +1474,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
   pub const @"Sequence::neq" = @"Concat::neq";
   pub const @"HashMap::neq"  = @"Concat::neq";
   pub const @"Enum::neq"     = @"Concat::neq";
+  pub const @"Record::neq"   = @"Concat::neq";
 
   pub fn @"Sequence::len"(
     eval: *nyarna.Evaluator,

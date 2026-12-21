@@ -615,6 +615,11 @@ protosyms(Enum) {
   index = builtin(Positive)[self: This]
 }
 
+protosyms(Record) {
+  eq  = builtin(Bool)[self, other: This]
+  neq = builtin(Bool)[self, other: This]
+}
+
 protosyms(Textual) {
   len   = builtin(Natural)[self: This]
   eq    = builtin(Bool)[self, other: This]

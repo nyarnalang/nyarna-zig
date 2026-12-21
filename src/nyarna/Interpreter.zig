@@ -4504,8 +4504,10 @@ fn literalDimension(
 /// their `eq` function.
 fn sameTypeKind(a: model.Type, b: model.Type) bool {
   return switch (a) {
-    .named => |n| b == .named and n.data == .@"enum" and
-      b.named.data == .@"enum",
+    .named => |n| b == .named and (
+      (n.data == .@"enum" and b.named.data == .@"enum") or
+      (n.data == .record and b.named.data == .record)
+    ),
     .structural => |s| b == .structural and
       std.meta.activeTag(s.*) == std.meta.activeTag(b.structural.*),
   };
@@ -4513,9 +4515,10 @@ fn sameTypeKind(a: model.Type, b: model.Type) bool {
 
 /// the plan of a comparison. Its operands are either all of the same dimension
 /// (literals without suffix have the dimension Number), or textual, or of an
-/// enum, concat, list, sequence or hashmap type. For the latter two cases, only
-/// \eq and \neq are defined, which call the `eq` / `neq` function of the
-/// operands' common type.
+/// enum, record, concat, list, sequence or hashmap type. For the latter two
+/// cases, only \eq and \neq are defined, which call the `eq` / `neq` function
+/// of the operands' common type. Records are only comparable if they have the
+/// same type.
 fn comparisonPlan(
   self : *Interpreter,
   nop  : *model.Node.IntrinsicOp,
@@ -4560,6 +4563,19 @@ fn comparisonPlan(
         .@"enum" => {
           if (generic_type == null) first_generic = i;
           generic_type = if (generic_type) |gt| try types.sup(gt, t) else t;
+          kinds[i] = t;
+        },
+        // values of different record types are never equal, so it is an error
+        // to compare them.
+        .record => {
+          if (generic_type) |gt| if (!gt.eql(t)) {
+            self.ctx.logger.ExpectedExprOfTypeXGotY(&.{
+              t.at(op.pos), gt.at(operands[first_generic].pos)});
+            poison = true;
+            continue;
+          };
+          if (generic_type == null) first_generic = i;
+          generic_type = t;
           kinds[i] = t;
         },
         else => {
