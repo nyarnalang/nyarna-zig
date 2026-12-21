@@ -2,6 +2,18 @@ const std = @import("std");
 
 const errors = @import("../errors.zig");
 const model  = @import("../model.zig");
+const Trace  = @import("Trace.zig");
+
+/// the innermost entry of the chain of calls that is being processed, see
+/// `Trace`. The chain is passed to `traceFn` after every error.
+trace: ?*const Trace = null,
+
+/// called after an error has been reported if there is a chain of calls that
+/// led to it. Reporters that don't care about the chain may leave this null.
+traceFn: ?*const fn(
+  reporter: *@This(),
+  trace   : *const Trace,
+) void = null,
 
 /// reports a warning. Reporters that do not care about warnings may leave this
 /// null.

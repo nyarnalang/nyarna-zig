@@ -29,6 +29,10 @@ pub const Variable = struct {
     /// by the value it points to.
     static,
   },
+  /// set if the variable stands for a parameter of a macro (its index among
+  /// the macro's parameter variables). References to it in the macro's body
+  /// become `Node.MacroArg`.
+  macro_param: ?u32 = null,
 
   pub fn sym(self: *Variable) *Symbol {
     return Symbol.parent(self);

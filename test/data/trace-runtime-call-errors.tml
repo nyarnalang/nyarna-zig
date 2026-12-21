@@ -1,0 +1,16 @@
+=== An error at runtime shows the calls that led to it
+--- input
+\declare:
+  inner = \func[n: \Natural; items: \List(\Text)]:
+    \items[\n]
+  \end(func)
+  outer = \func[items: \List(\Text)]:
+    \inner(5, \items)
+  \end(func)
+\end(declare)
+\outer(\List(\Text)(a, b))
+--- errors:document
+5:5 - 5:15 IndexError
+  msg = <List with 2 items>: 5
+  via 8:5 - 8:22 call inner(n=5, items=…)
+  via 11:1 - 11:27 call outer(items=…)

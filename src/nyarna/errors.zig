@@ -1,3 +1,4 @@
+const std   = @import("std");
 const ids   = @import("errors/ids.zig");
 const model = @import("model.zig");
 
@@ -16,6 +17,7 @@ pub const SystemNyError          = ids.SystemNyError;
 pub const FileError              = ids.FileError;
 
 pub const Reporter = @import("errors/Reporter.zig");
+pub const Trace    = @import("errors/Trace.zig");
 pub const Handler  = @import("errors/Handler.zig");
 
 const Style = enum(u8) {
@@ -53,6 +55,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           .runtimeErrorFn      = runtimeError,
           .systemNyErrorFn     = systemNyError,
           .fileErrorFn         = fileError,
+          .traceFn             = trace,
         },
         .writer = writer,
       };
@@ -102,6 +105,32 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
       self.style(.{.bold, .fg_yellow}, "[warning] ", .{});
       self.style(.{.bold}, fmt, args);
       self.writer.writeByte('\n') catch unreachable;
+    }
+
+    fn renderTraceEntry(self: *@This(), entry: *const Trace) void {
+      var buf: [512]u8 = undefined;
+      var w = std.Io.Writer.fixed(&buf);
+      // a call that is too long is cut off.
+      entry.writeCall(&w) catch {};
+      const phrase = switch (entry.kind) {
+        .call        => "in call of",
+        .macro_call  => "in expansion of",
+      };
+      self.style(.{.bold}, "  {f}", .{entry.pos.startFormatter()});
+      self.writer.print(" {s} {s}\n", .{phrase, w.buffered()})
+        catch unreachable;
+    }
+
+    /// shows the calls that led to the error, innermost first. Long chains,
+    /// e.g. from recursion, are shortened in the middle.
+    fn trace(reporter: *Reporter, innermost: *const Trace) void {
+      const self: *@This() = @fieldParentPtr("reporter", reporter);
+      var iter = Trace.Iterator.init(innermost);
+      while (iter.next()) |item| switch (item) {
+        .entry   => |entry| self.renderTraceEntry(entry),
+        .skipped => |count| self.writer.print(
+          "  … {} more calls …\n", .{count}) catch unreachable,
+      };
     }
 
     fn warning(

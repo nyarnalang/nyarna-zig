@@ -1,0 +1,16 @@
+=== An error that depends on a macro's argument shows the call
+--- input
+\declare:
+  Box = \macro[inner: \Type]:
+    \Record:
+      value: \inner = hello
+    \end(Record)
+  \end(macro)
+\end(declare)
+\declare:
+  T = \Box(\Natural)
+\end(declare)
+--- errors:expr
+6:23 - 6:28 InvalidNumber
+  repr = hello
+  via 11:7 - 11:21 expansion Box(Natural)

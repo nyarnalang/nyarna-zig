@@ -166,6 +166,9 @@ pub const Funcgen = struct {
   /// macro is not interpreted, but kept as template, and calls of the macro
   /// replace themselves with a copy of that template.
   is_macro: bool = false,
+  /// set for macros if a parameter is invalid. The errors have been logged, and
+  /// the template is not checked.
+  params_invalid: bool = false,
   /// the variables that have been generated for the parameters, set when the
   /// parameters are resolved. Macros use them to find references to
   /// parameters inside of their body.
@@ -432,6 +435,23 @@ pub const ResolvedCall = struct {
   target: *Node,
   args  : []*Node,
   sig   : *const model.Signature,
+
+  pub fn node(self: *@This()) *Node {
+    return Node.parent(self);
+  }
+};
+
+/// a reference to a parameter of the macro whose body contains it. It is
+/// created when the body is resolved and replaced by a copy of the argument
+/// when the macro is called (`NodeGenerator.copy`).
+pub const MacroArg = struct {
+  /// the namespace the reference has been made in.
+  ns      : u15,
+  /// index of the parameter among the parameter variables of the macro.
+  index   : u32,
+  /// the name of the parameter, for diagnostics.
+  name    : []const u8,
+  name_pos: model.Position,
 
   pub fn node(self: *@This()) *Node {
     return Node.parent(self);
@@ -748,6 +768,7 @@ pub const Data = union(enum) {
   relations        : Relations,
   resolved_access  : ResolvedAccess,
   resolved_call    : ResolvedCall,
+  macro_arg        : MacroArg,
   resolved_symref  : ResolvedSymref,
   root_def         : RootDef,
   seq              : Seq,
@@ -793,6 +814,7 @@ fn parent(it: anytype) *Node {
     Relations        => @alignCast(@fieldParentPtr("relations", it)),
     ResolvedAccess   => @alignCast(@fieldParentPtr("resolved_access", it)),
     ResolvedCall     => @alignCast(@fieldParentPtr("resolved_call", it)),
+    MacroArg         => @alignCast(@fieldParentPtr("macro_arg", it)),
     ResolvedSymref   => @alignCast(@fieldParentPtr("resolved_symref", it)),
     RootDef          => @alignCast(@fieldParentPtr("root_def", it)),
     Seq              => @alignCast(@fieldParentPtr("seq", it)),
@@ -826,6 +848,7 @@ fn parent(it: anytype) *Node {
 pub fn lastIdPos(self: *Node) model.Position {
   return switch (self.data) {
     .resolved_access   => |*racc| racc.last_name_pos,
+    .macro_arg         => |*ma| ma.name_pos,
     .resolved_symref   => |*rsym| rsym.name_pos,
     .unresolved_access => |*uacc| uacc.name.pos,
     .unresolved_symref => |*usym| usym.namePos(),

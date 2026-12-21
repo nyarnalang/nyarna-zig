@@ -873,8 +873,13 @@ fn expandMacro(
   const macro  = &func.data.macro;
   const params = func.sig().parameters;
   const pos    = rc.node().pos;
-  const entries = try self.allocator().alloc(
-    model.NodeGenerator.Substitution.Entry, params.len);
+  // the template has errors. They have been logged when it was defined.
+  if (macro.body.data == .poison) return try self.ctx.createValueExpr(
+    try self.ctx.values.poison(pos));
+  // the replacements for the references to the parameters, in the order of the
+  // parameter variables. A parameter that has no variable is invalid.
+  const nodes = try self.allocator().alloc(*model.Node, macro.params.len);
+  for (nodes) |*n| n.* = try self.node_gen.poison(pos);
   var seen_poison = false;
   // argument values, used as key for memoization. Macros with `Ast`
   // parameters are not memoized, since their arguments aren't values.
@@ -886,10 +891,10 @@ fn expandMacro(
   ) else null;
   // the argument values for naming generated types, null for `Ast`.
   const shown = try self.allocator().alloc(?*model.Value, params.len);
-  for (params, args, entries, 0..) |param, arg, *entry, index| {
+  for (params, args, 0..) |param, arg, index| {
     shown[index] = null;
-    const variable = for (macro.params) |v| {
-      if (std.mem.eql(u8, v.sym().name, param.name)) break v;
+    const variable_index = for (macro.params, 0..) |v, i| {
+      if (std.mem.eql(u8, v.sym().name, param.name)) break i;
     } else null;
     const replacement = if (Types.containsAst(param.spec.t)) blk: {
       const value = try self.ctx.evaluate(arg);
@@ -917,12 +922,7 @@ fn expandMacro(
       shown[index] = value;
       break :blk try self.genValueNode(value);
     };
-    entry.* = .{
-      .name     = param.name,
-      .ns       = macro.ns,
-      .variable = variable,
-      .node     = replacement,
-    };
+    if (variable_index) |i| nodes[i] = replacement;
   }
   if (seen_poison) return try self.ctx.createValueExpr(
     try self.ctx.values.poison(pos));
@@ -966,7 +966,7 @@ fn expandMacro(
     return try self.ctx.createValueExpr(try self.ctx.values.poison(pos));
   }
 
-  var subst = model.NodeGenerator.Substitution{.entries = entries};
+  var subst = model.NodeGenerator.Substitution{.nodes = nodes};
   var gen = self.node_gen;
   gen.substitution = &subst;
   // every expansion is interpreted on its own, so it needs frames of its own.
@@ -993,11 +993,18 @@ fn expandMacro(
     .name  = name,
   };
   self.macro_depth += 1;
+  var trace = errors.Trace{
+    .kind = .macro_call, .pos = pos, .callee = .{.func = func},
+    .args = .{.values = shown},
+  };
+  trace.push(&self.ctx.logger.reporter.trace);
   const result = self.tryInterpret(expanded, stage) catch |err| {
+    trace.pop(&self.ctx.logger.reporter.trace);
     self.macro_depth -= 1;
     self.cur_expansion = outer_expansion;
     return err;
   };
+  trace.pop(&self.ctx.logger.reporter.trace);
   self.macro_depth -= 1;
   self.cur_expansion = outer_expansion;
   if (result) |expr| if (expr.data == .value) {
@@ -1046,18 +1053,8 @@ fn writeMacroTypeName(
   try w.writeByte('(');
   for (args, 0..) |arg, index| {
     if (index > 0) try w.writeAll(", ");
-    const value = arg orelse {
-      try w.writeAll("…");
-      continue;
-    };
-    switch (value.data) {
-      .text    => |*t| try w.writeAll(t.content),
-      .@"type" => |*t| try w.print("{f}", .{t.t.formatter()}),
-      .num     => |*n| try w.print("{f}", .{n.formatter()}),
-      .@"enum" => |*e| try w.writeAll(e.t.values.keys()[e.index]),
-      .void    => {},
-      else     => try w.writeAll("…"),
-    }
+    if (arg) |value| try errors.Trace.writeValue(w, value)
+    else try w.writeAll("…");
   }
   try w.writeByte(')');
 }
@@ -2005,19 +2002,26 @@ pub fn tryInterpretFuncParams(
     .resolved = .{.locations = locs.items},
   };
   func.param_vars = variables;
-  if (func.is_macro) for (variables) |v| if (Types.containsAst(v.spec.t)) {
-    // an argument for such a parameter is only known when the macro is
-    // called, so nothing can be resolved that depends on its type. References
-    // to the parameter stay unresolved until they are replaced.
-    v.spec = self.ctx.types().every().at(v.spec.pos);
-  };
+  if (func.is_macro) {
+    for (variables, 0..) |v, index| {
+      v.macro_param = @intCast(index);
+      if (!Types.containsAst(v.spec.t)) continue;
+      // an argument for such a parameter is only known when the macro is
+      // called, so nothing can be resolved that depends on its type.
+      v.spec = self.ctx.types().every().at(v.spec.pos);
+    }
+  }
 
   // resolve references to arguments inside body.
   const mark = try self.markSyms();
   defer self.resetSyms(mark);
   const ns = &self.namespaces.items[func.params_ns];
-  for (variables) |v| _ = try ns.tryRegister(self, v.sym());
+  var all_registered = true;
+  for (variables) |v| {
+    if (!try ns.tryRegister(self, v.sym())) all_registered = false;
+  }
   if (func.is_macro) {
+    func.params_invalid = !all_registered or variables.len != locs.items.len;
     // the body of a macro is a template. Its variables are established when
     // it is expanded, wherever that is.
     try Resolver.init(self, .{.kind = .intermediate}).resolve(func.body);
@@ -2106,9 +2110,43 @@ pub fn finishMacro(
   const gen = model.NodeGenerator.init(self.ctx.global(), self.ctx);
   ret.data = .{.macro = .{
     .body   = try gen.copy(func.body),
-    .ns     = func.params_ns,
     .params = try self.ctx.global().dupe(*model.Symbol.Variable, func.param_vars),
+    .probed = func.params_invalid,
   }};
+  if (func.params_invalid) ret.data.macro.body.data = .poison;
+}
+
+/// checks the template of a macro by expanding it with poison for every
+/// argument, as if the macro was called with arguments that are errors
+/// themselves. Errors that don't depend on the arguments, like unknown symbols,
+/// are logged once, here, instead of at every call. If there are any, the
+/// template is replaced by poison: calls of the macro give poison, silently.
+///
+/// The expansion happens in a scope of its own, and doesn't count as call (no
+/// memoization, no naming of types).
+pub fn probeMacro(self: *Interpreter, func: *model.Function) !void {
+  const macro = &func.data.macro;
+  if (macro.probed) return;
+  macro.probed = true;
+  const pos = func.defined_at;
+  const nodes = try self.allocator().alloc(*model.Node, macro.params.len);
+  for (nodes) |*n| n.* = try self.node_gen.poison(pos);
+  var subst = model.NodeGenerator.Substitution{.nodes = nodes};
+  var gen = self.node_gen;
+  gen.substitution = &subst;
+  gen.fresh_frames = true;
+  const expanded = try gen.copy(macro.body);
+
+  const mark = try self.markSyms();
+  defer self.resetSyms(mark);
+  const outer_expansion = self.cur_expansion;
+  self.cur_expansion = null;
+  defer self.cur_expansion = outer_expansion;
+  const errors_before = self.ctx.logger.count;
+  self.macro_depth += 1;
+  defer self.macro_depth -= 1;
+  _ = try self.tryInterpret(expanded, .{.kind = .final});
+  if (self.ctx.logger.count > errors_before) macro.body.data = .poison;
 }
 
 pub fn tryPregenFunc(
@@ -4259,6 +4297,16 @@ pub fn tryInterpret(
     .relations         => try self.ctx.createValueExpr(
       try self.ctx.values.void(input.pos)),
     .resolved_access   => |*ra| self.tryInterpretRAccess(ra, stage),
+    // the argument is not known before the macro is called. The templates of
+    // macros are never interpreted, so this only happens if the reference
+    // has been left outside of a macro.
+    .macro_arg         => |*ma| blk: {
+      if (stage.kind == .intermediate) break :blk null;
+      self.ctx.logger.InternalError(
+        input.pos, "reference to macro parameter outside of a macro call");
+      break :blk try self.ctx.createValueExpr(
+        try self.ctx.values.poison(ma.name_pos));
+    },
     .resolved_symref   => |*rs| self.tryInterpretSymref(rs),
     .resolved_call     => |*rc| self.tryInterpretCall(rc, stage),
     .seq               =>       self.tryProbeAndInterpret(input, stage),
@@ -5536,6 +5584,7 @@ pub fn probeType(
         return try self.probeType(node, stage, sloppy);
       } else return rc.sig.returns;
     },
+    .macro_arg       => return null,
     .resolved_symref => |*ref| return try self.probeSymbolType(node, ref.sym),
     .seq             => |*seq| {
       var builder = nyarna.Types.SequenceBuilder.init(
@@ -5858,8 +5907,8 @@ pub fn interpretWithTargetScalar(
     .assign, .backend, .builtingen, .builtin_type, .capture, .definition,
     .funcgen, .import, .location, .map, .match, .matcher, .intrinsic_op,
     .output, .relations,
-    .resolved_access, .resolved_symref, .resolved_call, .gen_concat, .gen_enum,
-    .gen_intersection,
+    .macro_arg, .resolved_access, .resolved_symref, .resolved_call,
+    .gen_concat, .gen_enum, .gen_intersection,
     .gen_list, .gen_map, .gen_dimension, .gen_numeric, .gen_optional,
     .gen_sequence, .gen_prototype, .gen_record, .gen_textual, .gen_unique,
     .highlighter, .root_def, .unresolved_access, .unresolved_call,

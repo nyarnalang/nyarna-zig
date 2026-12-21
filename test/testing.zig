@@ -633,6 +633,7 @@ const AstEmitter = struct {
         }
         try rcall.pop();
       },
+      .macro_arg => |ma| try self.emitLine("=MACRO_ARG {s}", .{ma.name}),
       .resolved_symref => |res|
         try self.emitLine("=SYMREF {s}.{s}",
           .{res.sym.defined_at.source.locator.repr, res.sym.name}),
@@ -1328,6 +1329,7 @@ const ErrorEmitter = struct {
         .systemNyErrorFn     = systemNyError,
         .fileErrorFn         = fileError,
         .warningFn           = warning,
+        .traceFn             = trace,
       },
       .handler = handler,
     };
@@ -1374,6 +1376,29 @@ const ErrorEmitter = struct {
         catch unreachable;
       line.len += a.len;
       self.handler.handle(line) catch unreachable;
+    }
+  }
+
+  /// forwards one line per entry of the chain of calls, innermost first.
+  fn trace(reporter: *errors.Reporter, innermost: *const errors.Trace) void {
+    const self: *ErrorEmitter = @fieldParentPtr("api", reporter);
+    var iter = errors.Trace.Iterator.init(innermost);
+    while (iter.next()) |item| {
+      var w = std.Io.Writer.fixed(&self.buffer);
+      switch (item) {
+        .entry => |entry| {
+          w.print("  via {f} - {f} {s} ", .{
+            entry.pos.start.formatter(), entry.pos.end.formatter(),
+            switch (entry.kind) {
+              .call => "call", .macro_call => "expansion",
+            },
+          }) catch unreachable;
+          entry.writeCall(&w) catch unreachable;
+        },
+        .skipped => |count| w.print("  via {} more calls", .{count})
+          catch unreachable,
+      }
+      self.handler.handle(w.buffered()) catch unreachable;
     }
   }
 

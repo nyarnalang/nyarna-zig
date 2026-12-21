@@ -10,3 +10,4 @@
 \end(declare)
 --- errors:expr
 5:11 - 5:24 RecursiveMacroCall
+  via 9:7 - 9:19 expansion Loop(Text)

@@ -632,6 +632,18 @@ fn evalCall(
               call.exprs, fr.func.sig().parameters,
               fr.func.argStart(target_frame), &borrowed)) {
             fr.func.variables.cur_frame = target_frame;
+            // the arguments are all set, they can be shown if an error occurs.
+            var trace = nyarna.errors.Trace{
+              .kind = .call, .pos = call.expr().pos,
+              .callee = .{.func = fr.func},
+              .args = .{.frame = .{
+                .params = fr.func.sig().parameters,
+                .items  = fr.func.argStart(target_frame),
+              }},
+            };
+            const shown = !nyarna.errors.Trace.isInternal(trace.pos);
+            if (shown) trace.push(&self.ctx.logger.reporter.trace);
+            defer if (shown) trace.pop(&self.ctx.logger.reporter.trace);
             const val = try self.evaluate(nf.body);
             try borrowed.finish(self);
             return switch (@TypeOf(impl_ctx)) {

@@ -13,3 +13,5 @@
 \end(declare)
 --- errors:expr
 8:15 - 8:21 RecursiveMacroCall
+  via 5:11 - 5:17 expansion B(Text)
+  via 12:7 - 12:16 expansion A(Text)

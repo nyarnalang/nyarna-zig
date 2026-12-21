@@ -383,8 +383,6 @@ pub const Function = struct {
   /// storage, since the macro may be called from other modules.
   pub const Macro = struct {
     body  : *Node,
-    /// the namespace in which the names of the parameters are declared.
-    ns    : u15,
     /// the variables that stand for the parameters inside of the body, in the
     /// order of the parameters. A macro with an invalid parameter has no
     /// parameter variable for it.
@@ -392,6 +390,8 @@ pub const Function = struct {
     /// results of previous expansions, for macros without `Ast` parameters.
     /// See `Interpreter.expandMacro`.
     memo  : std.ArrayList(Memo) = .empty,
+    /// true once the template has been checked, see `Interpreter.probeMacro`.
+    probed: bool = false,
 
     pub const Memo = struct {
       /// the argument values, in global storage.

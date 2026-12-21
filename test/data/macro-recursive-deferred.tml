@@ -8,18 +8,16 @@
       children: \List(\Tree(\inner)) {varargs}
     \end(Record)
   \end(macro)
-\end(declare)
-\declare:
-  T = \Tree(\Text)
   Later = \Record:
     x: \Text
   \end(Record)
+  T = \Tree(\Text)
+  U = \Tree(\Text)
   f = \func[a: \T]:
     \a::value
   \end(func)
 \end(declare)
-\f(\T(a, \Later(q), \T(b, \Later(r))))
+\f(\U(a, \Later(q), \T(b, \Later(r))))
 --- output
-
 
 a

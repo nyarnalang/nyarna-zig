@@ -1086,6 +1086,21 @@ pub fn execute(self: *CycleResolution) !void {
         else => {}
       }
     }
+
+    // check the templates of the macros of this component, now that the
+    // types and functions they refer to exist.
+    for (defs) |def| switch (def.content.data) {
+      .expression => |expr| switch (expr.data) {
+        .value => |value| switch (value.data) {
+          .funcref => |*fr| if (fr.func.data == .macro) {
+            try self.intpr.probeMacro(fr.func);
+          },
+          else => {},
+        },
+        else => {},
+      },
+      else => {},
+    };
   }
   try self.registerAccessors(ns_data);
 }

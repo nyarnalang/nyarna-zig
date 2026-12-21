@@ -552,6 +552,18 @@ fn resolveSymref(self: Resolver, rs: *model.Node.ResolvedSymref) Chain {
   switch (rs.sym.data) {
     .poison   => return Chain.poison,
     .variable => |*v| {
+      if (v.macro_param) |index| {
+        // a reference to a parameter of the macro whose body is resolved. The
+        // argument is not known before the macro is called, so the
+        // reference stays as it is until it is replaced.
+        const ns = rs.ns;
+        const node = rs.node();
+        node.data = .{.macro_arg = .{
+          .ns = ns, .index = index, .name = rs.sym.name,
+          .name_pos = rs.name_pos,
+        }};
+        return Chain{.failed = ns};
+      }
       if (v.spec.t.isNamed(.every)) {
         if (self.stage.kind == .intermediate) return Chain{.failed = rs.ns};
         // the variable never got its type, which happens if the expression
@@ -659,6 +671,8 @@ fn resolveUAccess(
     // access on an unknown function. can't be resolved.
     .function_returning => |*fr| fr.ns,
     .runtime => |*rc| blk: {
+      // an error has been logged for the subject already.
+      if (rc.t.isNamed(.poison)) return Chain.poison;
       const type_val = switch (rc.base.data) {
         .expression => |expr| switch (expr.data) {
           .value => |val| switch (val.data) {
@@ -889,6 +903,7 @@ pub fn resolveChain(
 ) nyarna.Error!Chain {
   var ns: u15 = undefined;
   const last_name_pos = switch (chain.data) {
+    .macro_arg         => |*ma| return Chain{.failed = ma.ns},
     .resolved_symref   => |*rs| return self.resolveSymref(rs),
     .unresolved_access => |*uacc| return try self.resolveUAccess(uacc),
     .unresolved_call   => |*ucall| return try self.resolveUCall(ucall),
@@ -1041,6 +1056,7 @@ pub fn resolve(
   node: *model.Node,
 ) nyarna.Error!void {
   switch (node.data) {
+    .macro_arg         => {},
     .assign            => |ass| {
       switch (ass.target) {
         .unresolved => |ures| try self.resolve(ures),

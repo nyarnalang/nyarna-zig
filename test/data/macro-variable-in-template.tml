@@ -1,0 +1,16 @@
+=== A template can use a variable that it declares itself
+--- input
+\declare:
+  m = \macro[]:
+    \var[k = \Text(foo)]
+
+    [\k]
+  \end(macro)
+  f = \func[]:
+    \m()
+  \end(func)
+\end(declare)
+\f()
+--- output
+
+[foo]

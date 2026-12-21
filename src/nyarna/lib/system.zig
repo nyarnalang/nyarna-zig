@@ -773,7 +773,10 @@ pub const Impl = lib.Provider.Wrapper(struct {
         .named => false,
       }
     ) {
-      intpr.ctx.logger.NotIterable(&.{expr.expected_type.at(expr.pos)});
+      // poison is an error that has been reported already.
+      if (!expr.expected_type.isNamed(.poison)) {
+        intpr.ctx.logger.NotIterable(&.{expr.expected_type.at(expr.pos)});
+      }
       return try intpr.node_gen.poison(pos);
     }
     var value = try intpr.ctx.evaluate(expr);

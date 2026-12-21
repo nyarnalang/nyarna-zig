@@ -15,20 +15,9 @@ const Self = @This();
 /// Replacements for references to the parameters of a macro, which `copy`
 /// applies if it is set.
 pub const Substitution = struct {
-  pub const Entry = struct {
-    /// the name of the parameter.
-    name    : []const u8,
-    /// the namespace in which the parameter's name is declared.
-    ns      : u15,
-    /// the variable that has been generated for the parameter. References that
-    /// have been resolved refer to it. References that could not be resolved
-    /// (since the parameter has no static type) are found by their name.
-    variable: ?*Symbol.Variable,
-    /// the node that replaces each reference. Every replacement is a copy.
-    node    : *Node,
-  };
-
-  entries: []const Entry,
+  /// the nodes that replace the references (`Node.MacroArg`) to the
+  /// parameters, indexed like the parameters. Every replacement is a copy.
+  nodes: []const *Node,
 };
 
 allocator   : std.mem.Allocator,
@@ -339,13 +328,18 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         })
       ).node();
     },
+    .macro_arg => |*ma| {
+      if (self.substitution) |subst| {
+        return try self.copyReplacement(subst.nodes[ma.index]);
+      }
+      return (try self.newNode(node.pos, .{.macro_arg = .{
+        .ns       = ma.ns,
+        .index    = ma.index,
+        .name     = ma.name,
+        .name_pos = ma.name_pos,
+      }}));
+    },
     .resolved_symref => |*rs| {
-      if (self.substitution) |subst| for (subst.entries) |entry| {
-        if (
-          entry.variable != null and rs.sym.data == .variable and
-          &rs.sym.data.variable == entry.variable.?
-        ) return try self.copyReplacement(entry.node);
-      };
       return (
         try self.rsymref(node.pos, .{
           .ns       = rs.ns,
@@ -391,11 +385,6 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
       ).node();
     },
     .unresolved_symref => |*us| {
-      if (self.substitution) |subst| for (subst.entries) |entry| {
-        if (entry.ns == us.ns and std.mem.eql(u8, entry.name, us.name)) {
-          return try self.copyReplacement(entry.node);
-        }
-      };
       return (
         try self.uSymref(node.pos, .{
           .ns         = us.ns,

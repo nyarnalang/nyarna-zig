@@ -33,6 +33,9 @@ const Writer = struct {
         ++ backend ++ "(self.reporter, ." ++ name);
       inline for (params) |param| try self.output.writeAll(", " ++ param[0]);
       try self.output.writeAll(\\);
+        \\  if (self.reporter.trace) |chain| {
+        \\    if (self.reporter.traceFn) |f| f(self.reporter, chain);
+        \\  }
         \\}
         \\
       );

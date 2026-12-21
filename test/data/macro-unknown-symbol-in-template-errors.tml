@@ -1,0 +1,12 @@
+=== An unknown symbol in the template of a macro is reported where it is defined
+--- input
+\declare:
+  show = \macro[x: \Ast]:
+    [\x \Unknown]
+  \end(macro)
+\end(declare)
+\show(a)
+\show(b)
+--- errors:expr
+5:9 - 5:17 UnknownSymbol
+  repr = Unknown
