@@ -1,0 +1,23 @@
+=== A variable declared in a paragraph of its own adds nothing to the output
+--- input
+\declare:
+  plain = \func[]:
+    \var[foo = \Text(me)]
+
+    Hello, \foo!
+  \end(func)
+  greeter = \macro[who: \Text]:
+    \func[]:
+      \var[tmp: \Text = \who]
+
+      Hello, \tmp!
+    \end(func)
+  \end(macro)
+  g = \greeter(World)
+\end(declare)
+
+[\plain()]
+[\g()]
+--- output
+[Hello, me!]
+[Hello, World!]

@@ -287,6 +287,147 @@ data: Data,
 /// will yield a value with a Type in E_{expected_type}.
 expected_type: Type,
 
+/// variables that an expression may read when it is evaluated at compile time,
+/// because the expression defines them itself.
+const InnerVars = struct {
+  variable : ?*Symbol.Variable,
+  container: ?*model.VariableContainer,
+  next     : ?*const InnerVars,
+
+  fn contains(self: ?*const InnerVars, v: *Symbol.Variable) bool {
+    var cur = self;
+    while (cur) |c| : (cur = c.next) {
+      if (c.variable == v) return true;
+      if (c.container) |cont| if (cont == v.container) return true;
+    }
+    return false;
+  }
+};
+
+/// An expression can be evaluated while the module is still being loaded, i.e.
+/// in a static context, if it neither reads nor assigns variables of the
+/// module: they do not have a value yet. This logs
+/// `VariableInStaticContext` for every subexpression that prevents the
+/// expression from being evaluated in such a context. Returns true if at least
+/// one such subexpression has been found.
+pub fn containsNonStatic(self: *Expression, logger: anytype) bool {
+  return nonStatic(self, null, logger);
+}
+
+fn nonStatic(
+  expr  : *Expression,
+  inner : ?*const InnerVars,
+  logger: anytype,
+) bool {
+  var found = false;
+  switch (expr.data) {
+    .access => |*acc| found = nonStatic(acc.subject, inner, logger),
+    .assignment => |*ass| {
+      logger.VariableInStaticContext(expr.pos);
+      found = true;
+      _ = nonStatic(ass.rexpr, inner, logger);
+    },
+    .branches => |*br| {
+      if (nonStatic(br.condition, inner, logger)) found = true;
+      for (br.branches) |b| if (nonStatic(b, inner, logger)) {found = true;};
+    },
+    .call => |*call| {
+      if (nonStatic(call.target, inner, logger)) found = true;
+      for (call.exprs) |e| if (nonStatic(e, inner, logger)) {found = true;};
+    },
+    .concatenation => |items| {
+      for (items) |e| if (nonStatic(e, inner, logger)) {found = true;};
+    },
+    .conversion  => |*conv| found = nonStatic(conv.inner, inner, logger),
+    .reinterpret => |*re| found = nonStatic(re.inner, inner, logger),
+    .ifopt => |*ifopt| {
+      if (nonStatic(ifopt.condition, inner, logger)) found = true;
+      const scope = InnerVars{
+        .variable = ifopt.variable, .container = null, .next = inner,
+      };
+      if (nonStatic(ifopt.then, &scope, logger)) found = true;
+      if (ifopt.@"else") |e| {
+        if (nonStatic(e, inner, logger)) found = true;
+      }
+    },
+    .location => |*loc| {
+      if (nonStatic(loc.name, inner, logger)) found = true;
+      if (loc.@"type") |t| {
+        if (nonStatic(t, inner, logger)) found = true;
+      }
+      if (loc.default) |d| {
+        if (nonStatic(d, inner, logger)) found = true;
+      }
+    },
+    .map => |*map| {
+      if (nonStatic(map.input, inner, logger)) found = true;
+      if (map.func) |f| {
+        if (nonStatic(f, inner, logger)) found = true;
+      }
+    },
+    .match => |*match| {
+      if (nonStatic(match.subject, inner, logger)) found = true;
+      var iter = match.cases.iterator();
+      while (iter.next()) |entry| {
+        const scope = InnerVars{
+          .variable = null, .container = entry.value_ptr.container,
+          .next = inner,
+        };
+        if (nonStatic(entry.value_ptr.expr, &scope, logger)) found = true;
+      }
+    },
+    .output => |*out| {
+      if (nonStatic(out.name, inner, logger)) found = true;
+      if (nonStatic(out.body, inner, logger)) found = true;
+    },
+    .sequence => |paras| {
+      for (paras) |para| {
+        if (nonStatic(para.content, inner, logger)) found = true;
+      }
+    },
+    .tg_concat   => |*gen| found = nonStatic(gen.inner, inner, logger),
+    .tg_list     => |*gen| found = nonStatic(gen.inner, inner, logger),
+    .tg_optional => |*gen| found = nonStatic(gen.inner, inner, logger),
+    .tg_map      => |*gen| {
+      if (nonStatic(gen.key, inner, logger)) found = true;
+      if (nonStatic(gen.value, inner, logger)) found = true;
+    },
+    .tg_sequence => |*gen| {
+      if (gen.direct) |d| {
+        if (nonStatic(d, inner, logger)) found = true;
+      }
+      if (gen.auto) |a| {
+        if (nonStatic(a, inner, logger)) found = true;
+      }
+      for (gen.inner) |item| {
+        if (nonStatic(item.expr, inner, logger)) found = true;
+      }
+    },
+    .var_retrieval => |*vr| {
+      if (!InnerVars.contains(inner, vr.variable)) {
+        logger.VariableInStaticContext(expr.pos);
+        found = true;
+      }
+    },
+    .varargs => |*va| {
+      for (va.items) |item| {
+        if (nonStatic(item.expr, inner, logger)) found = true;
+      }
+    },
+    .varmap => |*vm| {
+      for (vm.items) |item| {
+        switch (item.key) {
+          .expr   => |e| if (nonStatic(e, inner, logger)) {found = true;},
+          .direct => {},
+        }
+        if (nonStatic(item.value, inner, logger)) found = true;
+      }
+    },
+    .value, .poison, .void => {},
+  }
+  return found;
+}
+
 fn parent(it: anytype) *Expression {
   const t = @typeInfo(@TypeOf(it)).pointer.child;
   const data: *Data = switch (t) {

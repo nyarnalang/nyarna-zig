@@ -1,0 +1,15 @@
+=== The argument of a non-Ast macro parameter cannot refer to variables
+--- input
+\var[t: \Type = \Text]
+\declare:
+  Container = \macro[inner: \Type]:
+    \Record:
+      val: \inner
+    \end(Record)
+  \end(macro)
+\end(declare)
+\declare:
+  X = \Container(\t)
+\end(declare)
+--- errors:expr
+12:18 - 12:20 VariableInStaticContext

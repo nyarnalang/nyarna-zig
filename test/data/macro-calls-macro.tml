@@ -1,0 +1,14 @@
+=== A macro can call other macros
+--- input
+\declare:
+  twice = \macro[x: \Ast]:
+    \x\x
+  \end(macro)
+  quad = \macro[y: \Ast]:
+    \twice(\twice(\y))
+  \end(macro)
+\end(declare)
+\quad(ab)
+--- output
+
+abababab

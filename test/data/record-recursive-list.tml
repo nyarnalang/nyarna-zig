@@ -1,0 +1,12 @@
+=== A record can contain a list of itself
+--- input
+\declare:
+  Tree = \Record:
+    value: \Text
+    children: \List(\Tree) {varargs}
+  \end(Record)
+\end(declare)
+\Tree(a, \Tree(b), \Tree(c))::children[2]::value
+--- output
+
+c

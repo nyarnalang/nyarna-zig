@@ -1,0 +1,21 @@
+=== Calls of a macro with equal arguments yield the same type
+--- input
+\declare:
+  Container = \macro[inner: \Type]:
+    \Record:
+      val: \inner
+    \end(Record)
+  \end(macro)
+\end(declare)
+\declare:
+  A = \Container(\Text)
+  B = \Container(\Text)
+  show = \func[x: \A]:
+    \x::val
+  \end(func)
+\end(declare)
+\show(\B(hello))
+--- output
+
+
+hello

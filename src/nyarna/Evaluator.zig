@@ -645,6 +645,8 @@ fn evalCall(
             return poison(impl_ctx, call.expr().pos);
           }
         },
+        // macros are expanded when they are called, no call is generated.
+        .macro => unreachable,
         .hl => return try self.evalHighlightCall(
           call.expr().pos, fr.func, call.expr().expected_type, call.exprs),
       }

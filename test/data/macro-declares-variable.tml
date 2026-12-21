@@ -1,0 +1,16 @@
+=== A macro establishes its variables where it is called
+--- input
+\declare:
+  decl = \macro[]:
+    \var[tmp: \Text = hello]
+  \end(macro)
+  f = \func[s: \Text]:
+    \decl()
+    <\tmp \s>
+  \end(func)
+\end(declare)
+\f(x)
+--- output
+
+
+<hello x>

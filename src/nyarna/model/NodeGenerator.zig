@@ -12,8 +12,41 @@ const Value      = model.Value;
 
 const Self = @This();
 
-allocator: std.mem.Allocator,
-ctx      : nyarna.Context,
+/// Replacements for references to the parameters of a macro, which `copy`
+/// applies if it is set.
+pub const Substitution = struct {
+  pub const Entry = struct {
+    /// the name of the parameter.
+    name    : []const u8,
+    /// the namespace in which the parameter's name is declared.
+    ns      : u15,
+    /// the variable that has been generated for the parameter. References that
+    /// have been resolved refer to it. References that could not be resolved
+    /// (since the parameter has no static type) are found by their name.
+    variable: ?*Symbol.Variable,
+    /// the node that replaces each reference. Every replacement is a copy.
+    node    : *Node,
+  };
+
+  entries: []const Entry,
+};
+
+allocator   : std.mem.Allocator,
+ctx         : nyarna.Context,
+substitution: ?*const Substitution = null,
+/// if set, `copy` gives the copies of nodes that own a stack frame (functions,
+/// loops, frame roots) frames of their own.
+///
+/// Variable offsets are calculated from the `num_values` of the frame, and the
+/// arguments of a function are at the end of its frame. Two functions
+/// that share a frame therefore have incompatible layouts as soon as both have
+/// registered their variables. Copies that are interpreted, like those of macro
+/// templates and `\unroll` bodies, must set this.
+///
+/// This requires that the variables of the copied nodes are only generated
+/// after copying. That is the case for content that has not been interpreted,
+/// such as content given as `fullast`.
+fresh_frames: bool = false,
 
 pub fn init(allocator: std.mem.Allocator, ctx: nyarna.Context) Self {
   return .{
@@ -30,6 +63,23 @@ pub fn newNode(self: Self, pos: Position, content: Node.Data) !*Node {
   const ret = try self.create();
   ret.* = .{.pos = pos, .data = content};
   return ret;
+}
+
+fn copyContainer(
+  self: Self,
+  c   : *model.VariableContainer,
+) std.mem.Allocator.Error!*model.VariableContainer {
+  if (!self.fresh_frames) return c;
+  const ret = try self.ctx.global().create(model.VariableContainer);
+  ret.* = .{.num_values = c.num_values};
+  return ret;
+}
+
+fn copyContainerOpt(
+  self: Self,
+  c   : ?*model.VariableContainer,
+) std.mem.Allocator.Error!?*model.VariableContainer {
+  return if (c) |container| try self.copyContainer(container) else null;
 }
 
 fn copyVarDefs(self: Self, defs: []Value.Ast.VarDef) ![]Value.Ast.VarDef {
@@ -78,6 +128,17 @@ fn copySymDefs(
   return ret;
 }
 
+/// copies a replacement for a reference. The replacements themselves are not
+/// searched for references to replace.
+fn copyReplacement(
+  self: Self,
+  node: *Node,
+) std.mem.Allocator.Error!*Node {
+  var plain = self;
+  plain.substitution = null;
+  return try plain.copy(node);
+}
+
 pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
   return switch (node.data) {
     .assign => |*ass| (
@@ -100,7 +161,8 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         try self.copyArr(Node.Definition, "definition", ba.funcs),
         if (ba.body) |body| (
           try self.ctx.values.ast(
-            try self.copy(body.root), body.container, &.{}, &.{})
+            try self.copy(body.root), try self.copyContainerOpt(body.container),
+            &.{}, &.{})
         ) else null,
       )
     ).node(),
@@ -142,7 +204,8 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
             for (ast.inner_syms, 0..) |sym, index| syms[index] = sym;
             const cap = try self.copyVarDefs(ast.capture);
             const copied_ast = try self.ctx.values.ast(
-              try self.copy(ast.root), ast.container, syms, cap);
+              try self.copy(ast.root), try self.copyContainerOpt(ast.container),
+              syms, cap);
             const cexpr = try self.ctx.createValueExpr(copied_ast.value());
             break :blk try self.expression(cexpr);
           },
@@ -158,15 +221,17 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         if (f.collector) |collector| try self.copy(collector) else null,
         try self.copy(f.body),
         try self.copyVarDefs(f.captures),
-        f.variables,
+        try self.copyContainer(f.variables),
       )
     ).node(),
-    .funcgen    => |*fg| (
-      try self.funcgen(node.pos,
+    .funcgen    => |*fg| blk: {
+      const copied = try self.funcgen(node.pos,
         if (fg.returns) |returns| try self.copy(returns) else null,
         try self.copy(fg.params.unresolved), fg.params_ns,
-        try self.copy(fg.body), fg.variables)
-    ).node(),
+        try self.copy(fg.body), try self.copyContainer(fg.variables));
+      copied.is_macro = fg.is_macro;
+      break :blk copied.node();
+    },
     .highlighter => |*hl| {
       const renderers = try self.allocator.alloc(
         Node.Highlighter.Renderer, hl.renderers.len);
@@ -274,13 +339,21 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         })
       ).node();
     },
-    .resolved_symref => |*rs| (
-      try self.rsymref(node.pos, .{
-        .ns       = rs.ns,
-        .sym      = rs.sym,
-        .name_pos = rs.name_pos,
-      })
-    ).node(),
+    .resolved_symref => |*rs| {
+      if (self.substitution) |subst| for (subst.entries) |entry| {
+        if (
+          entry.variable != null and rs.sym.data == .variable and
+          &rs.sym.data.variable == entry.variable.?
+        ) return try self.copyReplacement(entry.node);
+      };
+      return (
+        try self.rsymref(node.pos, .{
+          .ns       = rs.ns,
+          .sym      = rs.sym,
+          .name_pos = rs.name_pos,
+        })
+      ).node();
+    },
     .seq => |*s| {
       var items = try self.allocator.alloc(Node.Seq.Item, s.items.len);
       for (s.items, 0..) |item, index| items[index] = .{
@@ -317,13 +390,20 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         })
       ).node();
     },
-    .unresolved_symref => |*us| (
-      try self.uSymref(node.pos, .{
-        .ns         = us.ns,
-        .name       = try self.allocator.dupe(u8, us.name),
-        .nschar_len = us.nschar_len,
-      })
-    ).node(),
+    .unresolved_symref => |*us| {
+      if (self.substitution) |subst| for (subst.entries) |entry| {
+        if (entry.ns == us.ns and std.mem.eql(u8, entry.name, us.name)) {
+          return try self.copyReplacement(entry.node);
+        }
+      };
+      return (
+        try self.uSymref(node.pos, .{
+          .ns         = us.ns,
+          .name       = try self.allocator.dupe(u8, us.name),
+          .nschar_len = us.nschar_len,
+        })
+      ).node();
+    },
     .list_literal => |*ll| {
       const items = try self.allocator.alloc(*Node, ll.items.len);
       for (ll.items, 0..) |item, i| items[i] = try self.copy(item);
@@ -364,6 +444,9 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
       return ret.node();
     },
     .vt_setter => |*vts| try self.vtSetter(vts.v, try self.copy(vts.content)),
+    .var_decl  => |*vd| (
+      try self.varDecl(node.pos, try self.copy(vd.defs), vd.ns)
+    ).node(),
     .intrinsic_op => |*nop| {
       const operands = try self.allocator.alloc(*Node, nop.operands.len);
       for (nop.operands, 0..) |op, i| operands[i] = try self.copy(op);
@@ -1038,6 +1121,16 @@ pub fn varmap(
 ) !*Node.Varmap {
   return &(try self.newNode(
     pos, .{.varmap = .{.t = t, .spec_pos = spec_pos}})).data.varmap;
+}
+
+pub fn varDecl(
+  self: Self,
+  pos : Position,
+  defs: *Node,
+  ns  : u15,
+) !*Node.VarDecl {
+  return &(try self.newNode(
+    pos, .{.var_decl = .{.defs = defs, .ns = ns}})).data.var_decl;
 }
 
 pub fn vtSetter(self: Self, v: *Symbol.Variable, n: *Node) !*Node {

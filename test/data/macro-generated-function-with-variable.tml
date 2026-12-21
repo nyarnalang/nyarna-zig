@@ -1,0 +1,21 @@
+=== Every function a macro generates has the variables of its body
+--- input
+\declare:
+  decl = \macro[]:
+    \var[tmp: \Text = hello]
+  \end(macro)
+  mk = \macro[tag: \Ast]:
+    \func[s: \Text]:
+      \decl()\var[own: \Text = \s]<\tag \tmp \own>
+    \end(func)
+  \end(macro)
+\end(declare)
+\declare:
+  a = \mk(A)
+  b = \mk(B)
+\end(declare)
+\a(x) \b(y)
+--- output
+
+
+<A hello x> <B hello y>

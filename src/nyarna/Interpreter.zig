@@ -20,6 +20,7 @@ const nyarna              = @import("../nyarna.zig");
 const Parser              = @import("Parser.zig");
 const syntaxes            = @import("Parser/syntaxes.zig");
 const unicode             = @import("unicode.zig");
+const VarProcessor        = @import("Interpreter/VarProcessor.zig");
 
 const errors = nyarna.errors;
 const lib    = nyarna.lib;
@@ -124,6 +125,53 @@ pub const ActiveVarContainer = struct {
   /// unfinished. required to link newly created variables to it.
   container: *model.VariableContainer,
 };
+
+/// The frame whose variables are established while its body is resolved, see
+/// `Resolver.frame`. Variables get the next free slot of the frame. The slots
+/// of variables in a scope that has ended are used again.
+pub const FrameCtx = struct {
+  container: *model.VariableContainer,
+  /// the number of variables in the scopes that are currently open.
+  live     : u15 = 0,
+};
+
+/// establishes the variables declared by the given node in the given frame and
+/// replaces the node by the assignments of their initial values.
+pub fn establishVarDecl(
+  self : *Interpreter,
+  node : *model.Node,
+  vd   : *model.Node.VarDecl,
+  frame: *FrameCtx,
+  stage: Stage,
+) !void {
+  var proc = try VarProcessor.init(self, vd.ns, node.pos);
+  proc.frame = frame;
+  // the types of the variables must be known when they are established.
+  proc.stage = .{.kind = .final, .resolve_ctx = stage.resolve_ctx};
+  const res = try proc.node(vd.defs);
+  node.data = res.data;
+}
+
+/// greater than zero while a frame executes the keywords in its body that may
+/// declare variables, see `Resolver.executeInFrame`. `\var` then always leaves
+/// establishing its variables to the frame.
+defer_vars: u32 = 0,
+
+/// the number of macro expansions that are currently in progress.
+macro_depth: u32 = 0,
+
+/// the innermost macro expansion that is in progress and may be referred to
+/// by calls with the same arguments, see `expandMacro`. A record generated at
+/// `pos`, the position of the macro call, is the result of the expansion.
+cur_expansion: ?struct {
+  /// the memo entry of the expansion, null if the macro is not memoized.
+  memo : ?*std.ArrayList(model.Function.Macro.Memo),
+  index: usize,
+  pos  : model.Position,
+  /// the name of the types that the expansion generates, null if the macro
+  /// has no name.
+  name : ?[]const u8,
+} = null,
 
 /// the type that the node at the given position is currently associated with.
 /// A keyword like `\listOf` generates a literal at its own position while it is
@@ -798,12 +846,273 @@ pub fn checkMutArgument(
   }
 }
 
+/// true if `inner` lies within `outer`.
+fn posWithin(inner: model.Position, outer: model.Position) bool {
+  return inner.source == outer.source and
+    inner.start.byte_offset >= outer.start.byte_offset and
+    inner.end.byte_offset <= outer.end.byte_offset;
+}
+
+/// macro expansions that are nested deeper than this are an error.
+const max_macro_depth = 100;
+
+/// expands a call of a macro: the template of the macro is copied, with
+/// references to the parameters replaced by the arguments, and the copy is
+/// interpreted instead of the call.
+///
+/// Arguments for parameters of type `Ast` are used as they are. The other
+/// arguments are evaluated, which is only possible if they don't refer to
+/// variables, and the values replace the references.
+fn expandMacro(
+  self : *Interpreter,
+  rc   : *model.Node.ResolvedCall,
+  func : *model.Function,
+  args : []*model.Expression,
+  stage: Stage,
+) nyarna.Error!?*model.Expression {
+  const macro  = &func.data.macro;
+  const params = func.sig().parameters;
+  const pos    = rc.node().pos;
+  const entries = try self.allocator().alloc(
+    model.NodeGenerator.Substitution.Entry, params.len);
+  var seen_poison = false;
+  // argument values, used as key for memoization. Macros with `Ast`
+  // parameters are not memoized, since their arguments aren't values.
+  const memoizable = for (params) |param| {
+    if (Types.containsAst(param.spec.t)) break false;
+  } else true;
+  const key = if (memoizable) (
+    try self.allocator().alloc(*model.Value, params.len)
+  ) else null;
+  // the argument values for naming generated types, null for `Ast`.
+  const shown = try self.allocator().alloc(?*model.Value, params.len);
+  for (params, args, entries, 0..) |param, arg, *entry, index| {
+    shown[index] = null;
+    const variable = for (macro.params) |v| {
+      if (std.mem.eql(u8, v.sym().name, param.name)) break v;
+    } else null;
+    const replacement = if (Types.containsAst(param.spec.t)) blk: {
+      const value = try self.ctx.evaluate(arg);
+      switch (value.data) {
+        .ast    => |*ast| break :blk ast.root,
+        .void   => break :blk try self.node_gen.void(pos),
+        .poison => {
+          seen_poison = true;
+          break :blk try self.node_gen.poison(pos);
+        },
+        else => {
+          self.ctx.logger.InternalError(
+            pos, "macro parameters that contain Ast must be of type Ast");
+          seen_poison = true;
+          break :blk try self.node_gen.poison(pos);
+        },
+      }
+    } else if (arg.containsNonStatic(self.ctx.logger)) blk: {
+      seen_poison = true;
+      break :blk try self.node_gen.poison(pos);
+    } else blk: {
+      const value = try self.ctx.evaluate(arg);
+      if (value.data == .poison) seen_poison = true;
+      if (key) |k| k[index] = value;
+      shown[index] = value;
+      break :blk try self.genValueNode(value);
+    };
+    entry.* = .{
+      .name     = param.name,
+      .ns       = macro.ns,
+      .variable = variable,
+      .node     = replacement,
+    };
+  }
+  if (seen_poison) return try self.ctx.createValueExpr(
+    try self.ctx.values.poison(pos));
+
+  // a call with the same arguments as an earlier call yields the same result,
+  // e.g. the same type if the macro generates a type.
+  if (key) |k| for (macro.memo.items) |memo| {
+    if (memo.args.len != k.len) continue;
+    for (memo.args, k) |x, y| {
+      if (!lib.system.valuesEqual(x, y)) break;
+    } else if (memo.result) |res| {
+      return try self.ctx.createValueExpr(res);
+    } else if (memo.generated) |generated| {
+      if (
+        generated.data.record.unfinished and !memo.active and
+        !posWithin(pos, macro.body.pos)
+      ) {
+        // the expansion has been deferred and the record is not generated
+        // yet. Calls from outside the macro can be interpreted when it is. If
+        // it still isn't when the call must be interpreted, the call is
+        // expanded separately and generates a type of its own.
+        if (stage.kind != .final and stage.kind != .keyword) return null;
+      } else {
+        const tv = (
+          try self.ctx.values.@"type"(pos, .{.named = generated})
+        ).value();
+        // the constructor of an unfinished record does not exist yet, which
+        // would otherwise be the type of the expression.
+        return if (generated.data.record.unfinished) (
+          try self.ctx.createValueExprWithType(tv, self.ctx.types().@"type"())
+        ) else try self.ctx.createValueExpr(tv);
+      }
+    } else {
+      self.ctx.logger.RecursiveMacroCall(pos);
+      return try self.ctx.createValueExpr(
+        try self.ctx.values.poison(pos));
+    }
+  };
+  if (self.macro_depth >= max_macro_depth) {
+    self.ctx.logger.MacroExpansionTooDeep(pos);
+    return try self.ctx.createValueExpr(try self.ctx.values.poison(pos));
+  }
+
+  var subst = model.NodeGenerator.Substitution{.entries = entries};
+  var gen = self.node_gen;
+  gen.substitution = &subst;
+  // every expansion is interpreted on its own, so it needs frames of its own.
+  gen.fresh_frames = true;
+  const expanded = try gen.copy(macro.body);
+  // the call is registered while it is expanded so that calls within the
+  // expansion can be recognized. If the expansion generates a record, they
+  // refer to the (not yet finished) type of the record.
+  const memo_index: ?usize = if (key) |k| blk: {
+    const global = self.ctx.global();
+    for (k) |v| v.retain();
+    try macro.memo.append(global, .{
+      .args   = try global.dupe(*model.Value, k),
+      .result = null,
+    });
+    break :blk macro.memo.items.len - 1;
+  } else null;
+  const outer_expansion = self.cur_expansion;
+  const name = try self.macroTypeName(func, shown);
+  self.cur_expansion = .{
+    .memo  = if (memo_index != null) &macro.memo else null,
+    .index = memo_index orelse 0,
+    .pos   = expanded.pos,
+    .name  = name,
+  };
+  self.macro_depth += 1;
+  const result = self.tryInterpret(expanded, stage) catch |err| {
+    self.macro_depth -= 1;
+    self.cur_expansion = outer_expansion;
+    return err;
+  };
+  self.macro_depth -= 1;
+  self.cur_expansion = outer_expansion;
+  if (result) |expr| if (expr.data == .value) {
+    nameGeneratedType(expr.data.value, expanded.pos, name);
+  };
+  if (memo_index) |index| {
+    macro.memo.items[index].active = false;
+    if (result) |expr| if (expr.data == .value) {
+      expr.data.value.retain();
+      macro.memo.items[index].result = expr.data.value;
+    } else {
+      _ = macro.memo.orderedRemove(index);
+    } else if (macro.memo.items[index].generated == null) {
+      _ = macro.memo.orderedRemove(index);
+    }
+    // else the expansion is deferred, and the record is generated when the
+    // node that replaces the call can be interpreted. Equal calls refer to
+    // the record in the meantime and afterwards.
+  }
+  // if the expansion cannot be interpreted yet, it replaces the call so that
+  // it isn't expanded again.
+  if (result == null) rc.node().* = expanded.*;
+  return result;
+}
+
+/// the name of a type that a call of the given macro with the given argument
+/// values generates, e.g. `Container(Text)`. Null if the macro has no name.
+fn macroTypeName(
+  self : *Interpreter,
+  func : *model.Function,
+  args : []const ?*model.Value,
+) nyarna.Error!?[]const u8 {
+  const sym = func.name orelse return null;
+  var out = std.Io.Writer.Allocating.init(self.ctx.global());
+  writeMacroTypeName(&out.writer, sym.name, args) catch
+    return error.OutOfMemory; // an allocating writer fails only when out of memory
+  return out.toOwnedSlice() catch error.OutOfMemory;
+}
+
+fn writeMacroTypeName(
+  w    : *std.Io.Writer,
+  name : []const u8,
+  args : []const ?*model.Value,
+) std.Io.Writer.Error!void {
+  try w.writeAll(name);
+  try w.writeByte('(');
+  for (args, 0..) |arg, index| {
+    if (index > 0) try w.writeAll(", ");
+    const value = arg orelse {
+      try w.writeAll("…");
+      continue;
+    };
+    switch (value.data) {
+      .text    => |*t| try w.writeAll(t.content),
+      .@"type" => |*t| try w.print("{f}", .{t.t.formatter()}),
+      .num     => |*n| try w.print("{f}", .{n.formatter()}),
+      .@"enum" => |*e| try w.writeAll(e.t.values.keys()[e.index]),
+      .void    => {},
+      else     => try w.writeAll("…"),
+    }
+  }
+  try w.writeByte(')');
+}
+
+/// gives the type that a macro expansion generated its name, if the result
+/// is such a type. The type is recognized by the position of the call, which
+/// is the position of everything that is generated at the top level of the
+/// expansion.
+fn nameGeneratedType(
+  value: *model.Value,
+  pos  : model.Position,
+  name : ?[]const u8,
+) void {
+  const n = name orelse return;
+  const t = switch (value.data) {
+    .@"type" => |*tv| tv.t,
+    else     => return,
+  };
+  const named = switch (t) {
+    .named      => |named| named,
+    .structural => return,
+  };
+  if (named.name != .none) return;
+  const at = named.at;
+  if (
+    at.source != pos.source or
+    at.start.byte_offset != pos.start.byte_offset or
+    at.end.byte_offset != pos.end.byte_offset
+  ) return;
+  named.name = .{.display = n};
+}
+
+/// returns the function if the call is the call of a macro. Macros are
+/// keywords that are not implemented by the processor. The function's
+/// definition may not be finished yet.
+pub fn calledMacro(rc: *model.Node.ResolvedCall) ?*model.Function {
+  if (!rc.sig.returns.isNamed(.ast)) return null;
+  return switch (rc.target.data) {
+    .resolved_symref => |*rs| switch (rs.sym.data) {
+      .func => |f| if (f.data != .ext) f else null,
+      else  => null,
+    },
+    else => null,
+  };
+}
+
 fn tryInterpretCall(
   self : *Interpreter,
   rc   : *model.Node.ResolvedCall,
   stage: Stage,
 ) nyarna.Error!?*model.Expression {
   const is_keyword = rc.sig.returns.isNamed(.ast);
+  const macro = calledMacro(rc);
+  // a macro whose definition is not finished cannot be expanded yet.
+  if (macro) |m| if (m.data != .macro) return null;
   const target: ?*model.Expression = if (is_keyword) null else (
     try self.tryInterpret(rc.target, stage)
   ) orelse return null;
@@ -811,8 +1120,12 @@ fn tryInterpretCall(
   const cur_allocator =
     if (is_keyword) self.allocator() else self.ctx.global();
   var args_failed_to_interpret = false;
+  // keyword arguments must be resolvable immediately. Macros are expanded
+  // when the arguments are known. If they are not known yet, e.g. because
+  // they refer to a type that is defined in the same `declare`, the call stays
+  // and is interpreted again when the type is resolved.
   const arg_stage = Stage{
-    .kind = if (is_keyword) .keyword else stage.kind,
+    .kind = if (is_keyword and macro == null) .keyword else stage.kind,
     .resolve_ctx = stage.resolve_ctx,
   };
   // in-place modification of args requires that the arg nodes have been
@@ -842,7 +1155,10 @@ fn tryInterpretCall(
   }
 
   if (args_failed_to_interpret) {
-    return if (is_keyword) try self.ctx.createValueExpr(
+    return if (
+      is_keyword and
+      (macro == null or stage.kind == .final or stage.kind == .keyword)
+    ) try self.ctx.createValueExpr(
       try self.ctx.values.poison(rc.node().pos)) else null;
   }
 
@@ -868,6 +1184,8 @@ fn tryInterpretCall(
       .expected_type = rc.sig.returns,
     };
     return expr;
+  } else if (macro) |m| {
+    return try self.expandMacro(rc, m, args, stage);
   } else {
     var eval = self.ctx.evaluator();
     const res = try eval.evaluateKeywordCall(
@@ -1113,28 +1431,36 @@ fn inspectForInput(
     if (
       try self.inspectIterableInput(expr.expected_type.at(expr.pos))
     ) |input| {
-      if (!f_node.gen_vars and f_node.captures.len > 0) {
+      if (!f_node.gen_vars) {
         f_node.gen_vars = true;
         const mark = try self.markSyms();
         defer self.resetSyms(mark);
-        const item_sym = try self.ctx.global().create(model.Symbol);
-        item_sym.* = .{
-          .defined_at = f_node.captures[0].pos,
-          .name       = f_node.captures[0].name,
-          .data       = .{.variable = .{
-            .spec       = input.item_type.at(f_node.input.pos),
-            .container  = f_node.variables,
-            .offset     = f_node.variables.num_values,
-            .kind       = .given,
-          }},
-          .parent_type = null,
-        };
-        f_node.variables.num_values += 1;
-        _ = try self.namespaces.items[f_node.captures[0].ns].tryRegister(
-          self, item_sym);
+        // the variables of the body come first in the frame, the captures
+        // last. Until the variables of the body are established, the captures
+        // get provisional slots, which are replaced below.
+        const first_capture = f_node.variables.num_values;
+        var item_sym: ?*model.Symbol = null;
+        var index_sym: ?*model.Symbol = null;
+        if (f_node.captures.len > 0) {
+          item_sym = try self.ctx.global().create(model.Symbol);
+          item_sym.?.* = .{
+            .defined_at = f_node.captures[0].pos,
+            .name       = f_node.captures[0].name,
+            .data       = .{.variable = .{
+              .spec       = input.item_type.at(f_node.input.pos),
+              .container  = f_node.variables,
+              .offset     = f_node.variables.num_values,
+              .kind       = .given,
+            }},
+            .parent_type = null,
+          };
+          f_node.variables.num_values += 1;
+          _ = try self.namespaces.items[f_node.captures[0].ns].tryRegister(
+            self, item_sym.?);
+        }
         if (f_node.captures.len > 1) {
-          const index_sym = try self.ctx.global().create(model.Symbol);
-          index_sym.* = .{
+          index_sym = try self.ctx.global().create(model.Symbol);
+          index_sym.?.* = .{
             .defined_at = f_node.captures[1].pos,
             .name       = f_node.captures[1].name,
             .data       = .{.variable = .{
@@ -1147,14 +1473,26 @@ fn inspectForInput(
           };
           f_node.variables.num_values += 1;
           _ = try self.namespaces.items[f_node.captures[1].ns].tryRegister(
-            self, index_sym);
+            self, index_sym.?);
         }
         if (f_node.captures.len > 2) {
           self.ctx.logger.UnexpectedCaptureVars(
             f_node.captures[2].pos.span(last(f_node.captures).pos));
           f_node.captures = f_node.captures[0..1];
         }
-        try Resolver.init(self, .{.kind = .intermediate}).resolve(f_node.body);
+        const num_captures = f_node.variables.num_values - first_capture;
+
+        f_node.variables.num_values = first_capture;
+        var frame = FrameCtx{.container = f_node.variables};
+        var resolver = Resolver.init(self, .{
+          .kind = .intermediate, .resolve_ctx = stage.resolve_ctx,
+        });
+        resolver.frame = &frame;
+        try resolver.resolve(f_node.body);
+        const captures_start = f_node.variables.num_values;
+        if (item_sym) |sym| sym.data.variable.offset = captures_start;
+        if (index_sym) |sym| sym.data.variable.offset = captures_start + 1;
+        f_node.variables.num_values = captures_start + num_captures;
       }
       return input;
     } else {
@@ -1666,13 +2004,41 @@ pub fn tryInterpretFuncParams(
   func.params = .{
     .resolved = .{.locations = locs.items},
   };
+  func.param_vars = variables;
+  if (func.is_macro) for (variables) |v| if (Types.containsAst(v.spec.t)) {
+    // an argument for such a parameter is only known when the macro is
+    // called, so nothing can be resolved that depends on its type. References
+    // to the parameter stay unresolved until they are replaced.
+    v.spec = self.ctx.types().every().at(v.spec.pos);
+  };
 
   // resolve references to arguments inside body.
   const mark = try self.markSyms();
   defer self.resetSyms(mark);
   const ns = &self.namespaces.items[func.params_ns];
   for (variables) |v| _ = try ns.tryRegister(self, v.sym());
-  try Resolver.init(self, .{.kind = .intermediate}).resolve(func.body);
+  if (func.is_macro) {
+    // the body of a macro is a template. Its variables are established when
+    // it is expanded, wherever that is.
+    try Resolver.init(self, .{.kind = .intermediate}).resolve(func.body);
+    return true;
+  }
+
+  // The frame contains the variables of the body first and the parameters
+  // last. The variables are established when the references in the body are
+  // resolved, since only the order in which they appear defines which
+  // references they apply to.
+  const first_param = func.variables.num_values - @as(u15, @intCast(variables.len));
+  func.variables.num_values = first_param;
+  var frame = FrameCtx{.container = func.variables};
+  var resolver = Resolver.init(self, .{
+    .kind = .intermediate, .resolve_ctx = stage.resolve_ctx,
+  });
+  resolver.frame = &frame;
+  try resolver.resolve(func.body);
+  const params_start = func.variables.num_values;
+  for (variables) |v| v.offset = params_start + (v.offset - first_param);
+  func.variables.num_values = params_start + @as(u15, @intCast(variables.len));
   return true;
 }
 
@@ -1724,6 +2090,25 @@ pub fn processLocations(
     try collector.push(lval);
   }
   return !failed_some;
+}
+
+/// completes the function generated for the given macro. Its body has been
+/// resolved when the parameters were resolved. The body is not interpreted, but
+/// becomes the template of the macro. It is copied into global storage, since
+/// the macro may be called from other modules, and after the module that
+/// defines it has been loaded.
+pub fn finishMacro(
+  self: *Interpreter,
+  func: *model.Node.Funcgen,
+  ret : *model.Function,
+) !void {
+  if (ret.data == .macro) return;
+  const gen = model.NodeGenerator.init(self.ctx.global(), self.ctx);
+  ret.data = .{.macro = .{
+    .body   = try gen.copy(func.body),
+    .ns     = func.params_ns,
+    .params = try self.ctx.global().dupe(*model.Symbol.Variable, func.param_vars),
+  }};
 }
 
 pub fn tryPregenFunc(
@@ -1824,6 +2209,17 @@ pub fn tryInterpretFunc(
   func : *model.Node.Funcgen,
   stage: Stage,
 ) nyarna.Error!?*model.Function {
+  if (func.is_macro) {
+    // the names in the body of a macro are resolved when it is defined, so a
+    // macro must not be completed before the other definitions of its
+    // `declare` are available. A `declare` completes its macros itself.
+    if (stage.kind == .intermediate and stage.resolve_ctx == null) return null;
+    const ret = (
+      try self.tryPregenFunc(func, self.ctx.types().ast(), stage)
+    ) orelse return null;
+    try self.finishMacro(func, ret);
+    return ret;
+  }
   if (func.returns) |rnode| {
     const ret_val = try self.ctx.evaluate(
       (try self.associate(rnode, self.ctx.types().@"type"().predef(),
@@ -2206,6 +2602,14 @@ pub fn ensureMatchTypesPresent(
       continue;
     };
 
+    if (case.established) continue;
+    case.established = true;
+    // the frame of the case contains the variables of the body, followed by
+    // the capture variable, which holds the subject.
+    const container = case.content.container.?;
+    const mark = try self.markSyms();
+    defer self.resetSyms(mark);
+    var capture: ?*model.Symbol = null;
     switch (case.variable) {
       .def => |val| {
         const sym = try self.ctx.global().create(model.Symbol);
@@ -2214,22 +2618,25 @@ pub fn ensureMatchTypesPresent(
           .name       = try self.ctx.global().dupe(u8, val.name),
           .data       = .{.variable = .{
             .spec       = t,
-            .container  = case.content.container.?,
-            .offset     = case.content.container.?.num_values,
+            .container  = container,
+            // the final slot is known when the body variables are established.
+            .offset     = container.num_values,
             .kind       = .given,
           }},
         };
         case.variable = .{.sym = &sym.data.variable};
         const ns = self.namespace(val.ns);
-        const mark = try self.markSyms();
-        defer self.resetSyms(mark);
-        if (try ns.tryRegister(self, sym)) {
-          try Resolver.init(self, .{.kind = .intermediate}).resolve(
-            case.content.root);
-        }
+        if (try ns.tryRegister(self, sym)) capture = sym;
       },
       .sym, .none  => {},
     }
+    var frame = FrameCtx{.container = container};
+    var resolver = Resolver.init(self, .{
+      .kind = .intermediate, .resolve_ctx = stage.resolve_ctx,
+    });
+    resolver.frame = &frame;
+    try resolver.resolve(case.content.root);
+    if (capture) |sym| sym.data.variable.offset = container.num_values;
   }
   return res;
 }
@@ -3344,6 +3751,25 @@ fn tryGenRecord(
   gr   : *model.Node.tg.Record,
   stage: Stage,
 ) nyarna.Error!?*model.Expression {
+  if (gr.generated == null) if (self.cur_expansion) |ex| {
+    const here = gr.node().pos;
+    if (
+      here.source == ex.pos.source and
+      here.start.byte_offset == ex.pos.start.byte_offset and
+      here.end.byte_offset == ex.pos.end.byte_offset
+    ) {
+      // this record is the result of the macro expansion. It is created now so
+      // that recursive calls of the macro within its fields can refer to it.
+      const named = try self.ctx.global().create(model.Type.Named);
+      named.* = .{
+        .at   = here,
+        .name = if (ex.name) |n| .{.display = n} else .none,
+        .data = .{.record = model.Type.Record.pending},
+      };
+      gr.generated = named;
+      if (ex.memo) |memo| memo.items[ex.index].generated = named;
+    }
+  };
   var failed_parts = false;
   var abstract = false;
   if (gr.abstract) |anode| if (
@@ -3454,8 +3880,8 @@ fn tryGenRecord(
         const named = try self.ctx.global().create(model.Type.Named);
         named.* = .{
           .at   = gr.node().pos,
-          .name = null,
-          .data = .{.record = undefined},
+          .name = .none,
+          .data = .{.record = model.Type.Record.pending},
         };
         gr.generated = named;
         break :blk named;
@@ -3515,6 +3941,7 @@ fn tryGenRecord(
       const builder_res = b.finish();
       target.constructor =
         try builder_res.createCallable(self.ctx.global(), .@"type");
+      target.unfinished = false;
       gr.fields = .{.pregen = undefined};
     },
     .pregen => {
@@ -3525,6 +3952,30 @@ fn tryGenRecord(
     }
   };
   return null;
+}
+
+/// the generation of a record has failed for good, the errors have been
+/// logged. Its type may have been referred to already, e.g. by a recursive
+/// call of a macro, so it is completed as record without fields. Its values
+/// can only be created by errors anyway.
+fn finishFailedRecord(
+  self: *Interpreter,
+  gr  : *model.Node.tg.Record,
+) !void {
+  const generated = gr.generated orelse return;
+  const target = &generated.data.record;
+  if (!target.unfinished) return;
+  target.embeds    = &.{};
+  target.first_own = 0;
+  target.abstract  = false;
+  const target_type = model.Type{.named = generated};
+  var finder = Types.CallableReprFinder.init(self.ctx.types());
+  const finder_res = try finder.finish(target_type, true);
+  var b = try Types.SigBuilder.init(
+    self.ctx, 0, target_type, finder_res.needs_different_repr);
+  target.constructor =
+    try b.finish().createCallable(self.ctx.global(), .@"type");
+  target.unfinished = false;
 }
 
 fn putIntoCategories(
@@ -3684,7 +4135,7 @@ fn tryGenTextual(
   const named = try self.ctx.global().create(model.Type.Named);
   named.* = .{
     .at = gt.node().pos,
-    .name = null,
+    .name = .none,
     .data = .{.textual = .{
       .include = .{
         .chars = chars[0],
@@ -3824,7 +4275,13 @@ pub fn tryInterpret(
       _ = try self.tryGenPrototype(gp, stage);
       return null;
     },
-    .gen_record        => |*gr| self.tryGenRecord(gr, stage),
+    .gen_record        => |*gr| blk: {
+      const res = try self.tryGenRecord(gr, stage);
+      if (res == null and (stage.kind == .final or stage.kind == .keyword)) {
+        try self.finishFailedRecord(gr);
+      }
+      break :blk res;
+    },
     .gen_textual       => |*gt| self.tryGenTextual(gt, stage),
     .gen_unique        => |*gu| {
       self.tryGenUnique(gu, stage);
@@ -3843,6 +4300,14 @@ pub fn tryInterpret(
     .varargs           => |*va| self.tryInterpretVarargs(va, stage),
     .varmap            => |*vm| self.tryInterpretVarmap(vm, stage),
     .vt_setter         => |*vs| self.tryInterpretVarTypeSetter(vs, stage),
+    // the variables aren't established yet, which the construct that owns the
+    // frame does. Until then, nothing in the frame can be interpreted. If that
+    // doesn't happen, there is no such construct.
+    .var_decl          => if (stage.kind == .final) blk: {
+      self.ctx.logger.VariablesNotEstablished(input.pos);
+      break :blk try self.ctx.createValueExpr(
+        try self.ctx.values.poison(input.pos));
+    } else null,
     .void, .poison => {
       const expr = try self.ctx.global().create(model.Expression);
       expr.* = .{
@@ -5055,12 +5520,15 @@ pub fn probeType(
     },
     .resolved_call => |*rc| {
       if (rc.sig.returns.isNamed(.ast)) {
+        const is_macro = calledMacro(rc) != null;
         // this is a keyword call. tryInterpretCall will attempt to
         // execute it.
         if (try self.tryInterpretCall(rc, stage)) |expr| {
           node.data = .{.expression = expr};
           return expr.expected_type;
         }
+        // a macro whose arguments cannot be evaluated yet stays as it is.
+        if (is_macro and node.data == .resolved_call) return null;
         // tryInterpretCall *will* have either called the keyword or
         // generated poison. The keyword may have returned an unresolvable
         // node, on which we recurse.
@@ -5107,6 +5575,7 @@ pub fn probeType(
     .varmap  => |*varmap| return varmap.t.typedef(),
     .void    => return self.ctx.types().void(),
     .poison  => return self.ctx.types().poison(),
+    .var_decl => return null,
   }
 }
 
@@ -5743,6 +6212,7 @@ pub fn interpretWithTargetScalar(
     // cannot happen, because the vt_setter defines a type, nothing can force
     // a type on the vt_setter.
     .vt_setter => unreachable,
+    .var_decl  => return null,
     .void      => return try self.ctx.createValueExpr(
       try self.ctx.values.void(input.pos)),
     .poison    => return try self.ctx.createValueExpr(

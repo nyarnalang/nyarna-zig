@@ -1,0 +1,21 @@
+=== Calls of a macro with different arguments yield different types
+--- input
+\declare:
+  Container = \macro[inner: \Type]:
+    \Record:
+      val: \inner
+    \end(Record)
+  \end(macro)
+\end(declare)
+\declare:
+  A = \Container(\Text)
+  B = \Container(\Natural)
+  show = \func[x: \A]:
+    \x::val
+  \end(func)
+\end(declare)
+\show(\B(3))
+--- errors:expr
+17:7 - 17:12 ExpectedExprOfTypeXGotY
+  main = B
+  other = input(13:19) A

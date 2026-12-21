@@ -1,0 +1,18 @@
+=== A variable cannot be used in the type of a variable in a function
+--- input
+\declare:
+  f = \func[]:
+    \var:
+      foo = \Text
+    \end(var)
+    \var:
+      bar: \foo = warbl
+    \end(var)
+
+    \bar
+  \end(func)
+\end(declare)
+
+\f()
+--- errors:expr
+9:12 - 9:16 VariableInStaticContext

@@ -1,0 +1,21 @@
+=== Macro calls are memoized by record and list arguments
+--- input
+\declare:
+  Rec = \Record:
+    n: \Natural
+  \end(Record)
+  Wrap = \macro[r: \Rec; l: \List(\Natural)]:
+    \Record:
+      v: \Text
+    \end(Record)
+  \end(macro)
+  P = \Wrap(\Rec(1), \List(\Natural)(1, 2))
+  Q = \Wrap(\Rec(1), \List(\Natural)(1, 2))
+  show = \func[x: \P]:
+    \x::v
+  \end(func)
+\end(declare)
+\show(\Q(a))
+--- output
+
+a

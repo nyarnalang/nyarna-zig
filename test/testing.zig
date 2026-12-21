@@ -839,6 +839,11 @@ const AstEmitter = struct {
         try self.process(vs.content);
         try setter.pop();
       },
+      .var_decl => |vd| {
+        const decl = try self.push("VAR_DECL");
+        try self.process(vd.defs);
+        try decl.pop();
+      },
       .void => try self.emitLine("=VOID", .{}),
       .poison => try self.emitLine("=POISON", .{}),
     }
@@ -1098,9 +1103,12 @@ const AstEmitter = struct {
         }
       },
       .named => |i| {
-        if (i.name) |sym| try self.emitLine("=TYPE {s} {s}.{s}",
-          .{@tagName(i.data), sym.defined_at.source.locator.repr, sym.name})
-        else {
+        // types that only have a display name are emitted by structure, like
+        // unnamed ones.
+        if (i.name == .symbol) try self.emitLine("=TYPE {s} {s}.{s}", .{
+          @tagName(i.data), i.name.symbol.defined_at.source.locator.repr,
+          i.name.symbol.name,
+        }) else {
           const tc = try self.pushWithKey("TYPE", @tagName(i.data), null);
           switch (i.data) {
             .textual => unreachable,

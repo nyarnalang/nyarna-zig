@@ -367,7 +367,7 @@ pub fn init(ctx: nyarna.Context) !Self {
     const val = &@field(ret.predefined, name);
     val.* = .{
       .at   = model.Position.intrinsic(),
-      .name = null,
+      .name = .none,
       .data = @unionInit(
         @TypeOf(val.data), name,
         if (@FieldType(@TypeOf(val.data), name) == void) {} else .{}),
@@ -586,7 +586,7 @@ pub fn sup(
           const named = try self.allocator.create(model.Type.Named);
           named.* = .{
             .at   = model.Position.intrinsic(),
-            .name = null,
+            .name = .none,
             .data = .{.numeric = .{
               .dimension = in1.dimension,
               .min       = boundUnion(in1.min, in2.min, .lt),
@@ -678,7 +678,7 @@ pub fn sup(
         const ret = try self.allocator.create(model.Type.Named);
         ret.* = .{
           .at   = model.Position.intrinsic(),
-          .name = null,
+          .name = .none,
           .data = .{.textual = .{
             .include = .{
               .chars      = include,
@@ -1242,7 +1242,7 @@ pub fn typeType(self: *Self, t: model.Type) !model.Type {
         ) orelse return self.@"type"();
         return constructor.typedef();
       },
-      .record  => |*rec| if (rec.abstract) {
+      .record  => |*rec| if (rec.unfinished or rec.abstract) {
         return self.@"type"();
        } else return rec.constructor.typedef(),
       .location, .definition, .schema_def, .schema_ext, .void, .output =>
@@ -1320,7 +1320,7 @@ pub fn inverseOf(
   const named = try self.allocator.create(model.Type.Named);
   named.* = .{
     .at   = d.pos(),
-    .name = null,
+    .name = .none,
     .data = .{.dimension = .{
       .suffixes    = d.inverse_suffixes,
       .inverse     = d,
@@ -1344,7 +1344,7 @@ pub fn suffixEnumOf(
   const named = try self.allocator.create(model.Type.Named);
   named.* = .{
     .at   = declared.pos(),
-    .name = null,
+    .name = .none,
     .data = .{.@"enum" = .{.values = .empty}},
   };
   const se = &named.data.@"enum";

@@ -1,0 +1,25 @@
+=== Macros that generate records can call each other recursively
+--- input
+\declare:
+  Even = \macro[t: \Type]:
+    \Record:
+      value: \t
+      next: \Optional(\Odd(\t))
+    \end(Record)
+  \end(macro)
+  Odd = \macro[t: \Type]:
+    \Record:
+      value: \t
+      next: \Optional(\Even(\t))
+    \end(Record)
+  \end(macro)
+\end(declare)
+\declare:
+  E = \Even(\Text)
+  O = \Odd(\Text)
+\end(declare)
+\E(a, \O(b, \E(c)))::value
+--- output
+
+
+a

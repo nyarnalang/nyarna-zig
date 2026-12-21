@@ -1,0 +1,14 @@
+=== A macro can be used in the declare that defines it
+--- input
+\declare:
+  Container = \macro[inner: \Type]:
+    \Record:
+      val: \inner
+    \end(Record)
+  \end(macro)
+  Box = \Container(\Text)
+\end(declare)
+\Box(hi)::val
+--- output
+
+hi

@@ -1,0 +1,9 @@
+=== Every iteration of an unroll with a loop in its body has its own frame
+--- input
+\unroll(\listOf(a, b, c)):|\w|
+  \for(\listOf(x, y), collector=\Concat):|\i|
+    \w\i
+  \end(for)
+\end(unroll)
+--- output
+axaybxbycxcy

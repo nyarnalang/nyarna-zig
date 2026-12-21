@@ -90,6 +90,32 @@ allNamespaces {
     body  : FrameRoot {primary};
   ]
 
+  # This keyword defines a macro. A macro's canonical name is defined like that
+  # of a function, and macros are callable like functions, but calls to them
+  # resolve statically. Resolving a macro call will replace it with the macro's
+  # body at the call site, with parameter references being replaced by the
+  # given arguments.
+  #
+  # A macro's body is thus a template, and even constructs that are evaluated
+  # statically, like calls to keywords or other macros, are evaluated at the
+  # macro's call sites. However, referenced names in a macro (symbols, record
+  # fields, ...) are resolved in the context where the macro is defined.
+  #
+  # Macros may have parameters with the type Ast. An argument to such a
+  # parameter is not evaluated statically; instead, references that parameter
+  # are replaced by the given expression during macro call resolution.
+  #
+  # All macro parameters that do not have the type Ast are evaluated statically
+  # and thus must not contain references to variables, but may contain other
+  # constructs that can be evaluated statically.
+  #
+  # A macro is not a first-class value like functions and types are. Macros may
+  # only be used as callee in a call, or as right-hand side of a definition.
+  macro = keyword[
+    params: Optional(Ast), {}:<syntax locations>;
+    body  : Ast {primary}:<fullast>;
+  ]
+
   # This keyword imports another module into the current one. All exported
   # symbols of the referenced module will be established in the namespace
   # from which `import` was called.

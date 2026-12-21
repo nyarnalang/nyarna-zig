@@ -220,7 +220,7 @@ fn procBackend(
       try self.loader.data.storage.allocator().create(model.Type.Named);
     named.* = .{
       .at   = root.pos,
-      .name = null,
+      .name = .none,
       .data = .{.record = .{
         .embeds      = &.{},
         .first_own   = 0,

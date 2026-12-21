@@ -1,0 +1,15 @@
+=== Macros that call each other with the same arguments need to generate records
+--- input
+\declare:
+  A = \macro[t: \Type]:
+    \List(\B(\t))
+  \end(macro)
+  B = \macro[t: \Type]:
+    \Optional(\A(\t))
+  \end(macro)
+\end(declare)
+\declare:
+  X = \A(\Text)
+\end(declare)
+--- errors:expr
+8:15 - 8:21 RecursiveMacroCall

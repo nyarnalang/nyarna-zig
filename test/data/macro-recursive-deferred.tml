@@ -1,0 +1,25 @@
+=== A recursive macro call whose expansion depends on a later definition
+--- input
+\declare:
+  Tree = \macro[inner: \Type]:
+    \Record:
+      value: \inner
+      extra: \Later
+      children: \List(\Tree(\inner)) {varargs}
+    \end(Record)
+  \end(macro)
+\end(declare)
+\declare:
+  T = \Tree(\Text)
+  Later = \Record:
+    x: \Text
+  \end(Record)
+  f = \func[a: \T]:
+    \a::value
+  \end(func)
+\end(declare)
+\f(\T(a, \Later(q), \T(b, \Later(r))))
+--- output
+
+
+a

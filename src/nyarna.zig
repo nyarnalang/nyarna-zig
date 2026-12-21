@@ -98,11 +98,17 @@ pub const Context = struct {
     return Evaluator{.ctx = self.*};
   }
 
-  /// shorthand for evaluating the given expression with a new Evaluator.
+  /// shorthand for evaluating the given expression with a new Evaluator. The
+  /// expression is evaluated while the module is being loaded, in a static
+  /// context, in which variables have no value. It is an error if it uses
+  /// variables, and the result is poison.
   pub fn evaluate(
     self: *const Context,
     expr: *model.Expression,
   ) Error!*model.Value {
+    if (expr.containsNonStatic(self.logger)) {
+      return try self.values.poison(expr.pos);
+    }
     var eval = self.evaluator();
     return eval.evaluate(expr);
   }

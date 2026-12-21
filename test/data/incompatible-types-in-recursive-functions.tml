@@ -1,0 +1,14 @@
+=== An incompatible concatenation is reported once in mutually recursive functions
+--- input
+\declare:
+  f = \func[]:
+    \listOf(a) b \g()
+  \end(func)
+  g = \func[]:
+    \f()
+  \end(func)
+\end(declare)
+--- errors:expr
+5:15 - 5:20 IncompatibleTypes
+  main = Literal
+  other = input(5:5) List<Text>

@@ -344,8 +344,8 @@ pub const InstanceSyms = struct {
       // name the created type after the member type, unless it already has a
       // name (e.g. Number::Inverse is Number).
       if (data == .@"type") switch (data.@"type") {
-        .named => |named| if (named.name == null) {
-          named.name = sym;
+        .named => |named| if (named.name != .symbol) {
+          named.name = .{.symbol = sym};
         },
         .structural => {},
       };

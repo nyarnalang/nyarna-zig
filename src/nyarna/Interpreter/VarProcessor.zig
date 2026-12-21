@@ -14,6 +14,11 @@ concat_loc : model.Type,
 ac         : *Interpreter.ActiveVarContainer,
 namespace  : *Interpreter.Namespace,
 ns_index   : u15,
+/// if set, the variables are established in this frame, which then determines
+/// their slot, instead of the active container.
+frame      : ?*Interpreter.FrameCtx = null,
+/// the stage in which the types of the variables are interpreted.
+stage      : Interpreter.Stage = .{.kind = .keyword},
 
 const last = @import("../helpers.zig").last;
 
@@ -55,12 +60,13 @@ pub fn node(self: @This(), n: *model.Node) nyarna.Error!*model.Node {
 
       const spec: model.SpecType = if (loc.@"type") |tnode| blk: {
         const expr = (try self.ip.associate(
-          tnode, self.ip.ctx.types().@"type"().predef(),
-          .{.kind = .keyword}
+          tnode, self.ip.ctx.types().@"type"().predef(), self.stage
         )) orelse return self.empty();
         const val = try self.ip.ctx.evaluate(expr);
         switch (val.data) {
-          .poison => return try self.empty(),
+          // the variable is established nevertheless, so that references to it
+          // do not cause further errors.
+          .poison => break :blk self.ip.ctx.types().poison().at(val.origin),
           .@"type" => |*tv| break :blk tv.t.at(val.origin),
           else => unreachable,
         }
@@ -143,21 +149,24 @@ fn variable(
   initial : *model.Node,
 ) !*model.Node {
   const sym = try self.ip.ctx.global().create(model.Symbol);
-  const offset: u15 = @intCast(self.ip.symbols.items.len - self.ac.offset);
+  const container = if (self.frame) |f| f.container else self.ac.container;
+  const offset: u15 = if (self.frame) |f| f.live else @intCast(
+    self.ip.symbols.items.len - self.ac.offset);
   sym.* = .{
     .defined_at = name_pos,
     .name       = name,
     .data       = .{.variable = .{
       .spec       = spec,
-      .container  = self.ac.container,
+      .container  = container,
       .offset     = offset,
       .kind       = .assignable,
     }},
     .parent_type = null,
   };
   if (try self.namespace.tryRegister(self.ip, sym)) {
-    if (offset + 1 > self.ac.container.num_values) {
-      self.ac.container.num_values = offset + 1;
+    if (self.frame) |f| f.live += 1;
+    if (offset + 1 > container.num_values) {
+      container.num_values = offset + 1;
     }
     const replacement = if (spec.t.isNamed(.every))
       // t being .every means that it depends on the initial expression,
@@ -225,7 +234,7 @@ fn defaultValue(
         return try self.ip.genValueNode(eval.value());
       },
       .record => null,
-      .ast, .frame_root, .void, .every =>
+      .ast, .frame_root, .void, .every, .poison =>
         try self.ip.node_gen.void(vpos),
       else => return null,
     },

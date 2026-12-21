@@ -1,0 +1,12 @@
+=== A variable cannot be used in the type of a variable at module level
+--- input
+\var:
+  foo = \Text
+\end(var)
+\var:
+  bar: \foo = warbl
+\end(var)
+
+\bar
+--- errors:expr
+7:8 - 7:12 VariableInStaticContext

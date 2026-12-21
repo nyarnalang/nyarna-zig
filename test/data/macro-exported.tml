@@ -1,0 +1,20 @@
+=== An exported macro uses the names visible where it is defined
+--- input:Lib
+\library()
+
+\declare:
+:public:
+  wrap = \macro[inner: \Ast]:
+    [\helper() \inner]
+  \end(macro)
+:private:
+  helper = \func[]:
+    from lib
+  \end(func)
+\end(declare)
+--- input
+\import(Lib)
+
+\wrap(text)
+--- output
+[from lib text]

@@ -1,0 +1,11 @@
+=== A macro parameter of type Optional(Ast) may be omitted
+--- input
+\declare:
+  pair = \macro[a: \Ast; b: \Optional(\Ast)]:
+    <\a|\b>
+  \end(macro)
+\end(declare)
+\pair(x, y) \pair(z)
+--- output
+
+<x|y> <z|>

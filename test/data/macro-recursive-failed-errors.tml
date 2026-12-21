@@ -1,0 +1,18 @@
+=== A recursive expansion that fails reports the error once
+--- input
+\declare:
+  Tree = \macro[inner: \Type]:
+    \Record:
+      value: \inner
+      bad: \Unknown
+      children: \List(\Tree(\inner)) {varargs}
+    \end(Record)
+  \end(macro)
+\end(declare)
+\declare:
+  T = \Tree(\Text)
+\end(declare)
+\T(a, \T(b))::children[1]::value
+--- errors:expr
+7:12 - 7:20 UnknownSymbol
+  repr = Unknown

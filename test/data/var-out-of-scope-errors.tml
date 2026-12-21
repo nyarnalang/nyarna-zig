@@ -1,0 +1,13 @@
+=== A variable is not visible behind the block it is declared in
+--- input
+\declare:
+  f = \func[s: \Text]:
+    \if(true):
+      \var[a: \Text = \s]
+    \end(if)
+    <\a>
+  \end(func)
+\end(declare)
+--- errors:expr
+8:6 - 8:8 UnknownSymbol
+  repr = a

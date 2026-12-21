@@ -1,0 +1,14 @@
+=== Variables can be declared in the case of a match
+--- input
+\var[c: \Text = hello]
+\match(\c):
+  :(\Text):|\v|
+    \var[w: \Text = \v]
+    \var[z: \Text = \w]
+    <\w \z>
+\end(match)
+--- output
+
+
+
+<hello hello>

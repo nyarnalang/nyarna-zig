@@ -222,6 +222,57 @@ pub fn createRenderers(
   return collected.items;
 }
 
+/// structural equality of two values of the same type.
+pub fn valuesEqual(a: *model.Value, b: *model.Value) bool {
+  if (a == b) return true;
+  return switch (a.data) {
+    .text => |*t| b.data == .text and
+      std.mem.eql(u8, t.content, b.data.text.content),
+    .num => |*n| b.data == .num and n.dim == b.data.num.dim and
+      n.content.order(b.data.num.content) == .eq,
+    .@"enum" => |*e| b.data == .@"enum" and e.t == b.data.@"enum".t and
+      e.index == b.data.@"enum".index,
+    .@"type" => |*t| b.data == .@"type" and
+      model.Type.eql(t.t, b.data.@"type".t),
+    .void => b.data == .void,
+    .concat => |*c| b.data == .concat and
+      sliceEqual(c.content.items, b.data.concat.content.items),
+    .list => |*l| b.data == .list and
+      sliceEqual(l.content.items, b.data.list.content.items),
+    .seq => |*sq| blk: {
+      if (b.data != .seq) break :blk false;
+      const other = b.data.seq.content.items;
+      if (sq.content.items.len != other.len) break :blk false;
+      for (sq.content.items, other) |x, y| {
+        if (x.lf_after != y.lf_after or !valuesEqual(x.content, y.content)) {
+          break :blk false;
+        }
+      }
+      break :blk true;
+    },
+    .record => |*r| b.data == .record and r.t == b.data.record.t and
+      sliceEqual(r.fields, b.data.record.fields),
+    .hashmap => |*h| blk: {
+      if (b.data != .hashmap) break :blk false;
+      const other = &b.data.hashmap.items;
+      if (h.items.count() != other.count()) break :blk false;
+      var it = h.items.iterator();
+      while (it.next()) |entry| {
+        const found = other.get(entry.key_ptr.*) orelse break :blk false;
+        if (!valuesEqual(entry.value_ptr.*, found)) break :blk false;
+      }
+      break :blk true;
+    },
+    else => false,
+  };
+}
+
+fn sliceEqual(a: []const *model.Value, b: []const *model.Value) bool {
+  if (a.len != b.len) return false;
+  for (a, b) |x, y| if (!valuesEqual(x, y)) return false;
+  return true;
+}
+
 pub const Impl = lib.Provider.Wrapper(struct {
   //---------
   // keywords
@@ -505,6 +556,26 @@ pub const Impl = lib.Provider.Wrapper(struct {
     ).node();
   }
 
+  pub fn macro(
+    intpr : *Interpreter,
+    pos   : model.Position,
+    ns    : u15,
+    params: ?*model.Node,
+    body  : *model.Node,
+  ) nyarna.Error!*model.Node {
+    const pnode = params orelse try intpr.node_gen.void(pos);
+    // macros have no stack frame, but their parameters need a container.
+    const container =
+      try intpr.ctx.global().create(model.VariableContainer);
+    container.* = .{.num_values = 0};
+    const fgen = try intpr.node_gen.funcgen(
+      pos, null, pnode, ns, body, container);
+    fgen.is_macro    = true;
+    // macros are keywords, which return an Ast.
+    fgen.cur_returns = intpr.ctx.types().ast();
+    return fgen.node();
+  }
+
   pub fn highlighter(
     intpr     : *Interpreter,
     pos       : model.Position,
@@ -718,6 +789,10 @@ pub const Impl = lib.Provider.Wrapper(struct {
       else      => 1,
     });
 
+    // every iteration is interpreted on its own, so it needs frames of its own.
+    var copier = intpr.node_gen;
+    copier.fresh_frames = true;
+
     const ns =
       if (body.capture.len > 0) body.capture[0].ns else std.math.maxInt(u15);
     // TODO: allow different namespaces (?)
@@ -738,7 +813,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
         try cctx.entries.put(
           body.capture[1].name, try intpr.genValueNode(int_val.value()));
       }
-      const root = try intpr.node_gen.copy(body.root);
+      const root = try copier.copy(body.root);
       try resolver.resolve(root);
       generated.appendAssumeCapacity(root);
     }
@@ -768,6 +843,11 @@ pub const Impl = lib.Provider.Wrapper(struct {
     ns   : u15,
     defs : *model.Node,
   ) nyarna.Error!*model.Node {
+    // inside of a frame, the construct that owns it establishes the variables,
+    // since it must lay out all variables of the frame.
+    if (intpr.var_containers.items.len > 1 or intpr.defer_vars > 0) {
+      return (try intpr.node_gen.varDecl(pos, defs, ns)).node();
+    }
     return try (try VarProcessor.init(intpr, ns, pos)).node(defs);
   }
 
@@ -1342,57 +1422,6 @@ pub const Impl = lib.Provider.Wrapper(struct {
     ).value();
   }
 
-  /// structural equality of two values of the same type.
-  fn valuesEqual(a: *model.Value, b: *model.Value) bool {
-    if (a == b) return true;
-    return switch (a.data) {
-      .text => |*t| b.data == .text and
-        std.mem.eql(u8, t.content, b.data.text.content),
-      .num => |*n| b.data == .num and n.dim == b.data.num.dim and
-        n.content.order(b.data.num.content) == .eq,
-      .@"enum" => |*e| b.data == .@"enum" and e.t == b.data.@"enum".t and
-        e.index == b.data.@"enum".index,
-      .@"type" => |*t| b.data == .@"type" and
-        model.Type.eql(t.t, b.data.@"type".t),
-      .void => b.data == .void,
-      .concat => |*c| b.data == .concat and
-        sliceEqual(c.content.items, b.data.concat.content.items),
-      .list => |*l| b.data == .list and
-        sliceEqual(l.content.items, b.data.list.content.items),
-      .seq => |*sq| blk: {
-        if (b.data != .seq) break :blk false;
-        const other = b.data.seq.content.items;
-        if (sq.content.items.len != other.len) break :blk false;
-        for (sq.content.items, other) |x, y| {
-          if (x.lf_after != y.lf_after or !valuesEqual(x.content, y.content)) {
-            break :blk false;
-          }
-        }
-        break :blk true;
-      },
-      .record => |*r| b.data == .record and r.t == b.data.record.t and
-        sliceEqual(r.fields, b.data.record.fields),
-      .hashmap => |*h| blk: {
-        if (b.data != .hashmap) break :blk false;
-        const other = &b.data.hashmap.items;
-        if (h.items.count() != other.count()) break :blk false;
-        var it = h.items.iterator();
-        while (it.next()) |entry| {
-          const found = other.get(entry.key_ptr.*) orelse break :blk false;
-          if (!valuesEqual(entry.value_ptr.*, found)) break :blk false;
-        }
-        break :blk true;
-      },
-      else => false,
-    };
-  }
-
-  fn sliceEqual(a: []const *model.Value, b: []const *model.Value) bool {
-    if (a.len != b.len) return false;
-    for (a, b) |x, y| if (!valuesEqual(x, y)) return false;
-    return true;
-  }
-
   pub fn @"Concat::eq"(
     eval : *nyarna.Evaluator,
     pos  : model.Position,
@@ -1823,7 +1852,11 @@ pub const Checker = struct {
   fn implName(self: *Checker, sym: *model.Symbol) []const u8 {
     return if (sym.parent_type) |t| blk: {
       const t_name = switch (t) {
-        .named => |named| named.name.?.name,
+        .named => |named| switch (named.name) {
+          .symbol  => |name_sym| name_sym.name,
+          .display => |name| name,
+          .none    => unreachable,
+        },
         .structural => |struc| @tagName(struc.*),
       };
       @memcpy(self.buffer[0..t_name.len], t_name);

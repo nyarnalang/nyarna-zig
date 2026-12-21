@@ -1,0 +1,12 @@
+=== A macro that does not generate a record cannot call itself with the same arguments
+--- input
+\declare:
+  Loop = \macro[inner: \Type]:
+    \List(\Loop(\inner))
+  \end(macro)
+\end(declare)
+\declare:
+  X = \Loop(\Text)
+\end(declare)
+--- errors:expr
+5:11 - 5:24 RecursiveMacroCall

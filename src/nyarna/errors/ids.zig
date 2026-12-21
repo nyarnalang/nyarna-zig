@@ -59,6 +59,20 @@ pub const GenericParserError = enum {
   /// reported as error) while the content of inline locations is read. The
   /// token is skipped.
   UnexpectedTokenInSpecialSyntax,
+  /// an expression that is evaluated while the module is loaded, e.g. the type
+  /// of a variable or the argument of a keyword, reads a variable. Variables
+  /// have no value then.
+  VariableInStaticContext,
+  /// `\var` has been used in a place where no variables can be established,
+  /// because the frame it is in does not establish them.
+  VariablesNotEstablished,
+  /// the expansion of a macro contains a call of the macro with the same
+  /// arguments, and the macro does not generate a record: the result of the
+  /// call would depend on itself.
+  RecursiveMacroCall,
+  /// macro expansions are nested too deeply, probably because the macro calls
+  /// itself with ever changing arguments.
+  MacroExpansionTooDeep,
   /// the field types of a record in a \declare could not be resolved, and no
   /// error explaining why has been logged.
   RecordFieldsUnresolvable,

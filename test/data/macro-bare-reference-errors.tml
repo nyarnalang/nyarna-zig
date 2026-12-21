@@ -1,0 +1,10 @@
+=== A macro must be called
+--- input
+\declare:
+  m = \macro[]:
+    x
+  \end(macro)
+\end(declare)
+\var[a = \m]
+--- errors:expr
+8:10 - 8:12 KeywordMustBeCalled

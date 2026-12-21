@@ -1,0 +1,18 @@
+=== Every expansion of a macro that generates a function has its own frame
+--- input
+\declare:
+  mk = \macro[tag: \Ast; inner: \Ast]:
+    \func[s: \Text]:
+      \var[tmp: \Text = \s]<\tag \inner \tmp>
+    \end(func)
+  \end(macro)
+\end(declare)
+\declare:
+  a = \mk(A, x)
+  b = \mk(B, \a(y))
+\end(declare)
+\a(p) \b(q)
+--- output
+
+
+<A x p> <B <A x y> q>

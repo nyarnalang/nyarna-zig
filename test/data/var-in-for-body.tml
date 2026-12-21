@@ -1,0 +1,18 @@
+=== Variables can be declared in the body of a for loop
+--- input
+\declare:
+  f = \func[items: \List(\Text)]:
+    \var[pre: \Text = P]
+    \for(\items, collector=\Concat):|\i, \n|
+      \var[t: \Text = \i]
+      <\pre\t\n>
+    \end(for)
+  \end(func)
+\end(declare)
+\f(\listOf(a, b))
+--- output
+
+
+
+<Pa1>
+<Pb2>

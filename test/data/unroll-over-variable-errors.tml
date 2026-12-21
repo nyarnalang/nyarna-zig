@@ -1,0 +1,8 @@
+=== A variable cannot be the input of an unroll
+--- input
+\var[l = \listOf(a, b)]
+\unroll(\l):|\i|
+  \i
+\end(unroll)
+--- errors:expr
+4:9 - 4:11 VariableInStaticContext

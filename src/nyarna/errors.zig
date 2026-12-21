@@ -193,6 +193,16 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
       switch (id) {
         .UnexpectedTokenInSpecialSyntax => self.renderError(
           "unexpected content; this is a follow-up of a previous error", .{}),
+        .VariableInStaticContext => self.renderError(
+          "variables cannot be accessed in a static context", .{}),
+        .RecursiveMacroCall => self.renderError(
+          "this call of a macro expands to itself: the macro can only " ++
+          "refer to itself with the same arguments if it generates a " ++
+          "record", .{}),
+        .MacroExpansionTooDeep => self.renderError(
+          "macro expansions are nested too deeply", .{}),
+        .VariablesNotEstablished => self.renderError(
+          "variables cannot be declared here", .{}),
         .KeywordMustBeCalled => self.renderError(
           "a keyword cannot be used as a value, it must be called", .{}),
         .RecordFieldsUnresolvable => self.renderError(

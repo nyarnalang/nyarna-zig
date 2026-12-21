@@ -1,0 +1,27 @@
+=== Variables of a function are established in order and scoped by blocks
+--- input
+\declare:
+  f = \func[s: \Text]:
+    \var[a: \Text = \s]
+    \if(true):
+      \var[b: \Text = \a]
+      \a:=(changed)
+      <\a \b>
+    \end(if)
+    \if(true):
+      \var[c: \Text = \a]
+      <\c>
+    \end(if)
+    <\a>
+  \end(func)
+\end(declare)
+\f(x)
+--- output
+
+
+
+
+<changed x>
+
+<changed>
+<changed>

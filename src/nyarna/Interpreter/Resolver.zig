@@ -427,6 +427,11 @@ const Resolver = @This();
 
 intpr: *Interpreter,
 stage: Interpreter.Stage,
+/// if set, the frame whose variables are established while resolving: when
+/// the resolver reaches a `var_decl` node, it establishes its variables in
+/// the frame, so that the references that follow in the same scope resolve
+/// to them.
+frame: ?*Interpreter.FrameCtx = null,
 
 pub fn init(intpr: *Interpreter, stage: Interpreter.Stage) Resolver {
   return .{.intpr = intpr, .stage = stage};
@@ -962,6 +967,74 @@ fn relationsDependency(self: Resolver) !void {
   }
 }
 
+/// Calls of `\var` and of macros inside of a frame are executed when the frame
+/// resolves its body, if that has not happened yet. This is the case if they
+/// have been given as `fullast`, e.g. in the template of a macro. They may
+/// declare variables, which the frame needs to establish where the call is.
+/// Returns true if the call has been executed, in which case it has been
+/// resolved, too.
+fn executeInFrame(self: Resolver, node: *model.Node) nyarna.Error!bool {
+  const callee: *model.Symbol = switch (node.data) {
+    .resolved_call => |*rc| switch (rc.target.data) {
+      .resolved_symref => |*rs| rs.sym,
+      else => return false,
+    },
+    .unresolved_call => |*uc| switch (try self.resolveChain(uc.target)) {
+      .sym_ref => |sr| sr.sym,
+      else => return false,
+    },
+    else => return false,
+  };
+  const func = switch (callee.data) {
+    .func => |f| f,
+    else  => return false,
+  };
+  const is_var = func.data == .ext and std.mem.eql(u8, callee.name, "var") and
+    std.mem.eql(u8, func.defined_at.source.locator.repr, ".std.system");
+  const is_macro = func.sig().returns.isNamed(.ast) and func.data != .ext;
+  if (!is_var and !is_macro) return false;
+
+  self.intpr.defer_vars += 1;
+  defer self.intpr.defer_vars -= 1;
+  const result = try self.intpr.tryInterpret(node, .{
+    .kind = .intermediate, .resolve_ctx = self.stage.resolve_ctx,
+  });
+  if (result) |expr| {
+    node.data = .{.expression = expr};
+    return true;
+  }
+  // the call has been replaced by what it generated, or it could not be
+  // executed yet.
+  switch (node.data) {
+    .resolved_call, .unresolved_call => return false,
+    else => {},
+  }
+  try self.resolve(node);
+  return true;
+}
+
+/// resolves a subtree that is a scope of its own, e.g. an argument of a call:
+/// variables that are established inside of it are not visible behind it, and
+/// their slots in the frame may be used again.
+fn resolveScoped(self: Resolver, node: *model.Node) nyarna.Error!void {
+  const frame = self.frame orelse return try self.resolve(node);
+  const mark = try self.intpr.markSyms();
+  const live = frame.live;
+  defer {
+    self.intpr.resetSyms(mark);
+    frame.live = live;
+  }
+  try self.resolve(node);
+}
+
+/// resolves a subtree that is the body of another frame. The variables in it
+/// are established by whatever owns that frame.
+fn resolveNested(self: Resolver, node: *model.Node) nyarna.Error!void {
+  var inner = self;
+  inner.frame = null;
+  try inner.resolve(node);
+}
+
 /// try to resolve all unresolved names in the given node.
 pub fn resolve(
   self: Resolver,
@@ -973,17 +1046,17 @@ pub fn resolve(
         .unresolved => |ures| try self.resolve(ures),
         .resolved   => {},
       }
-      try self.resolve(ass.replacement);
+      try self.resolveScoped(ass.replacement);
     },
     .backend  => |ba| {
-      if  (ba.vars)  |vnode| try self.resolve(vnode);
-      for (ba.funcs) |def|   try self.resolve(def.content);
-      if  (ba.body)  |bval|  try self.resolve(bval.root);
+      if  (ba.vars)  |vnode| try self.resolveNested(vnode);
+      for (ba.funcs) |def|   try self.resolveNested(def.content);
+      if  (ba.body)  |bval|  try self.resolveNested(bval.root);
     },
     .@"if" => |ifn| {
-      try self.resolve(ifn.condition);
-      try self.resolve(ifn.then.root);
-      if (ifn.@"else") |en| try self.resolve(en);
+      try self.resolveScoped(ifn.condition);
+      try self.resolveScoped(ifn.then.root);
+      if (ifn.@"else") |en| try self.resolveScoped(en);
     },
     .concat     => |con| for (con.items) |item| try self.resolve(item),
     .builtin_type => {},
@@ -1004,9 +1077,9 @@ pub fn resolve(
     .capture    => |cap| try self.resolve(cap.content),
     .definition => |def| try self.resolve(def.content),
     .@"for"     => |f| {
-      try self.resolve(f.input);
-      if (f.collector) |cnode| try self.resolve(cnode);
-      try self.resolve(f.body);
+      try self.resolveScoped(f.input);
+      if (f.collector) |cnode| try self.resolveScoped(cnode);
+      try self.resolveNested(f.body);
     },
     .expression => |expr| switch (expr.data) {
       .value => |value| switch (value.data) {
@@ -1024,7 +1097,7 @@ pub fn resolve(
         },
         .pregen => {},
       }
-      try self.resolve(fgen.body);
+      try self.resolveNested(fgen.body);
     },
     .gen_concat       => |gc| try self.resolve(gc.inner),
     .gen_enum         => |ge| for (ge.values) |vi| try self.resolve(vi.node),
@@ -1098,7 +1171,7 @@ pub fn resolve(
     },
     .highlighter => |*hl| {
       try self.resolve(hl.syntax);
-      for (hl.renderers) |renderer| try self.resolve(renderer.content);
+      for (hl.renderers) |renderer| try self.resolveNested(renderer.content);
     },
     .import, .literal => {},
     .location => |loc| {
@@ -1107,22 +1180,22 @@ pub fn resolve(
       if (loc.default) |dnode| try self.resolve(dnode);
     },
     .map => |map| {
-      try self.resolve(map.input);
-      if (map.func) |fnode| try self.resolve(fnode);
-      if (map.collector) |cnode| try self.resolve(cnode);
+      try self.resolveScoped(map.input);
+      if (map.func) |fnode| try self.resolveScoped(fnode);
+      if (map.collector) |cnode| try self.resolveScoped(cnode);
     },
     .match => |mat| {
-      try self.resolve(mat.subject);
+      try self.resolveScoped(mat.subject);
       for (mat.cases) |case| {
-        try self.resolve(case.t);
-        try self.resolve(case.content.root);
+        try self.resolveScoped(case.t);
+        try self.resolveNested(case.content.root);
       }
     },
     .matcher => |mtr| try self.resolve(mtr.body.node()),
     .intrinsic_op => |nop| {
-      for (nop.operands) |op| try self.resolve(op);
+      for (nop.operands) |op| try self.resolveScoped(op);
       for ([_]?*model.Node{nop.exp, nop.rounding}) |item| {
-        if (item) |n| try self.resolve(n);
+        if (item) |n| try self.resolveScoped(n);
       }
       // \add and \sub don't use relationships.
       if (nop.kind == .mult or nop.kind == .div) {
@@ -1130,9 +1203,9 @@ pub fn resolve(
       }
     },
     .output  => |out| {
-      try self.resolve(out.name);
-      try self.resolve(out.body);
-      if (out.schema) |snode| try self.resolve(snode);
+      try self.resolveScoped(out.name);
+      try self.resolveScoped(out.body);
+      if (out.schema) |snode| try self.resolveScoped(snode);
     },
     .poison        => {},
     .relations => |rel| for (rel.items) |item| {
@@ -1141,9 +1214,15 @@ pub fn resolve(
       }
     },
     .resolved_call => |rcall| {
+      if (self.frame != null and try self.executeInFrame(node)) return;
       _ = try self.resolveChain(rcall.target);
       if (self.callsIntrinsicOp(rcall.target)) try self.relationsDependency();
-      for (rcall.args) |arg| try self.resolve(arg);
+      for (rcall.args, rcall.sig.parameters) |arg, param| {
+        // an argument that is a frame root contains variables that belong to
+        // the frame it will be the body of.
+        if (param.spec.t.isNamed(.frame_root)) try self.resolveNested(arg)
+        else try self.resolveScoped(arg);
+      }
     },
     .resolved_access, .resolved_symref => {},
     .root_def => |rd| {
@@ -1156,23 +1235,33 @@ pub fn resolve(
       try self.resolve(uacc.name);
     },
     .unresolved_call   => |ucall| {
+      if (self.frame != null and try self.executeInFrame(node)) return;
       _ = try self.resolveChain(ucall.target);
       if (self.callsIntrinsicOp(ucall.target)) try self.relationsDependency();
-      for (ucall.proto_args) |arg| try self.resolve(arg.content);
+      for (ucall.proto_args) |arg| try self.resolveScoped(arg.content);
     },
     .unresolved_symref => _ = try self.resolveChain(node),
-    .list_literal => |ll| for (ll.items) |item| try self.resolve(item),
+    .list_literal => |ll| for (ll.items) |item| try self.resolveScoped(item),
     .map_literal  => |ml| {
-      for (ml.keys) |key| try self.resolve(key);
-      for (ml.values) |value| try self.resolve(value);
+      for (ml.keys) |key| try self.resolveScoped(key);
+      for (ml.values) |value| try self.resolveScoped(value);
     },
-    .varargs => |va| for (va.content.items) |item| try self.resolve(item.node),
+    .varargs => |va| {
+      for (va.content.items) |item| try self.resolveScoped(item.node);
+    },
     .varmap  => |vm| for (vm.content.items) |item| {
       switch (item.key) {
-        .node   => |knode| try self.resolve(knode),
+        .node   => |knode| try self.resolveScoped(knode),
         .direct => {},
       }
-      try self.resolve(item.value);
+      try self.resolveScoped(item.value);
+    },
+    .var_decl => |*vd| {
+      // the initial values see the scope as it is before the variables.
+      try self.resolve(vd.defs);
+      if (self.frame) |frame| {
+        try self.intpr.establishVarDecl(node, vd, frame, self.stage);
+      }
     },
     .void      => {},
     .vt_setter => |vts| try self.resolve(vts.content),

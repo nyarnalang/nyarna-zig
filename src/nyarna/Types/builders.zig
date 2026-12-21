@@ -19,7 +19,7 @@ pub const EnumBuilder = struct {
     const named = try ctx.global().create(model.Type.Named);
     named.* = .{
       .at   = pos,
-      .name = null,
+      .name = .none,
       .data = .{.@"enum" = .{.values = .empty}},
     };
     return Self{.ctx = ctx, .ret = &named.data.@"enum"};
@@ -244,7 +244,7 @@ pub const DimensionBuilder = struct {
     const named = try ctx.global().create(model.Type.Named);
     named.* = .{
       .at   = pos,
-      .name = null,
+      .name = .none,
       .data = .{.dimension = .{.suffixes = undefined}},
     };
     return Self{
@@ -333,7 +333,7 @@ pub const NumericBuilder = struct {
     const named = try ctx.global().create(model.Type.Named);
     named.* = .{
       .at   = pos,
-      .name = null,
+      .name = .none,
       .data = .{.numeric = .{.dimension = dimension}},
     };
     return Self{.ctx = ctx, .ret = &named.data.numeric, .pos = pos};

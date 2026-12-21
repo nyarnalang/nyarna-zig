@@ -1,0 +1,13 @@
+=== A macro argument of type Ast may refer to variables
+--- input
+\var[a = hello]
+\declare:
+  show = \macro[e: \Ast]:
+    <\e>
+  \end(macro)
+\end(declare)
+\show(\a)
+--- output
+
+
+<hello>

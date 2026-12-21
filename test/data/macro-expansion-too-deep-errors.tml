@@ -1,0 +1,12 @@
+=== A macro that calls itself with ever new arguments is an error
+--- input
+\declare:
+  Deeper = \macro[inner: \Type]:
+    \Deeper(\List(\inner))
+  \end(macro)
+\end(declare)
+\declare:
+  X = \Deeper(\Text)
+\end(declare)
+--- errors:expr
+5:5 - 5:27 MacroExpansionTooDeep

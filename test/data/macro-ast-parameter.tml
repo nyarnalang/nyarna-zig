@@ -1,0 +1,11 @@
+=== A macro with an Ast parameter uses the argument as written
+--- input
+\declare:
+  twice = \macro[x: \Ast]:
+    \x\x
+  \end(macro)
+\end(declare)
+a\twice(b)c
+--- output
+
+abbc

@@ -1,0 +1,13 @@
+=== A macro that contains a loop can be called repeatedly
+--- input
+\declare:
+  twice = \macro[items: \Ast]:
+    \for(\items, collector=\Concat):|\i|
+      \i\i
+    \end(for)
+  \end(macro)
+\end(declare)
+\twice(\listOf(a, b)) \twice(\listOf(c)) \twice(\listOf(d, e, f))
+--- output
+
+aabb cc ddeeff

@@ -286,6 +286,18 @@ pub const Record = struct {
   /// first field in the constructor that belongs to this record.
   first_own  : usize,
   abstract   : bool,
+  /// true while the record is being generated: its type may be referred to
+  /// (recursively) by its own fields, but the other members are not set yet.
+  unfinished : bool = false,
+
+  /// the state of a record whose generation has begun.
+  pub const pending = Record{
+    .constructor = undefined,
+    .embeds      = &.{},
+    .first_own   = 0,
+    .abstract    = false,
+    .unfinished  = true,
+  };
 
   /// true if `self` is `other` or has `other` embedded (directly or
   /// transitively). Values of `self` can be used where `other` is expected.
@@ -356,10 +368,21 @@ pub const Named = struct {
     location, output, poison, prototype, schema, schema_def, schema_ext, space,
     @"type", @"void",
   };
+  /// How a type is named.
+  pub const Name = union(enum) {
+    /// the type is named by this symbol.
+    symbol: *Symbol,
+    /// the type has no symbol, but a name that is displayed for it, e.g.
+    /// `Container(Text)` for a type that a macro generated.
+    display: []const u8,
+    /// the type has no name.
+    none,
+  };
+
   /// position at which the type has been declared.
   at: Position,
   /// name of the type, if it has any.
-  name: ?*Symbol,
+  name: Name,
   /// kind and parameters of the type
   data: Data,
 
@@ -579,15 +602,19 @@ pub const Type = union(enum) {
       },
       // types declared in the namespace of another type, e.g. the member types
       // of prototype instances, are printed as `<Type>::<name>`.
-      .named => |it| if (it.name) |sym| {
-        if (sym.parent_type) |pt| {
-          try pt.format(writer);
-          try writer.writeAll("::");
-        }
-        try writer.writeAll(sym.name);
-      } else if (it.data == .enum_literal) {
-        try writer.writeAll("unbound enum literal");
-      } else try writer.writeAll(@tagName(it.data)),
+      .named => |it| switch (it.name) {
+        .symbol => |sym| {
+          if (sym.parent_type) |pt| {
+            try pt.format(writer);
+            try writer.writeAll("::");
+          }
+          try writer.writeAll(sym.name);
+        },
+        .display => |name| try writer.writeAll(name),
+        .none => if (it.data == .enum_literal) {
+          try writer.writeAll("unbound enum literal");
+        } else try writer.writeAll(@tagName(it.data)),
+      },
     }
   }
 

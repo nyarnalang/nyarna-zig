@@ -1,0 +1,24 @@
+=== A macro generates code for the fields of a record type
+--- input
+\import(meta)
+\declare:
+  T = \Record:
+    id   : \Optional(\Text)
+    title: \Optional(\Text)
+  \end(Record)
+
+  attrs = \macro[e: \Ast; R: \Type]:
+    \unroll(\params(\R)):|\p|
+      \if(\access(\e, \p::name())):|\v|
+        \ \p::name()="\v"
+      \end(if)
+    \end(unroll)
+  \end(macro)
+\end(declare)
+\var[full = \T(a, hello); partial = \T(title=only)]
+<tag\attrs(\full, \T)> <tag\attrs(\partial, \T)>
+--- output
+
+
+
+<tag id="a" title="hello"> <tag title="only">

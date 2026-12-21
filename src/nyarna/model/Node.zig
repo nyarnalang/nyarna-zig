@@ -162,6 +162,14 @@ pub const Funcgen = struct {
   /// used during fixpoint iteration for type inference.
   /// unused if `returns` is set.
   cur_returns: Type,
+  /// whether the node defines a macro instead of a function. The body of a
+  /// macro is not interpreted, but kept as template, and calls of the macro
+  /// replace themselves with a copy of that template.
+  is_macro: bool = false,
+  /// the variables that have been generated for the parameters, set when the
+  /// parameters are resolved. Macros use them to find references to
+  /// parameters inside of their body.
+  param_vars: []*model.Symbol.Variable = &.{},
 
   pub fn node(self: *@This()) *Node {
     return Node.parent(self);
@@ -290,6 +298,9 @@ pub const Match = struct {
       sym: *model.Symbol.Variable,
       none
     },
+    /// whether the variables of the case have been established, which is done
+    /// once its type is known.
+    established: bool = false,
   };
 
   subject: *Node,
@@ -596,6 +607,23 @@ pub const VarTypeSetter = struct {
   }
 };
 
+/// A call of `\var` inside of a frame (the body of a function, loop, or match
+/// case) whose variables have not been established yet. Establishing them is
+/// done by the construct that owns the frame, since only it knows all the
+/// variables in the frame, which it needs to lay them out. This happens when it
+/// resolves the names in its body (`Resolver.frame`), which replaces this node
+/// by the assignments of the initial values.
+pub const VarDecl = struct {
+  /// the locations that define the variables.
+  defs: *Node,
+  /// the namespace in which the variables are established.
+  ns  : u15,
+
+  pub fn node(self: *@This()) *Node {
+    return Node.parent(self);
+  }
+};
+
 /// Nodes in here are type generator nodes. They are created by prototype
 /// functions (e.g. \List, \Concat, \Textual etc). They may need multiple
 /// passes for interpretation since they can refer to each other (e.g. inside
@@ -731,6 +759,7 @@ pub const Data = union(enum) {
   list_literal     : ListLiteral,
   map_literal      : MapLiteral,
   vt_setter        : VarTypeSetter,
+  var_decl         : VarDecl,
   poison,
   void,
 };
@@ -788,6 +817,7 @@ fn parent(it: anytype) *Node {
     Varargs          => @alignCast(@fieldParentPtr("varargs", it)),
     Varmap           => @alignCast(@fieldParentPtr("varmap", it)),
     VarTypeSetter    => @alignCast(@fieldParentPtr("vt_setter", it)),
+    VarDecl          => @alignCast(@fieldParentPtr("var_decl", it)),
     else => unreachable
   };
   return @fieldParentPtr("data", data);

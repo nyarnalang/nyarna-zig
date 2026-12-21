@@ -1,0 +1,11 @@
+=== An incompatible concatenation is reported once in a recursive function
+--- input
+\declare:
+  f = \func[n: \Natural]:
+    \listOf(a) b \f(1)
+  \end(func)
+\end(declare)
+--- errors:expr
+5:15 - 5:20 IncompatibleTypes
+  main = Literal
+  other = input(5:5) List<Text>

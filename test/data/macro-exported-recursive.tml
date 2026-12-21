@@ -1,0 +1,27 @@
+=== A recursive macro exported from a library is memoized across modules
+--- input:Lib
+\library()
+
+\declare:
+:public:
+  Tree = \macro[inner: \Type]:
+    \Record:
+      value: \inner
+      children: \List(\Tree(\inner)) {varargs}
+    \end(Record)
+  \end(macro)
+\end(declare)
+--- input
+\import(Lib)
+\declare:
+  A = \Tree(\Text)
+  B = \Tree(\Text)
+  show = \func[x: \A]:
+    \x::children[1]::value
+  \end(func)
+\end(declare)
+\show(\B(a, \A(b)))
+--- output
+
+
+b

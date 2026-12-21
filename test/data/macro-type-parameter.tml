@@ -1,0 +1,17 @@
+=== A macro with a Type parameter generates a type
+--- input
+\declare:
+  Container = \macro[inner: \Type]:
+    \Record:
+      val: \inner
+    \end(Record)
+  \end(macro)
+\end(declare)
+\declare:
+  IntBox = \Container(\Natural)
+\end(declare)
+\IntBox(3)::val
+--- output
+
+
+3

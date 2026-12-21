@@ -576,6 +576,7 @@ pub fn IndentingFormatter(comptime T: type) type {
           try lvl.arg(null, "{s}", .{vs.v.sym().name});
           try lvl.child(null, vs.content);
         },
+        .var_decl => |vd| try lvl.child(null, vd.defs),
         .void, .poison => {},
       }
     }

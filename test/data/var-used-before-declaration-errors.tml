@@ -1,0 +1,11 @@
+=== A variable cannot be used before it is declared
+--- input
+\declare:
+  f = \func[]:
+    <\a>
+    \var[a: \Text = one]
+  \end(func)
+\end(declare)
+--- errors:expr
+5:6 - 5:8 UnknownSymbol
+  repr = a

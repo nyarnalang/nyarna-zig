@@ -1,0 +1,22 @@
+=== A macro that generates a record can refer to itself with the same arguments
+--- input
+\declare:
+  Tree = \macro[inner: \Type]:
+    \Record:
+      value: \inner
+      children: \List(\Tree(\inner)) {varargs}
+    \end(Record)
+  \end(macro)
+\end(declare)
+\declare:
+  T = \Tree(\Text)
+  U = \Tree(\Text)
+  Numbers = \Tree(\Natural)
+\end(declare)
+\T(a, \U(b), \T(c, \U(d)))::children[2]::children[1]::value
+\Numbers(1, \Numbers(2))::children[1]::value
+--- output
+
+
+d
+2

@@ -1,0 +1,14 @@
+=== A macro parameter cannot hide an existing symbol
+--- input
+\declare:
+  e = \func[]:
+    outer
+  \end(func)
+  show = \macro[e: \Ast]:
+    <\e>
+  \end(macro)
+\end(declare)
+--- errors:expr
+7:17 - 7:18 DuplicateSymbolName
+  repr = e
+  previous = input(4:3)

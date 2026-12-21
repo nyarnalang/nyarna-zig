@@ -377,10 +377,41 @@ pub const Function = struct {
     processors: []*Expression,
   };
 
+  /// A macro. Its body is a template, which is copied when the macro is
+  /// called, with references to the macro's parameters replaced by the
+  /// arguments. The copy replaces the call. The template lives in global
+  /// storage, since the macro may be called from other modules.
+  pub const Macro = struct {
+    body  : *Node,
+    /// the namespace in which the names of the parameters are declared.
+    ns    : u15,
+    /// the variables that stand for the parameters inside of the body, in the
+    /// order of the parameters. A macro with an invalid parameter has no
+    /// parameter variable for it.
+    params: []const *Symbol.Variable,
+    /// results of previous expansions, for macros without `Ast` parameters.
+    /// See `Interpreter.expandMacro`.
+    memo  : std.ArrayList(Memo) = .empty,
+
+    pub const Memo = struct {
+      /// the argument values, in global storage.
+      args  : []const *Value,
+      /// null while the expansion is in progress.
+      result: ?*Value,
+      /// the record type that the expansion generates, if it generates one.
+      /// Calls with the same arguments within the expansion refer to it.
+      generated: ?*Type.Named = null,
+      /// true while the call is being expanded. Calls with the same arguments
+      /// then are recursive calls, also if they originate from another macro.
+      active: bool = true,
+    };
+  };
+
   pub const Data = union(enum) {
-    ny : Nyarna,
-    ext: External,
-    hl : Highlighter,
+    ny   : Nyarna,
+    ext  : External,
+    hl   : Highlighter,
+    macro: Macro,
   };
 
   callable: *Type.Callable,
