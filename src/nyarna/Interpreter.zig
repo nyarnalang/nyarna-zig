@@ -2985,6 +2985,31 @@ const TypeResult = union(enum) {
   unavailable, failed,
 };
 
+/// the result of `tryGetType` for an expression. If its value is known, it
+/// must be a type (or poison, for which an error has been logged already).
+fn typeExpression(
+  self: *Interpreter,
+  node: *model.Node,
+  expr: *model.Expression,
+) TypeResult {
+  if (expr.data == .value) switch (expr.data.value.data) {
+    .@"type", .poison => {},
+    .funcref => {
+      self.ctx.logger.NotAType(node.pos);
+      node.data = .poison;
+      return TypeResult.failed;
+    },
+    else => {
+      self.ctx.logger.ExpectedExprOfTypeXGotY(&.{
+        expr.expected_type.at(expr.pos), self.ctx.types().@"type"().predef(),
+      });
+      node.data = .poison;
+      return TypeResult.failed;
+    },
+  };
+  return TypeResult{.expression = expr};
+}
+
 fn tryGetType(
   self : *Interpreter,
   node : *model.Node,
@@ -2992,16 +3017,27 @@ fn tryGetType(
 ) !TypeResult {
   while (true) switch (node.data) {
     .unresolved_symref => |*usym| {
+      // symbols that are established already are found in the namespace, the
+      // context only knows the definitions that are not finished.
+      if (self.namespace(usym.ns).data.get(usym.name)) |sym| {
+        node.data = .{.resolved_symref = .{
+          .ns = usym.ns, .sym = sym, .name_pos = usym.namePos(),
+        }};
+        continue;
+      }
       if (stage.resolve_ctx) |ctx| {
         switch (try ctx.resolveSymbol(self, usym)) {
           .node => |repl| {
             node.data = repl.data;
             continue;
           },
+          // a function cannot be used as type, whether it is finished or not.
           .unfinished_function => {
-            self.ctx.logger.CantCallUnfinished(node.pos);
+            self.ctx.logger.NotAType(node.pos);
+            node.data = .poison;
             return TypeResult.failed;
           },
+          .unfinished_record => |t| return TypeResult{.unfinished = t},
           .unfinished_variable => |t| return TypeResult{.unfinished = t},
           .unfinished_type => |t| return TypeResult{.unfinished = t},
           .unknown => if (stage.kind == .keyword or stage.kind == .final) {
@@ -3038,14 +3074,25 @@ fn tryGetType(
       } else if (
         try self.associate(node, self.ctx.types().@"type"().predef(), stage)
       ) |expr| {
-        return TypeResult{.expression = expr};
+        return self.typeExpression(node, expr);
       } else return TypeResult.unavailable;
     },
-    .expression => |expr| return TypeResult{.expression = expr},
+    .expression => |expr| return self.typeExpression(node, expr),
+    .resolved_symref => |*rs| {
+      // a function is never a type.
+      if (rs.sym.data == .func) {
+        self.ctx.logger.NotAType(node.pos);
+        node.data = .poison;
+        return TypeResult.failed;
+      }
+      return if (
+        try self.associate(node, self.ctx.types().@"type"().predef(), stage)
+      ) |expr| self.typeExpression(node, expr) else TypeResult.unavailable;
+    },
     else => if (
       try self.associate(node, self.ctx.types().@"type"().predef(), stage)
     ) |expr| {
-      return TypeResult{.expression = expr};
+      return self.typeExpression(node, expr);
     } else return TypeResult.unavailable,
   };
 }
@@ -3956,22 +4003,14 @@ fn tryGenRecord(
         ) {
           .location => |*lval| {
             loc.* = .{.value = lval};
-            if (names.get(lval.name.content)) |pos| {
-              self.ctx.logger.DuplicateSymbolName(
-                lval.name.content, lval.value().origin, pos);
-            }
+            try self.checkFieldName(&names, lval);
             try b.push(lval);
-            // no need to push the name name into names because duplicate names
-            // within locations have already been accounted for.
           },
           .poison => {},
           else => unreachable,
         },
         .value => |lval| {
-          if (names.get(lval.name.content)) |pos| {
-            self.ctx.logger.DuplicateSymbolName(
-              lval.name.content, lval.value().origin, pos);
-          }
+          try self.checkFieldName(&names, lval);
           try b.push(lval);
         },
         .poison => {},
@@ -3990,6 +4029,21 @@ fn tryGenRecord(
     }
   };
   return null;
+}
+
+/// records the name of a field of a record, and logs an error if another field
+/// of the record has the same name, whether it is embedded or declared in the
+/// record itself. The field is still part of the record's signature.
+fn checkFieldName(
+  self : *Interpreter,
+  names: *std.StringHashMapUnmanaged(model.Position),
+  lval : *model.Value.Location,
+) !void {
+  const nres = try names.getOrPut(self.allocator(), lval.name.content);
+  if (nres.found_existing) {
+    self.ctx.logger.DuplicateSymbolName(
+      lval.name.content, lval.value().origin, nres.value_ptr.*);
+  } else nres.value_ptr.* = lval.value().origin;
 }
 
 /// the generation of a record has failed for good, the errors have been
@@ -4887,22 +4941,28 @@ fn tryInterpretIntrinsicOp(
   return try self.tryInterpret(call, stage);
 }
 
-const RelationSide = struct {
+const RelationOperand = struct {
   dim: *model.Type.Dimension,
-  sym: *model.Symbol,
+  /// the symbol that names the dimension. null if the dimension is the result
+  /// of a call that has been evaluated, which no symbol names.
+  sym: ?*model.Symbol,
 };
 
-/// interprets a side of a relation, which must reference a dimension via a
-/// symbol (possibly via access, e.g. `\Duration::Inverse`).
-fn relationSide(self: *Interpreter, node: *model.Node) !?RelationSide {
+/// interprets an operand of a relationship, which must reference a dimension
+/// via a symbol (possibly via access, e.g. `\Duration::Inverse`) or be a call
+/// that can be evaluated statically and returns a dimension.
+fn relationOperand(self: *Interpreter, node: *model.Node) !?RelationOperand {
   try Resolver.init(self, .{.kind = .final}).resolve(node);
   var cur = node;
-  const sym = while (true) switch (cur.data) {
+  const sym: ?*model.Symbol = while (true) switch (cur.data) {
     .resolved_symref   => |rs| break rs.sym,
     .resolved_access   => |ra| cur = ra.base,
     .unresolved_access => |ua| cur = ua.subject,
+    // evaluated below. Errors in a call that cannot be evaluated are reported
+    // by that.
+    .resolved_call, .unresolved_call => break null,
     else => {
-      self.ctx.logger.InvalidRelationSide(node.pos);
+      self.ctx.logger.InvalidRelationOperand(node.pos);
       return null;
     },
   };
@@ -4926,19 +4986,6 @@ fn relationSide(self: *Interpreter, node: *model.Node) !?RelationSide {
   return null;
 }
 
-/// whether a relationship referencing the given symbol may be exported. The
-/// symbol must be imported or exported. The scope the symbol lives in does not
-/// matter: exporting is independent of the relationship's lifetime within the
-/// module (which is determined by its anchor), just like an exported symbol
-/// is not available after its scope has ended within the module.
-fn exportable(self: *Interpreter, sym: *model.Symbol) bool {
-  if (self.symbolIndex(sym)) |index| {
-    if (self.symbols.items[index].state == .imported) return true;
-  }
-  for (self.loader.public_syms.items) |item| if (item == sym) return true;
-  return false;
-}
-
 /// establishes the relationships defined in a relations block.
 pub fn establishRelations(
   self: *Interpreter,
@@ -4958,10 +5005,10 @@ fn establishRelation(
   item : *const model.Node.Relations.Item,
   block: u32,
 ) !void {
-  var sides: [3]RelationSide = undefined;
+  var operands: [3]RelationOperand = undefined;
   var ok = true;
   for ([_]*model.Node{item.lhs, item.rhs1, item.rhs2}, 0..) |node, i| {
-    if (try self.relationSide(node)) |side| sides[i] = side else ok = false;
+    if (try self.relationOperand(node)) |operand| operands[i] = operand else ok = false;
   }
   var factor = model.Num.fromInt(1);
   if (item.factor) |lit| {
@@ -4996,25 +5043,32 @@ fn establishRelation(
 
   const rel = try self.ctx.global().create(model.Relationship);
   rel.* = .{
-    .dims   = .{sides[0].dim, sides[1].dim, sides[2].dim},
+    .dims   = .{operands[0].dim, operands[1].dim, operands[2].dim},
     .factor = factor,
     .pos    = item.pos,
   };
   if (try Relationships.validate(rel, self.ctx.types())) |invalid| {
     switch (invalid) {
       .number         => self.ctx.logger.RelationOnNumber(item.pos),
-      .both_sides     => self.ctx.logger.DimensionOnBothSides(item.pos),
-      .inverse_square => self.ctx.logger.InverseIsSquare(item.pos),
+      .both_sides     => |dim| self.ctx.logger.DimensionOnBothSides(
+        &.{dim.typedef().at(item.pos)}
+      ),
+      .inverse_square => |dim| self.ctx.logger.InverseIsSquare(
+        &.{dim.typedef().at(item.pos)}
+      ),
     }
     return;
   }
 
+  // a dimension that no symbol names does not limit the relationship's
+  // lifetime.
   var anchor: usize = 0;
-  var exported = item.flag == null;
-  for (sides) |side| {
-    anchor = @max(anchor, self.symbolScopeDepth(side.sym));
-    if (!self.exportable(side.sym)) exported = false;
-  }
+  for (operands) |operand| if (operand.sym) |sym| {
+    anchor = @max(anchor, self.symbolScopeDepth(sym));
+  };
+  // relationships are exported unless they are flagged. `{override}` implies
+  // `{private}`.
+  const exported = item.flag == null;
   const established = try self.relationships.establish(self, rel, .{
     .override = if (item.flag) |f| (
       if (f.kind == .override) f.pos else null

@@ -1,0 +1,18 @@
+=== A relationship operand can be a call that returns a dimension
+--- input
+\declare:
+  Length = \Dimension(m=1u)
+  Area = \Dimension(sqm=1u)
+  area = \func[]:
+    \Area
+  \end(func)
+\end(declare)
+\declare:
+:relations:
+  \area() = \Length * \Length
+\end(declare)
+\mult(\Length(2m), \Length(3m))
+--- output
+
+
+6sqm

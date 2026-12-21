@@ -1,0 +1,8 @@
+=== A map literal cannot have the same key twice
+--- input
+\var[dup = \mapOf(k=1, k=2)]
+\dup[k]
+--- errors:document
+3:24 - 3:25 DuplicateMappingKey
+  repr = k
+  previous = input(3:19)

@@ -1,0 +1,16 @@
+=== A function that is defined cannot be used as a type either
+--- input
+\declare:
+  f = \func[]:
+    x
+  \end(func)
+\end(declare)
+\var[l: \List(\f) = \List(\Text)()]
+\var[m = \Optional(\f)]
+\var[n = \List(5)]
+--- errors:expr
+8:15 - 8:17 NotAType
+9:20 - 9:22 NotAType
+10:16 - 10:17 ExpectedExprOfTypeXGotY
+  main = Literal
+  other = .std.intrinsic Type

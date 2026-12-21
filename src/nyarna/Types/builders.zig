@@ -25,8 +25,13 @@ pub const EnumBuilder = struct {
     return Self{.ctx = ctx, .ret = &named.data.@"enum"};
   }
 
+  /// adds a value. It is an error if the enum has the value already, which
+  /// stays as it is.
   pub fn add(self: *Self, value: []const u8, pos: model.Position) !void {
-    try self.ret.values.put(self.ctx.global(), value, pos);
+    const res = try self.ret.values.getOrPut(self.ctx.global(), value);
+    if (res.found_existing) {
+      self.ctx.logger.DuplicateEnumValue(value, pos, res.value_ptr.*);
+    } else res.value_ptr.* = pos;
   }
 
   pub fn finish(self: *Self) *model.Type.Enum {

@@ -1183,7 +1183,7 @@ pub fn hashMap(
 ) std.mem.Allocator.Error!?model.Type {
   switch (key) {
     .named => |named| switch (named.data) {
-      .literal, .textual, .numeric, .dimension, .@"enum", .@"type" => {},
+      .literal, .textual, .numeric, .dimension, .@"enum", .@"type", .ast => {},
       else => return null,
     },
     .structural => return null,
@@ -1205,7 +1205,7 @@ pub fn hashMap(
 pub fn registerHashMap(self: *Self, t: *model.Type.HashMap) !bool {
   switch (t.key) {
     .named => |named| switch (named.data) {
-      .literal, .textual, .numeric, .dimension, .@"enum", .@"type" => {},
+      .literal, .textual, .numeric, .dimension, .@"enum", .@"type", .ast => {},
       else => return false,
     },
     .structural => return false,

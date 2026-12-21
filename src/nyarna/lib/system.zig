@@ -451,20 +451,42 @@ pub const Impl = lib.Provider.Wrapper(struct {
   pub fn mapOf(
     intpr: *Interpreter,
     pos  : model.Position,
-    items: *model.Node,
+    items: *model.Node.Varmap,
   ) nyarna.Error!*model.Node {
-    const list = try intpr.node_gen.toVarargsItemList(items);
-    if (list.len % 2 != 0) {
-      intpr.ctx.logger.OddNumberOfMapItems(pos);
-      return intpr.node_gen.poison(pos);
-    }
-    const keys = try intpr.allocator().alloc(*model.Node, list.len / 2);
-    const values = try intpr.allocator().alloc(*model.Node, list.len / 2);
-    for (keys, values, 0..) |*key, *value, i| {
-      key.* = list[2 * i].node;
-      value.* = list[2 * i + 1].node;
-    }
-    return (try intpr.node_gen.mapLiteral(pos, keys, values)).node();
+    const map_type = (
+      try intpr.ctx.types().hashMap(
+        intpr.ctx.types().ast(), intpr.ctx.types().ast())
+    ).?;
+    var keys: std.ArrayList(*model.Node) = .empty;
+    var values: std.ArrayList(*model.Node) = .empty;
+    for (items.content.items) |item| switch (item.key) {
+      .direct => {
+        // a whole map cannot be given: the items must be known as nodes.
+        const res = try intpr.interpret(item.value);
+        if (!res.expected_type.isNamed(.poison)) {
+          intpr.ctx.logger.ExpectedExprOfTypeXGotY(&.{
+            res.expected_type.at(res.pos), map_type.predef()});
+        }
+      },
+      .node => |key| {
+        try keys.append(intpr.allocator(), key);
+        // the argument is an `Ast` value that holds the node.
+        const value = switch (item.value.data) {
+          .expression => |expr| switch (expr.data) {
+            .value => |val| switch (val.data) {
+              .ast => |*ast| ast.root,
+              else => try intpr.node_gen.poison(item.value.pos),
+            },
+            else => try intpr.node_gen.poison(item.value.pos),
+          },
+          else => item.value,
+        };
+        try values.append(intpr.allocator(), value);
+      },
+    };
+    return (
+      try intpr.node_gen.mapLiteral(pos, keys.items, values.items)
+    ).node();
   }
 
   pub fn mult(

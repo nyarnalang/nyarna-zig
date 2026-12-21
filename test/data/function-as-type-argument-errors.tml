@@ -1,0 +1,12 @@
+=== A function cannot be used as type argument
+--- input
+\declare:
+  f = \func[n: \Natural]:
+    \List(\g)
+  \end(func)
+  g = \func[n: \Natural]:
+    \f(\n)
+  \end(func)
+\end(declare)
+--- errors:expr
+5:11 - 5:13 NotAType

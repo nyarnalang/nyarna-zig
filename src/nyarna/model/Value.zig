@@ -339,6 +339,9 @@ const HashContext = struct {
       .num     => |num| num.content.hash(),
       .@"enum" => |ev|  @as(u64, @intCast(ev.index)),
       .@"type" => |tv|  model.Type.HashContext.hash(undefined, tv.t),
+      // nodes are keys of the arguments of keywords, they are identified by
+      // their position in the tree.
+      .ast     => |*ast| @as(u64, @intCast(@intFromPtr(ast.root))),
       else => unreachable,
     };
   }
@@ -350,6 +353,7 @@ const HashContext = struct {
       .@"enum" => |ev|  ev.index    == b.data.@"enum".index,
       .@"type" => |tv|
         model.Type.HashContext.eql(undefined, tv.t, b.data.@"type".t),
+      .ast     => |*ast| ast.root == b.data.ast.root,
       else => unreachable,
     };
   }

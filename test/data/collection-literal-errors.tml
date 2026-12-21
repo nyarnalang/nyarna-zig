@@ -2,12 +2,13 @@
 --- input
 \var[x: \Natural = 5; t = abc]
 \var[bad = \listOf(\x, \t)]
-\var[bad2 = \mapOf(\listOf(a), 1)]
-\var[bad3 = \mapOf(a, 1, b)]
+\mapOf:
+:(\listOf(a)):
+  1
+\end(mapOf)
 \var[bad4: \List(\Natural) = \listOf(a)]
 --- errors:expr
-5:13 - 5:34 InvalidMappingKeyType
+5:1 - 8:12 InvalidMappingKeyType
   main = List<Text>
-6:13 - 6:28 OddNumberOfMapItems
-7:38 - 7:39 InvalidNumber
+9:38 - 9:39 InvalidNumber
   repr = a

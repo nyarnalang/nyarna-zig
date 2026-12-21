@@ -26,6 +26,10 @@ pub const Context = struct {
     /// The name resolves to an unfinished function. The returned type may be
     /// used to calculate the type of calls to this function.
     unfinished_function: model.Type,
+    /// The name resolves to a record of the surrounding \declare that is not
+    /// finished yet. The returned type is the record: it may be used as type
+    /// like `unfinished_type`, and is the result of calls.
+    unfinished_record: model.Type,
     /// The name resolves to an unfinished variable. The returned type may be
     /// used to calculate retrievals on this variable.
     unfinished_variable: model.Type,
@@ -54,6 +58,7 @@ pub const Context = struct {
   };
   pub const StrippedResult = union(enum) {
     unfinished_function: model.Type,
+    unfinished_record  : model.Type,
     unfinished_variable: model.Type,
     unfinished_type    : model.Type,
     variable           : *model.Symbol.Variable,
@@ -104,6 +109,7 @@ pub const Context = struct {
   ) !StrippedResult {
     return switch (res) {
       .unfinished_function => |t| StrippedResult{.unfinished_function = t},
+      .unfinished_record   => |t| StrippedResult{.unfinished_record = t},
       .unfinished_variable => |t| StrippedResult{.unfinished_variable = t},
       .unfinished_type     => |t| StrippedResult{.unfinished_type = t},
       .variable            => |v| StrippedResult{.variable = v},
@@ -328,7 +334,7 @@ pub const CallContext = union(enum) {
         else => null,
       },
     } orelse {
-      intpr.ctx.logger.CantBeCalled(target.pos);
+      intpr.ctx.logger.CantBeCalled(&.{t.at(target.pos)});
       return CallContext.poison;
     };
     return CallContext{.known = .{
@@ -369,7 +375,8 @@ pub const CallContext = union(enum) {
             }};
           },
           .@"type" => |t| {
-            switch (try intpr.ctx.types().typeType(t)) {
+            const constructor_type = try intpr.ctx.types().typeType(t);
+            switch (constructor_type) {
               .structural => |strct| switch (strct.*) {
                 .callable => |*callable| {
                   return CallContext{.known = .{
@@ -386,7 +393,7 @@ pub const CallContext = union(enum) {
                 else => {},
               }
             }
-            intpr.ctx.logger.CantBeCalled(node.pos);
+            intpr.ctx.logger.CantBeCalled(&.{constructor_type.at(node.pos)});
             return CallContext.poison;
           },
           .prototype => |pt| {
@@ -620,7 +627,8 @@ fn fromResult(
       .assumed => unreachable,
       else => return Chain{.failed = ns},
     },
-    .unfinished_function => |t| return Chain.functionReturning(t, ns),
+    .unfinished_function, .unfinished_record =>
+      |t| return Chain.functionReturning(t, ns),
     .unfinished_variable => |t|
       return Chain.runtimeChain(ns, node, .empty, t, name_pos, true),
     // a reference to a type of the surrounding \declare that has not been
@@ -667,6 +675,8 @@ fn resolveUAccess(
   };
 
   var res = try self.resolveChain(uacc.subject);
+  // the type whose namespace has been searched, for the error message.
+  var subject_type: ?model.Type = null;
   const ns = switch (res) {
     // access on an unknown function. can't be resolved.
     .function_returning => |*fr| fr.ns,
@@ -684,6 +694,7 @@ fn resolveUAccess(
         else => null,
       };
 
+      subject_type = if (type_val) |tv| tv.t else rc.t;
       if (type_val) |tv| {
         if (name_lit) |name| {
           const found = try searchAccessible(self.intpr, tv.t, name.content);
@@ -742,6 +753,7 @@ fn resolveUAccess(
       }
       switch (ref.sym.data) {
         .func => |func| {
+          subject_type = func.callable.typedef();
           const target = (
             if (name_lit) |name| (
               try searchAccessible(
@@ -758,6 +770,7 @@ fn resolveUAccess(
           }
         },
         .@"type" => |t| {
+          subject_type = t;
           const target = (
             if (name_lit) |name| (
               try searchAccessible(self.intpr, t, name.content)
@@ -797,10 +810,13 @@ fn resolveUAccess(
   // current type's namespace, so we don't poison in that case yet.
   if (self.stage.kind != .intermediate or uacc.name.data == .poison) {
     if (name_lit) |name| {
+      const subject = (
+        subject_type orelse self.intpr.ctx.types().poison()
+      ).at(uacc.node().pos);
       if (std.mem.eql(u8, name.content, getter_name)) {
-        self.intpr.ctx.logger.NoGetter(uacc.node().pos);
+        self.intpr.ctx.logger.NoGetter(&.{subject});
       } else if (std.mem.eql(u8, name.content, setter_name)) {
-        self.intpr.ctx.logger.NoSetter(uacc.node().pos);
+        self.intpr.ctx.logger.NoSetter(&.{subject});
       } else {
         self.intpr.ctx.logger.UnknownSymbol(uacc.name.pos, name.content);
       }

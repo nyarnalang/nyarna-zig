@@ -10,8 +10,8 @@
   Hidden = \Dimension(h=1u)
 :relations:
   \Area = \Length * \Length
-  # not exported since Hidden is private
-  \Hidden = \Length * \Area
+  # not exported since it is marked private
+  \Hidden = \Length * \Area {private}
 \end(declare)
 --- input:more
 \library()

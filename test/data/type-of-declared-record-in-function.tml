@@ -1,0 +1,14 @@
+=== A function body can use a record of the same declare as type argument
+--- input
+\declare:
+  R = \Record:
+    x: \Text
+  \end(Record)
+  g = \func[]:
+    \List(\R)(\R(a))[1]::x
+  \end(func)
+\end(declare)
+\g()
+--- output
+
+a

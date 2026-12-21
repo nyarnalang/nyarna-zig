@@ -208,7 +208,42 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           "this is not a valid block name",
         .MissingColon =>
           "missing ':' behind the arguments of a block name",
-        else => null,
+        .InvalidLocator =>
+          "this is not a valid locator",
+        .VerseUnexpectedToken =>
+          "unexpected token in verse content",
+        .VerseEmptyGroup =>
+          "empty parentheses",
+        .VerseCommaInGroup =>
+          "',' not allowed in a group",
+        .VerseDotAfterNumber =>
+          "'.' behind a number must be followed by a digit",
+        .VerseUnterminatedString =>
+          "unclosed string literal",
+        .VerseInvalidEscape =>
+          "invalid string escape sequence",
+        .VerseMissingSuffix =>
+          "'//' must be followed by a suffix or suffixed number",
+        .VerseIllegalNsChar =>
+          "missing identifier or line break after command character",
+        .VerseDivisionBySuffixedLiteral =>
+          "ambiguous: to divide by a suffixed number, write `x // y s`",
+        .VerseMixedCollection =>
+          "a list or map cannot mix items with and without values",
+        .VerseUnclosedBracket =>
+          "unclosed bracket or parenthesis",
+        .VerseNonAssociative =>
+          "this operator cannot be chained; use parentheses",
+        .VerseKeywordAsName =>
+          "this keyword cannot be used as name",
+        .VerseSwallowInHeader =>
+          "verse blocks don't support swallowing",
+        .VerseNotImplemented =>
+          "this is not supported in verse yet",
+        .VerseUnclosedBlock =>
+          "missing '}' for this block",
+        .VerseExpectedBlock =>
+          "a block is expected here",
       };
     }
 
@@ -234,9 +269,209 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           "variables cannot be declared here", .{}),
         .KeywordMustBeCalled => self.renderError(
           "a keyword cannot be used as a value, it must be called", .{}),
+        .MacroCallInDependencyCycle => self.renderError(
+          "this call of a macro is part of a dependency cycle: the names in " ++
+          "the macro's template lead back to this definition", .{}),
         .RecordFieldsUnresolvable => self.renderError(
           "the fields of this record cannot be resolved", .{}),
-        else => self.renderError("(parse) {s}", .{@tagName(id)}),
+        .UnescapedCommaInDefaultValue => self.renderError("{s}", .{
+          "',' in a default value must be escaped"
+        }),
+        .MissingBlockNameEnd => self.renderError("{s}", .{
+          "missing ':' at the end of the block name"
+        }),
+        .NonLocationFlag => self.renderError("{s}", .{
+          "this flag is not supported on a location"
+        }),
+        .UnboundEnumLiteral => self.renderError("{s}", .{
+          "enum literal not inside a context that takes an enum"
+        }),
+        .ExpectedEnumLiteral => self.renderError("{s}", .{
+          "text should be enum literal"
+        }),
+        .MutArgumentNotAPlace => self.renderError("{s}", .{
+          "argument for `{mut}` parameter must reference a variable, field," ++
+          " or indexed element"
+        }),
+        .AccessorOutsideType => self.renderError("{s}", .{
+          "flag can only be used for definitions in the namespace of a type"
+        }),
+        .AccessorNotAFunction => self.renderError("{s}", .{
+          "entity flagged with this must be a function"
+        }),
+        .AccessorMissingParameters => self.renderError("{s}", .{
+          "not enough parameters in function for this flag"
+        }),
+        .AccessorMissingThisMutability => self.renderError("{s}", .{
+          "the instance parameter of a `{setter}` must be `{mut}`"
+        }),
+        .AccessorForbiddenMutability => self.renderError("{s}", .{
+          "this parameter may not be `{mut}` for this accessor function"
+        }),
+        .AccessorParametersMismatch => self.renderError("{s}", .{
+          "getter/setter: parameter types excluding setter's value don't match"
+        }),
+        .InvariantParameterCount => self.renderError("{s}", .{
+          "`{invariant}` function must have exactly one parameter"
+        }),
+        .InvariantWrongReturnType => self.renderError("{s}", .{
+          "`{invariant}` must return void or a text describing the violation"
+        }),
+        .NonDefinitionFlag => self.renderError("{s}", .{
+          "this flag cannot be used on a definition"
+        }),
+        .BlockHeaderNotAllowedForDefinition => self.renderError("{s}", .{
+          "a definition cannot have a block header"
+        }),
+        .MissingSymbolName => self.renderError("{s}", .{
+          "missing symbol name"
+        }),
+        .MissingSymbolType => self.renderError("{s}", .{
+          "missing type or default value in location"
+        }),
+        .MissingSymbolEntity => self.renderError("{s}", .{
+          "missing entity in definition"
+        }),
+        .PrefixedSymbolMustBeCalled => self.renderError("{s}", .{
+          "function bound via prefix notation must be called"
+        }),
+        .AstNodeInNonKeyword => self.renderError("{s}", .{
+          "`Ast` can only be used as parameter type on keywords and macros"
+        }),
+        .CannotResolveImmediately => self.renderError("{s}", .{
+          "name cannot be resolved immediately"
+        }),
+        .InvalidLvalue => self.renderError("{s}", .{
+          "cannot assign to this expression"
+        }),
+        .TooManyArguments => self.renderError("{s}", .{
+          "too many arguments"
+        }),
+        .UnexpectedPrimaryBlock => self.renderError("{s}", .{
+          "callee has no parameter that takes a primary block"
+        }),
+        .InvalidPositionalArgument => self.renderError("{s}", .{
+          "positional arguments must come before named arguments and the " ++
+          "primary block"
+        }),
+        .BlockNeedsConfig => self.renderError("{s}", .{
+          "this block argument needs an explicit block header: its " ++
+          "parameter has a default configuration that does not apply here"
+        }),
+        .InvalidNamedArg => self.renderError("{s}", .{
+          "named arguments are not allowed here"
+        }),
+        .NotAType => self.renderError("{s}", .{
+          "this is not a type"
+        }),
+        .FailedToCalculateReturnType => self.renderError("{s}", .{
+          "cannot infer this function's return type"
+        }),
+        .FieldAccessWithoutInstance => self.renderError("{s}", .{
+          "a field can only be accessed on a value, not on a type"
+        }),
+        .CannotResolveLocator => self.renderError("{s}", .{
+          "could not resolve this locator"
+        }),
+        .ErrorInHighlighter => self.renderError("{s}", .{
+          "error in syntax highlighter's input"
+        }),
+        .MissingInitialValue => self.renderError("{s}", .{
+          "variable requires initial value since its type has no default value"
+        }),
+        .IllegalNumericInterval => self.renderError("{s}", .{
+          "lower bound is greater than upper bound"
+        }),
+        .EntityCannotBeNamed => self.renderError("{s}", .{
+          "this value cannot be given a name"
+        }),
+        .SurplusFlags => self.renderError("{s}", .{
+          "surplus flags (this definition already has flags)"
+        }),
+        .TypeInMagic => self.renderError("{s}", .{
+          "types cannot be declared in `allNamespaces`"
+        }),
+        .NyFuncInMagic => self.renderError("{s}", .{
+          "invalid function in `allNamespaces`; only builtins are allowed"
+        }),
+        .BuiltinMustBeNamed => self.renderError("{s}", .{
+          "a builtin must be given a name"
+        }),
+        .NoBlockToEnd => self.renderError("{s}", .{
+          "no block to end"
+        }),
+        .ConstructorUnavailable => self.renderError("{s}", .{
+          "the constructor of this prototype is not available yet"
+        }),
+        .NoBuiltinProvider => self.renderError("{s}", .{
+          "there is no builtin provider for the current module"
+        }),
+        .IllegalContentInProtosyms => self.renderError("{s}", .{
+          "`protosyms` can only contain definitions"
+        }),
+        .BuiltinTypeOutsideProtosyms => self.renderError("{s}", .{
+          "`builtinType` can only be used inside of `protosyms`"
+        }),
+        .RoundingWithoutExp => self.renderError("{s}", .{
+          "only numeric types with `exp` may have a rounding policy"
+        }),
+        .BlockNameAtTopLevel => self.renderError("{s}", .{
+          "invalid block name at root level"
+        }),
+        .NotAllowedForOption => self.renderError("{s}", .{
+          "a module parameter cannot have a block header"
+        }),
+        .CannotCallLibraryImport => self.renderError("{s}", .{
+          "a library cannot be called"
+        }),
+        .UnexpectedBlockNameExpr => self.renderError("{s}", .{
+          "callee doesn't consume blocks with expressions as names"
+        }),
+        .NotABackend => self.renderError("{s}", .{
+          "this is not a backend"
+        }),
+        .EmptyBackend => self.renderError("{s}", .{
+          "this backend has no content"
+        }),
+        .BackendOutsideSchemaDef => self.renderError("{s}", .{
+          "`backend` can only be used inside of `SchemaDef`"
+        }),
+        .InvalidCollector => self.renderError("{s}", .{
+          "a collector must be `Concat`, `List` or `Sequence`"
+        }),
+        .UnexpectedCaptureVars => self.renderError("{s}", .{
+          "capture variables are not accepted here"
+        }),
+        .MergeNotAllowedHere => self.renderError("{s}", .{
+          "`|=` can only be used in `SchemaExt`"
+        }),
+        .CannotMergeThisDefinitionKind => self.renderError("{s}", .{
+          "only intersections, matchers and backends can be merged"
+        }),
+        .MultipleBlockConfigs => self.renderError("{s}", .{
+          "block header can only contain one block configuration"
+        }),
+        .MissingBlockName => self.renderError("{s}", .{
+          "missing block name"
+        }),
+        .InvalidRelationOperand => self.renderError("{s}", .{
+          "this operand does not evaluate statically to a dimension"
+        }),
+        .RelationOnNumber => self.renderError("{s}", .{
+          "relationships on `Number` are implicit and cannot be defined"
+        }),
+        .NothingToOverride => self.renderError("{s}", .{
+          "`{override}` is given, but relationship doesn't override anything"
+        }),
+        .MultWithoutFactors => self.renderError("{s}", .{
+          "`mult` needs at least one factor"
+        }),
+        .AddWithoutSummands => self.renderError("{s}", .{
+          "`add` needs at least one summand"
+        }),
+        .NoInlineLocationsParameter => self.renderError("{s}", .{
+          "callee has no parameter that takes inline locations `[…]`"
+        }),
       }
     }
 
@@ -278,16 +513,13 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .UnknownSyntax         => "unknown syntax",
         .UnknownParameter      => "unknown parameter",
         .UnknownSymbol         => "unknown symbol",
-        .UnknownField          => "unknown field",
         .UnknownResolver       => "unknown resolver",
         .UnknownUnique         => "unknown unique type",
-        .UnknownPrototype      => "unknown prototype",
         .UnknownBuiltin        => "unknown builtin",
         .UnknownMemberType     => "unknown prototype member type",
         .DoesntHaveConstructor => "unknown constructor of unique type",
         .InvalidNumber         => "invalid number",
         .NumberTooLarge        => "numeric literal has too many digits",
-        .TooManyDecimals       => "numeric literal has too many decimal digits",
         .FactorMustBePositive  => "factor must be positive",
         .InvalidFactor         =>
           "factor must have the unit placeholder suffix `u`",
@@ -355,7 +587,6 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .MultipleModuleKinds => " has already been set",
         .DuplicateMappingKey => " has been seen previously",
         .DuplicateSuffix     => " is already a suffix",
-        .DuplicateBlockVar   => " has been given previously",
         .DuplicateMatchType  => " has been given previously",
         .MergeSubjectsIncompatible => " is not the same kind as the merge target",
         .DuplicateProtosyms  => " already has its symbols declared",
@@ -388,7 +619,6 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .MultipleModuleKinds => "module kind",
         .DuplicateMappingKey => "key",
         .DuplicateSuffix     => "suffix",
-        .DuplicateBlockVar   => "name for variable",
         .DuplicateMatchType  => "type",
         .MergeSubjectsIncompatible => "merge input",
         .DuplicateProtosyms  => "prototype",
@@ -412,7 +642,6 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .DuplicateEnumValue, .DuplicateMappingKey => "first seen",
         .MultipleModuleKinds => "set",
         .DuplicateSuffix     => "suffix defined",
-        .DuplicateBlockVar   => "previous definition",
         .DuplicateMatchType  => "here",
         .MergeSubjectsIncompatible => "merge target",
         .DuplicateProtosyms  => "previous declaration",
@@ -492,6 +721,31 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
             ) catch unreachable;
           }
         },
+        .NoGetter => self.renderError(
+          "invalid indexing expression: {f} has no `{{getter}}`",
+          .{main}),
+        .NoSetter => self.renderError(
+          "invalid indexing assignment: {f} has no `{{setter}}`",
+          .{main}),
+        .AccessorWrongThisType => {
+          self.renderError(
+            "invalid accessor subject type: expected {f}, got {f}",
+            .{types[1].t.formatter(), main}
+          );
+        },
+        .AccessorValueTypeMismatch => {
+          self.renderError(
+            "invalid value parameter type in setter: {f} (expected {f} " ++
+            "which is returned from getter)", .{main, types[1].t.formatter()});
+        },
+        .CantBeCalled => self.renderError(
+          "expression of type {f} cannot be called", .{main}),
+        .DimensionOnBothSides => self.renderError(
+          "dimension {f} cannot appear on both sides of the relationship",
+          .{main}),
+        .InverseIsSquare => self.renderError(
+          "relationship would make inverse of {f} equal to its square",
+          .{main}),
         .InvalidInnerConcatType => {
           self.renderError("invalid inner type for Concat: '{f}'", .{main});
         },
@@ -657,8 +911,6 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           .{repr, t_fmt}),
         .CharacterNotAllowed => self.renderError(
           "character '{s}' is not allowed in type {f}", .{repr, t_fmt}),
-        .InvalidFloat => self.renderError(
-          "cannot parse as {f}: '{s}'", .{t_fmt, repr}),
         .MissingSuffix => self.renderError(
           "'{s}' has no suffix, must have one of the suffixes of type {f}",
           .{repr, t_fmt}),
@@ -667,9 +919,6 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .SuffixIsInverse => self.renderError(
           "the suffix used here produces a value of the inverse dimension",
           .{}),
-        .DecimalsNotRepresentable => self.renderError(
-          "decimal digits given in '{s}' are not representable by type {f}",
-          .{repr, t_fmt}),
       }
     }
 

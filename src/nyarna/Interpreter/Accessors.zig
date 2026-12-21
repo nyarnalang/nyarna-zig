@@ -53,11 +53,13 @@ pub fn check(
       return false;
     }
     if (!params[0].spec.t.eql(t)) {
-      ctx.logger.AccessorWrongThisType(params[0].pos);
+      ctx.logger.AccessorWrongThisType(&.{
+        params[0].spec.t.at(params[0].pos), t.at(pos),
+      });
       return false;
     }
     if (params[0].capture == .mut) {
-      ctx.logger.AccessorWrongThisMutability(params[0].pos);
+      ctx.logger.AccessorForbiddenMutability(params[0].pos);
       return false;
     }
     // the result is void if the value is valid, else text that describes the
@@ -90,15 +92,18 @@ pub fn check(
     return false;
   }
   if (!params[0].spec.t.eql(t)) {
-    ctx.logger.AccessorWrongThisType(params[0].pos);
+    ctx.logger.AccessorWrongThisType(&.{
+      params[0].spec.t.at(params[0].pos), t.at(pos),
+    });
     return false;
   }
   if ((params[0].capture == .mut) != is_setter) {
-    ctx.logger.AccessorWrongThisMutability(params[0].pos);
+    if (is_setter) ctx.logger.AccessorMissingThisMutability(params[0].pos)
+    else ctx.logger.AccessorForbiddenMutability(params[0].pos);
     return false;
   }
   for (params[1..]) |param| if (param.capture == .mut) {
-    ctx.logger.AccessorWrongThisMutability(param.pos);
+    ctx.logger.AccessorForbiddenMutability(param.pos);
     return false;
   };
   const getter = if (is_setter) other else sym;
@@ -122,7 +127,9 @@ pub fn check(
   }
   const value = ssig.parameters[ssig.parameters.len - 1];
   if (!value.spec.t.eql(gsig.returns)) {
-    ctx.logger.AccessorValueTypeMismatch(value.pos);
+    ctx.logger.AccessorValueTypeMismatch(&.{
+      value.spec.t.at(value.pos), gsig.returns.at(getter.?.defined_at),
+    });
     return false;
   }
   return true;

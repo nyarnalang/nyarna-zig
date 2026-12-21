@@ -1,0 +1,16 @@
+=== Errors of the `//` operator in verse
+--- input
+\verse:
+  declare {
+    Time = Dimension(s = 1u)
+  }
+  var [n = 12]
+  var [bad1 = n / 2 s]
+  var [bad2 = n // ]
+  var [bad3 = n // x]
+\end(verse)
+--- errors:expr
+8:19 - 8:22 VerseDivisionBySuffixedLiteral
+9:20 - 9:20 VerseMissingSuffix
+10:20 - 10:21 NoDimensionForSuffix
+  repr = x

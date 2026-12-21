@@ -11,5 +11,6 @@
 --- errors:expr
 7:3 - 7:8 VerseUnexpectedToken
 4:16 - 6:4 CantBeCalled
+  main = Text
 4:15 - 4:16 VerseUnclosedBracket
 4:14 - 4:15 VerseExpectedBlock

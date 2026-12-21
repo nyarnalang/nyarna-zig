@@ -1,6 +1,6 @@
 === Verse indexes and assignments
 --- input
-\var[l: \List(\Integer) = \listOf(10, 20, 30); n: \Integer = 1; m: \HashMap(\Text, \Natural) = \mapOf(p, 7, q, 8)]
+\var[l: \List(\Integer) = \listOf(10, 20, 30); n: \Integer = 1; m: \HashMap(\Text, \Natural) = \mapOf(p=7, q=8)]
 \verse:
   l[2] & " " & m["q"] & " "
   n = n + 4

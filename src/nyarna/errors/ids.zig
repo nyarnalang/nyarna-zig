@@ -10,7 +10,7 @@ pub const LexerError = enum {
   IllegalCommandChar, MixedIndentation, IllegalIndentation,
   InsufficientIndentation,
   IllegalContentAtHeader, IllegalCharacters, InvalidEndCommand,
-  InvalidLocator, IllegalColon, IllegalNameSep, AssignmentWithoutExpression,
+  InvalidLocator, IllegalNameSep, AssignmentWithoutExpression,
   MissingId, IllegalContentAfterId, IllegalContentInBlockName, MissingColon,
   // errors of the verse lexer and parser
   VerseUnexpectedToken, VerseEmptyGroup, VerseCommaInGroup,
@@ -31,18 +31,18 @@ pub const Warning = enum {
 };
 
 pub const GenericParserError = enum {
-  NamedArgumentInAssignment, MissingBlockNameEnd, NonLocationFlag,
-  NoGetter, NoSetter, OddNumberOfMapItems, UnboundEnumLiteral, ExpectedEnumLiteral, MutArgumentNotAPlace, AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
-  AccessorWrongThisType, AccessorWrongThisMutability,
-  AccessorParametersMismatch, AccessorValueTypeMismatch,
+  MissingBlockNameEnd, NonLocationFlag,
+  UnboundEnumLiteral, ExpectedEnumLiteral, MutArgumentNotAPlace, AccessorOutsideType, AccessorNotAFunction, AccessorMissingParameters,
+  AccessorMissingThisMutability, AccessorForbiddenMutability,
+  AccessorParametersMismatch,
   InvariantParameterCount, InvariantWrongReturnType,
   NonDefinitionFlag, BlockHeaderNotAllowedForDefinition, MissingSymbolName,
   MissingSymbolType, MissingSymbolEntity, PrefixedSymbolMustBeCalled,
-  AstNodeInNonKeyword, CannotResolveImmediately, InvalidLvalue, CantBeCalled,
+  AstNodeInNonKeyword, CannotResolveImmediately, InvalidLvalue,
   TooManyArguments, UnexpectedPrimaryBlock, InvalidPositionalArgument,
-  BlockNeedsConfig, InvalidNamedArg, UnfinishedCallInTypeArg, NotAType,
-  CantCallUnfinished, FailedToCalculateReturnType, FieldAccessWithoutInstance,
-  MethodOutsideDeclare, CannotResolveLocator, ErrorInHighlighter,
+  BlockNeedsConfig, InvalidNamedArg, NotAType,
+  FailedToCalculateReturnType, FieldAccessWithoutInstance,
+  CannotResolveLocator, ErrorInHighlighter,
   MissingInitialValue, IllegalNumericInterval, EntityCannotBeNamed,
   SurplusFlags, TypeInMagic, NyFuncInMagic, BuiltinMustBeNamed, NoBlockToEnd,
   ConstructorUnavailable, NoBuiltinProvider, IllegalContentInProtosyms,
@@ -51,8 +51,8 @@ pub const GenericParserError = enum {
   CannotCallLibraryImport, UnexpectedBlockNameExpr, NotABackend, EmptyBackend,
   BackendOutsideSchemaDef, InvalidCollector, UnexpectedCaptureVars,
   MergeNotAllowedHere, CannotMergeThisDefinitionKind,  MultipleBlockConfigs,
-  MissingBlockName, InvalidRelationSide, RelationOnNumber,
-  DimensionOnBothSides, InverseIsSquare, NothingToOverride,
+  MissingBlockName, InvalidRelationOperand, RelationOnNumber,
+  NothingToOverride,
   MultWithoutFactors, AddWithoutSummands, NoInlineLocationsParameter,
   /// the lexer returned a token that cannot be part of a special syntax, e.g.
   /// the text that follows a block start in an argument list (which has been
@@ -76,6 +76,11 @@ pub const GenericParserError = enum {
   /// the field types of a record in a \declare could not be resolved, and no
   /// error explaining why has been logged.
   RecordFieldsUnresolvable,
+  /// a definition calls a macro that is defined in the same \declare and
+  /// depends on the definition, because the names in its template lead back to
+  /// it. The macro cannot be expanded before the types in the cycle exist,
+  /// and they cannot exist before it has been expanded.
+  MacroCallInDependencyCycle,
   /// a ',' in the default value of a location. Locations are separated by
   /// ';', and a comma that is part of the value must be escaped.
   UnescapedCommaInDefaultValue,
@@ -145,10 +150,10 @@ pub const WrongItemError = enum {
 };
 
 pub const ScalarError = enum {
-  UnknownFlag, UnknownSyntax, UnknownParameter, UnknownSymbol, UnknownField,
-  UnknownResolver, UnknownUnique, UnknownPrototype, UnknownBuiltin,
+  UnknownFlag, UnknownSyntax, UnknownParameter, UnknownSymbol,
+  UnknownResolver, UnknownUnique, UnknownBuiltin,
   UnknownMemberType, DoesntHaveConstructor, InvalidNumber, NumberTooLarge,
-  TooManyDecimals, FactorMustBePositive, InvalidFactor, InvalidSuffix, InvalidExponent,
+  FactorMustBePositive, InvalidFactor, InvalidSuffix, InvalidExponent,
   UnknownBackend, CircularImport, NoDimensionForSuffix,
   UnknownMergeTarget, UnknownSyntaxToken, MissingTokenHandler,
 };
@@ -163,7 +168,7 @@ pub const PreviousOccurenceError = enum {
   DuplicateParameterArgument, MissingParameterArgument, DuplicateSymbolName,
   MissingEndCommand, CannotAssignToConst, DuplicateEnumValue,
   MultipleModuleKinds, DuplicateMappingKey, DuplicateSuffix,
-  DuplicateBlockVar, DuplicateMatchType,
+  DuplicateMatchType,
   MergeSubjectsIncompatible, DuplicateProtosyms, RelationshipConflict,
   OverrideInSameBlock, OverriddenLivesShorter, OutlivesHidingRelationship,
   ExportedRelationshipConflict,
@@ -245,6 +250,28 @@ pub const TypeError = enum {
    NotADimension,
    /// gives two types: the dimensions for which no relation exists.
    NoRelation,
+   /// gives two types: first the type of the first parameter of an accessor,
+   /// then the type it must have (the type whose namespace the accessor is
+   /// defined in), at the position of the accessor.
+   AccessorWrongThisType,
+   /// gives two types: first the type of the value parameter of a setter, then
+   /// the type that the getter returns, at the getter's position.
+   AccessorValueTypeMismatch,
+   /// gives one type: a dimension that occurs on both sides of a relation of a
+   /// relationship.
+   DimensionOnBothSides,
+   /// gives one type: a dimension whose inverse is defined as the product of
+   /// the dimension with itself (`T::Inverse = T * T`).
+   InverseIsSquare,
+   /// gives one type: the type of an expression that is called but has a type
+   /// that cannot be called. (Keywords and macros are callable.)
+   CantBeCalled,
+   /// gives one type: a type whose values are indexed, but which has no
+   /// `{getter}`.
+   NoGetter,
+   /// gives one type: a type whose indexed element is assigned (or passed as
+   /// `{mut}` argument), but which has no `{setter}`.
+   NoSetter,
    /// gives two types: the dimension of the first operand of \add or \sub,
    /// and the first dimension of another operand that differs from it.
    DimensionMismatch,
@@ -252,8 +279,7 @@ pub const TypeError = enum {
 
 pub const ConstructionError = enum {
   NotInEnum, OutOfRange, TooManyDecimalsForType, CharacterNotAllowed,
-  InvalidFloat, MissingSuffix, UnknownSuffix, DecimalsNotRepresentable,
-  SuffixIsInverse,
+  MissingSuffix, UnknownSuffix, SuffixIsInverse,
 };
 
 pub const RuntimeError = enum {

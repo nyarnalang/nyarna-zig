@@ -36,7 +36,9 @@
   previous = input(10:3)
 12:3 - 12:28 RelationOnNumber
 13:3 - 13:29 DimensionOnBothSides
+  main = Length
 14:3 - 14:39 InverseIsSquare
+  main = Length
 15:21 - 15:26 NotADimension
   main = Text
 16:31 - 16:32 FactorMustBePositive
@@ -49,7 +51,6 @@
   previous = input(10:3)
 21:3 - 21:7 UnknownSymbol
   repr = foo
-21:3 - 21:9 InvalidRelationSide
 26:3 - 26:29 OutlivesHidingRelationship
   repr = Area = Speed * Duration
   previous = input(25:3)

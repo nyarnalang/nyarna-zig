@@ -390,8 +390,9 @@ declare {
   # literal list: the inner type is the intersection of the items' types unless
   # the context expects a list.
   listOf = keyword[items: List(Ast), {varargs}]
-  # literal hashmap, given as alternating keys and values, see `listOf`.
-  mapOf = keyword[items: List(Ast), {varargs}]
+  # literal hashmap, see `listOf`. Keys are given as names (`\mapOf(a=1)`) or
+  # as expressions in block names (`:(\expr):`).
+  mapOf = keyword[items: HashMap(Ast, Ast), {varmap}]
 
   Bool = Enum(.false, .true)
   Accessor = Enum(.none, .getter, .setter, .invariant)

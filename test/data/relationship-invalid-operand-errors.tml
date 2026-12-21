@@ -1,0 +1,14 @@
+=== A relationship operand that is not a name or a call
+--- input
+\verse:
+  declare {
+    Length = Dimension(m = 1u)
+    Area = Dimension(sqm = 1u)
+  } :relations {
+    5 = Length * Length
+    Area = Length * "abc"
+  }
+\end(verse)
+--- errors:expr
+8:5 - 8:6 InvalidRelationOperand
+9:21 - 9:26 InvalidRelationOperand

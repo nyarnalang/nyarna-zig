@@ -1,0 +1,13 @@
+=== An enum cannot have the same value twice
+--- input
+\declare:
+  Color = \Enum(red, green, red)
+  Shade = \Enum(a, b, c, b)
+\end(declare)
+--- errors:expr
+4:29 - 4:32 DuplicateEnumValue
+  repr = red
+  previous = input(4:17)
+5:26 - 5:27 DuplicateEnumValue
+  repr = b
+  previous = input(5:20)

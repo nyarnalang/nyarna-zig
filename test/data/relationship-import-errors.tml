@@ -9,7 +9,7 @@
   Hidden = \Dimension(h=1u)
 :relations:
   \Area = \Length * \Length
-  \Hidden = \Length * \Area
+  \Hidden = \Length * \Area {private}
 \end(declare)
 --- input
 \import(units)

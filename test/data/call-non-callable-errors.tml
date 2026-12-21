@@ -1,0 +1,7 @@
+=== Calling a value that is not a function
+--- input
+\var[t = \Text(abc)]
+\t(1)
+--- errors:expr
+4:1 - 4:3 CantBeCalled
+  main = Text

@@ -97,13 +97,13 @@ pub const Result = union(enum) {
 };
 
 /// a reason for a relationship to be invalid.
-pub const Invalid = enum {
+pub const Invalid = union(enum) {
   /// the relationship contains Number.
   number,
-  /// a relation contains a dimension on both sides.
-  both_sides,
-  /// a relation has the form `T::Inverse = T * T`.
-  inverse_square,
+  /// a relation contains a dimension on both sides. The dimension is given.
+  both_sides: *Dimension,
+  /// a relation has the form `T::Inverse = T * T`. `T` is given.
+  inverse_square: *Dimension,
 };
 
 entries   : std.AutoHashMapUnmanaged(Key, std.ArrayList(Entry)) = .empty,
@@ -118,8 +118,10 @@ pub fn validate(rel: *const Relationship, types: *Types) !?Invalid {
     const lhs = try rel.dim(types, r.lhs);
     const a   = try rel.dim(types, r.rhs[0]);
     const b   = try rel.dim(types, r.rhs[1]);
-    if (lhs == a or lhs == b) return .both_sides;
-    if (a == b and lhs == try types.inverseOf(a)) return .inverse_square;
+    if (lhs == a or lhs == b) return .{.both_sides = lhs};
+    if (a == b and lhs == try types.inverseOf(a)) {
+      return .{.inverse_square = a};
+    }
   }
   return null;
 }

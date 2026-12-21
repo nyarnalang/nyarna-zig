@@ -71,8 +71,10 @@
   repr = two
   previous = input(31:3)
 39:9 - 39:18 InvariantParameterCount
-44:32 - 44:50 AccessorWrongThisMutability
+44:32 - 44:50 AccessorForbiddenMutability
 49:29 - 49:40 AccessorWrongThisType
+  main = Integer
+  other = input(49:10) Wrong
 54:11 - 54:20 InvariantWrongReturnType
 59:17 - 59:26 IncompatibleFlag
   repr = invariant

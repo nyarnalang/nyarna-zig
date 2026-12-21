@@ -1,0 +1,18 @@
+=== The `//` operator divides by a suffixed number
+--- input
+\verse:
+  declare {
+    Time = Dimension(s = 1u)
+  }
+  var [n = 12]
+  var [lit = 6 // 2 s]
+  var [e1 = n // 2 s]
+  var [e2 = n // s]
+  var [e3 = n / 3 // 2 s]
+  var [e4 = 12 / 3 // 2 s]
+  var [e5 = (n + 0) // 4 s]
+  var [e6 = 2 * n // 4 s]
+  "lit=" & lit & " e1=" & e1 & " e2=" & e2 & " e3=" & e3 & " e4=" & e4 & " e5=" & e5 & " e6=" & e6
+\end(verse)
+--- output
+lit=3 // s e1=6 // s e2=12 // s e3=2 // s e4=2 // s e5=3 // s e6=6 // s

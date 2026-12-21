@@ -1,8 +1,8 @@
 === Collection literals
 --- input
 \var[x: \Natural = 5; y: \Integer = -3; t = abc]
-\var[l = \listOf(a, b, c); m = \mapOf(k1, one, k2, two)]
-\var[n: \List(\Integer) = \listOf(1, 2, 3); h: \HashMap(\Text, \Natural) = \mapOf(p, 7, q, 8)]
+\var[l = \listOf(a, b, c); m = \mapOf(k1=one, k2=two)]
+\var[n: \List(\Integer) = \listOf(1, 2, 3); h: \HashMap(\Text, \Natural) = \mapOf(p=7, q=8)]
 \var[mixed = \listOf(\x, \y); e = \listOf(); nested = \listOf(\listOf(\x), \listOf(\y))]
 \l[2] \m[k2] \n[3] \h[q] \mixed[2] \nested[2][1]
 --- output

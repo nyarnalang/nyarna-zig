@@ -55,8 +55,12 @@
   \end(func)
 \end(declare)
 --- errors:expr
-23:24 - 23:34 AccessorWrongThisMutability
+23:24 - 23:34 AccessorMissingThisMutability
 29:24 - 29:33 AccessorWrongThisType
+  main = A
+  other = input(29:8) B
 39:58 - 39:73 AccessorValueTypeMismatch
+  main = Natural
+  other = input(35:3) Text
 48:8 - 48:14 AccessorParametersMismatch
 54:8 - 54:14 AccessorMissingParameters

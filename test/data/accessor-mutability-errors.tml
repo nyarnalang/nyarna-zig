@@ -1,0 +1,38 @@
+=== The mutability of accessor parameters
+--- input
+\declare:
+  A = \Record:
+    v: \Text
+  \end(Record)
+\end(declare)
+\declare(\A):
+  # the instance of a getter must not be mutable.
+  get {getter} = \func[this: \A {mut}]:
+    x
+  \end(func)
+\end(declare)
+\declare:
+  B = \Record:
+    v: \Text
+  \end(Record)
+\end(declare)
+\declare(\B):
+  # no parameter of a getter may be mutable, not even an index.
+  get {getter} = \func[this: \B; index: \List(\Text) {mut}]:
+    x
+  \end(func)
+\end(declare)
+\declare:
+  C = \Record:
+    v: \Text
+  \end(Record)
+\end(declare)
+\declare(\C):
+  # the instance of a setter must be mutable.
+  set {setter} = \func[this: \C; value: \Text]:
+  \end(func)
+\end(declare)
+--- errors:expr
+10:24 - 10:38 AccessorForbiddenMutability
+21:34 - 21:59 AccessorForbiddenMutability
+32:24 - 32:33 AccessorMissingThisMutability

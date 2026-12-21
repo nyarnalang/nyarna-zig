@@ -72,7 +72,8 @@ const Val = struct {
   chain: bool = false,
 };
 
-const OpKind = enum {neg, not, mul, div, add, sub, cmp, bool_op, amp};
+/// `ddiv` is the `//` of `x // y s`, which divides by a suffixed number.
+const OpKind = enum {neg, not, mul, div, ddiv, add, sub, cmp, bool_op, amp};
 
 const Op = struct {
   kind: OpKind,
@@ -86,7 +87,7 @@ const Op = struct {
   fn prec(self: Op) u8 {
     return switch (self.kind) {
       .neg, .not => 7,
-      .mul, .div => 6,
+      .mul, .div, .ddiv => 6,
       .add, .sub => 5,
       .cmp       => 4,
       .bool_op   => 3,
@@ -223,6 +224,10 @@ dot_pending: ?Token = null,
 enum_dot   : ?Token = null,
 /// the next token is the denominator behind a `//`.
 expect_denom: bool = false,
+/// the `//` that `expect_denom` is for belongs to the literal `num_node`, which
+/// takes the denominator. Else it is the operator `ddiv`, whose right operand
+/// is the denominator.
+denom_merge : bool = false,
 /// the width of the indentation of the first line of the content: no line may
 /// be less indented.
 indent_ref : ?usize = null,
@@ -558,7 +563,7 @@ fn step(self: *VerseParser, impl: *Impl, tok: Token) Error!bool {
     self.expect_denom = false;
     self.expect = .operator;
     switch (tok.kind) {
-      .number, .suffix => {
+      .number, .suffix => if (self.denom_merge) {
         const node = self.num_node.?;
         const source = self.lexer.walker.source;
         node.data.literal.content =
@@ -566,9 +571,22 @@ fn step(self: *VerseParser, impl: *Impl, tok: Token) Error!bool {
         node.pos = source.between(self.num_start, tok.end);
         self.num_suffix    = true;
         self.last_suffixed = node;
+      } else {
+        // a suffix alone stands for a number 1 with that suffix.
+        const content = if (tok.kind == .number) self.lexer.text(tok) else (
+          try impl.allocator().print("1{s}", .{self.lexer.text(tok)})
+        );
+        const node = (
+          try impl.intpr().node_gen.literal(self.posOf(tok), .text, content)
+        ).node();
+        try self.pushVal(impl, node);
       },
-      else => if (isLexError(tok.kind)) self.reportLexError(impl, tok)
-        else self.unexpected(impl, tok),
+      else => {
+        if (isLexError(tok.kind)) self.reportLexError(impl, tok)
+        else self.unexpected(impl, tok);
+        // the operator needs its right operand.
+        if (!self.denom_merge) try self.pushPoison(impl, tok);
+      },
     }
     return true;
   }
@@ -902,17 +920,20 @@ fn operatorToken(self: *VerseParser, impl: *Impl, tok: Token) Error!bool {
       self.dot_pending = tok;
       return true;
     },
+    // `//` has the precedence of `/`. If the left operand is a number without
+    // suffix that no operator of that precedence has been applied to, they
+    // form a literal. Else it divides the left operand by the denominator.
     .dslash => {
-      if (
-        self.num_node != null and !self.num_suffix and
+      const op = Op{.kind = .ddiv, .pos = self.posOf(tok)};
+      const binds_left = self.ops.items.len > f.ops_base and
+        self.ops.items[self.ops.items.len - 1].prec() >= op.prec();
+      self.denom_merge = (
+        self.num_node != null and !self.num_suffix and !binds_left and
         self.vals.items.len > f.vals_base and
         self.vals.items[self.vals.items.len - 1].node == self.num_node.?
-      ) {
-        self.expect_denom = true;
-      } else {
-        self.unexpected(impl, tok);
-        self.expect = .operand;
-      }
+      );
+      if (!self.denom_merge) try self.pushOp(impl, op);
+      self.expect_denom = true;
       return true;
     },
     .lparen => {
@@ -1094,6 +1115,7 @@ fn reduceTop(self: *VerseParser, impl: *Impl) !void {
       }
     },
     .sub => res = .{.node = try self.intrinsic(impl, .sub, &.{lhs, rhs})},
+    .ddiv => res = .{.node = try self.intrinsic(impl, .div, &.{lhs, rhs})},
     .div => {
       if (self.last_suffixed == rhs) {
         // `x / y s` is a syntax error, since it could be read as `(x / y) s`.

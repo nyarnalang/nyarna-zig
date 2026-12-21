@@ -930,10 +930,10 @@ fn userGetterStep(
   borrowed: *Borrowed,
 ) nyarna.Error!?**model.Value {
   const getter = getterOf(call).?;
-  const accessors = try self.ctx.types().accessorsOf(
-    self.ctx, getter.name.?.parent_type.?);
+  const subject_type = getter.name.?.parent_type.?;
+  const accessors = try self.ctx.types().accessorsOf(self.ctx, subject_type);
   const setter_sym = accessors.setter orelse {
-    self.ctx.logger.NoSetter(call.expr().pos);
+    self.ctx.logger.NoSetter(&.{subject_type.at(call.expr().pos)});
     return null;
   };
   const arena = borrowed.allocator(self.ctx.data.backing_allocator);

@@ -1,0 +1,22 @@
+=== A record cannot have two fields with the same name
+--- input
+\declare:
+  Base = \Record:
+    id: \Text
+  \end(Record)
+  Plain = \Record:
+    value: \Text
+    other: \Text
+    value: \Natural
+  \end(Record)
+  Derived = \Record(\Base):
+    id: \Text
+  \end(Record)
+\end(declare)
+--- errors:expr
+10:5 - 11:3 DuplicateSymbolName
+  repr = value
+  previous = input(8:5)
+13:5 - 14:3 DuplicateSymbolName
+  repr = id
+  previous = input(5:5)

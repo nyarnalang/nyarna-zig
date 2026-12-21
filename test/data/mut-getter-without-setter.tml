@@ -21,3 +21,4 @@
 \fill(\g[1])
 --- errors:document
 21:7 - 21:12 NoSetter
+  main = Getonly

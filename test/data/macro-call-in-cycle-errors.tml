@@ -1,0 +1,17 @@
+=== A macro call that is in a dependency cycle with the macro's template
+--- input
+\declare:
+  Box = \macro[inner: \Type]:
+    \Record:
+      value: \inner
+      extra: \Optional(\Later)
+    \end(Record)
+  \end(macro)
+  Later = \Record:
+    t: \Optional(\T)
+  \end(Record)
+  T = \Box(\Natural)
+\end(declare)
+\T(1)::value
+--- errors:expr
+13:7 - 13:21 MacroCallInDependencyCycle

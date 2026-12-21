@@ -1,0 +1,22 @@
+=== Relationships are exported unless they are private
+--- input:units
+\library()
+
+\declare:
+  Length = \Dimension(m=1u)
+  Area = \Dimension(sqm=1u)
+:private:
+  Hidden = \Dimension(h=1u)
+  Secret = \Dimension(s=1u)
+:relations:
+  \Area = \Length * \Length
+  # exported although Hidden has no exported symbol
+  \Hidden = \Length * \Area
+  \Secret = \Area * \Area {private}
+\end(declare)
+--- input
+\import(units)
+\mult(\Length(2m), \Area(3sqm))
+--- output
+
+6h

@@ -193,7 +193,7 @@ const FixpointContext = struct {
       if (std.mem.eql(u8, def.name.content, name)) {
         switch (def.content.data) {
           .gen_record => |*gr| return Resolver.Context.Result{
-            .unfinished_function = .{.named = gr.generated.?},
+            .unfinished_record = .{.named = gr.generated.?},
           },
           .funcgen => |*fgen| return Resolver.Context.Result{
             .unfinished_function = fgen.cur_returns,
@@ -579,6 +579,31 @@ pub fn registerPrototypeVars(
   }
 }
 
+/// true if the node is a call whose callee is named like a macro that is
+/// defined in the given definitions (a component of the dependency graph).
+fn callsMacroOfComponent(
+  self: *CycleResolution,
+  node: *model.Node,
+  defs: []*model.Node.Definition,
+) bool {
+  _ = self;
+  const target = switch (node.data) {
+    .unresolved_call => |*uc| uc.target,
+    else => return false,
+  };
+  const name = switch (target.data) {
+    .unresolved_symref => |*us| us.name,
+    else => return false,
+  };
+  for (defs) |def| switch (def.content.data) {
+    .funcgen => |*fgen| if (
+      fgen.is_macro and std.mem.eql(u8, def.name.content, name)
+    ) return true,
+    else => {},
+  };
+  return false;
+}
+
 pub fn execute(self: *CycleResolution) !void {
   const ns_data = switch (self.in) {
     .ns => |index| self.intpr.namespace(index),
@@ -629,6 +654,16 @@ pub fn execute(self: *CycleResolution) !void {
           def.content.data = .{.expression = expr};
         } else switch (def.content.data) {
           .unresolved_call, .unresolved_symref => {
+            if (self.callsMacroOfComponent(def.content, defs)) {
+              // not an unknown symbol: the macro exists, but depends on this
+              // definition.
+              self.intpr.ctx.logger.MacroCallInDependencyCycle(
+                def.content.pos);
+              def.content.data = .{.expression = try
+                self.intpr.ctx.createValueExpr(
+                  try self.intpr.ctx.values.poison(def.content.pos))};
+              continue;
+            }
             // still unresolved => cannot be resolved.
             // force error generation.
             const res = try self.intpr.interpret(def.content);
