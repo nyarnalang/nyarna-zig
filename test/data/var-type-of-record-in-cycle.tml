@@ -1,0 +1,16 @@
+=== A variable in a function can have the type of a record that depends on the function
+--- input
+\declare:
+  R = \Record:
+    h: \Text = \f(1)
+  \end(Record)
+  f = \func[n: \Natural]:
+    \var[x = \List(\R)()]
+
+    y
+  \end(func)
+\end(declare)
+\f(1)
+--- output
+
+y

@@ -60,7 +60,7 @@ fn copyContainer(
 ) std.mem.Allocator.Error!*model.VariableContainer {
   if (!self.fresh_frames) return c;
   const ret = try self.ctx.global().create(model.VariableContainer);
-  ret.* = .{.num_values = c.num_values};
+  ret.* = .{.num_values = c.num_values, .has_decls = c.has_decls};
   return ret;
 }
 

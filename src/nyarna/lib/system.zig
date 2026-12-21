@@ -871,6 +871,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
     // inside of a frame, the construct that owns it establishes the variables,
     // since it must lay out all variables of the frame.
     if (intpr.var_containers.items.len > 1 or intpr.defer_vars > 0) {
+      last(intpr.var_containers.items).container.has_decls = true;
       return (try intpr.node_gen.varDecl(pos, defs, ns)).node();
     }
     return try (try VarProcessor.init(intpr, ns, pos)).node(defs);

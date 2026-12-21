@@ -451,6 +451,11 @@ pub const VariableContainer = struct {
   /// of variables since variables can share a slot if their lifetimes to not
   /// overlap.
   num_values: u15,
+  /// set if a `\var` has generated a `Node.VarDecl` in this frame. The owner
+  /// of the frame establishes its variables, which needs the types of their
+  /// annotations, so it must not do that before the names they refer to are
+  /// known.
+  has_decls: bool = false,
 };
 
 /// the signature of a callable entity.

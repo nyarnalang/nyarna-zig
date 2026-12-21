@@ -1,0 +1,18 @@
+=== A variable in a function can have a type that is defined in the same declare
+--- input
+\declare:
+  R = \Record:
+    x: \Text
+  \end(Record)
+  g = \func[]:
+    \var[l: \List(\R) = \List(\R)(\R(a))]
+
+    \var[m = \R(b)]
+
+    \l[1]::x\m::x
+  \end(func)
+\end(declare)
+\g()
+--- output
+
+ab

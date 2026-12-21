@@ -300,6 +300,13 @@ fn procBackend(
   const output_callable = try sig_builder.finish().createCallable(
     ctx.global(), .function);
   for (builder.output.items) |output| {
+    // the body owns a frame, so the variables that it declares are established
+    // here. They are not those of the backend, which are in `container`.
+    var frame = nyarna.Interpreter.FrameCtx{.container = output.container.?};
+    var resolver = Resolver.init(self.ip(), .{.kind = .intermediate});
+    resolver.frame = &frame;
+    try resolver.resolve(output.root);
+
     const func = try ctx.global().create(model.Function);
     func.* = .{
       .callable   = output_callable,

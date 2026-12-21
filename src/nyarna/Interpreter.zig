@@ -1986,11 +1986,24 @@ pub fn variablesFromLocations(
 ///
 /// On success, this function also resolves all unresolved references to the
 /// variables in the function's body.
+/// establishing the variables that the body of a function declares needs the
+/// types of their annotations, which may refer to definitions of the
+/// surrounding \declare. Such a function is completed by the \declare, like a
+/// macro, or when it must be known. Until then its body must not be
+/// interpreted either: calls of macros in it would declare variables outside
+/// of the frame.
+fn mustWaitForDeclare(func: *model.Node.Funcgen, stage: Stage) bool {
+  return !func.is_macro and func.params == .unresolved and
+    func.variables.has_decls and
+    stage.kind == .intermediate and stage.resolve_ctx == null;
+}
+
 pub fn tryInterpretFuncParams(
   self : *Interpreter,
   func : *model.Node.Funcgen,
   stage: Stage,
 ) !bool {
+  if (mustWaitForDeclare(func, stage)) return false;
   if (!(try self.locationsCanGenVars(func.params.unresolved, stage))) {
     return false;
   }
@@ -2258,6 +2271,7 @@ pub fn tryInterpretFunc(
     try self.finishMacro(func, ret);
     return ret;
   }
+  if (mustWaitForDeclare(func, stage)) return null;
   if (func.returns) |rnode| {
     const ret_val = try self.ctx.evaluate(
       (try self.associate(rnode, self.ctx.types().@"type"().predef(),
@@ -5678,7 +5692,14 @@ pub fn probeType(
     .varmap  => |*varmap| return varmap.t.typedef(),
     .void    => return self.ctx.types().void(),
     .poison  => return self.ctx.types().poison(),
-    .var_decl => return null,
+    // the variables are established by the owner of the frame. If it doesn't
+    // do that, there is no such owner.
+    .var_decl => {
+      if (stage.kind == .intermediate) return null;
+      self.ctx.logger.VariablesNotEstablished(node.pos);
+      node.data = .poison;
+      return self.ctx.types().poison();
+    },
   }
 }
 
@@ -6273,7 +6294,9 @@ pub fn interpretWithTargetScalar(
             // is dropped, a concatenation of a single item is that item, so
             // that the paragraph is not mistaken for a concatenation.
             const interpreted = (try self.interpretWithTargetScalar(
-              item.content, stype, .{.kind = .final})).?;
+              item.content, stype, .{.kind = .final})
+            ) orelse try self.ctx.createValueExpr(
+              try self.ctx.values.poison(item.content.pos));
             const unwrapped = unwrapSingleItem(interpreted);
             space_dropped = unwrapped;
             para_type = unwrapped.expected_type;
@@ -6296,7 +6319,8 @@ pub fn interpretWithTargetScalar(
             .content = space_dropped orelse (
               try self.interpretWithTargetScalar(
                 item.content, stype, .{.kind = .final})
-            ).?,
+            ) orelse try self.ctx.createValueExpr(
+              try self.ctx.values.poison(item.content.pos)),
             .lf_after = item.lf_after,
           };
           next += 1;
@@ -6315,7 +6339,13 @@ pub fn interpretWithTargetScalar(
     // cannot happen, because the vt_setter defines a type, nothing can force
     // a type on the vt_setter.
     .vt_setter => unreachable,
-    .var_decl  => return null,
+    .var_decl  => {
+      if (stage.kind == .intermediate) return null;
+      self.ctx.logger.VariablesNotEstablished(input.pos);
+      input.data = .poison;
+      return try self.ctx.createValueExpr(
+        try self.ctx.values.poison(input.pos));
+    },
     .void      => return try self.ctx.createValueExpr(
       try self.ctx.values.void(input.pos)),
     .poison    => return try self.ctx.createValueExpr(

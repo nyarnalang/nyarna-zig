@@ -1,0 +1,48 @@
+=== A backend body can declare variables
+--- input:Document
+\standalone(schema=\import(Schema))
+
+\SchemaDef(root=\Sequence(\Section)):
+  Section = \Record:
+    title: \Text
+    content: \Sequence(\Text) {primary}:1>
+  \end(Record)
+:backends:|\doc|
+  markdown = \backend:
+  :funcs:
+    content = \matcher:
+    :(\Text):|\content|
+      \content
+      \
+    :(\Section):|\sec|
+      \# \sec::title
+      \
+      \map(\sec::content, \content, \Concat)
+    \end(matcher)
+  :body:
+    \var[suffix = \Text(.md)]
+
+    \var[mark = \Text(*)]
+
+    \Output(\doc::name\suffix):
+      \mark\mark
+      \
+      \map(\doc::root, \content, \Concat)
+    \end(Output)
+  \end(backend)
+\end(SchemaDef)
+--- input
+\standalone(schema=\import(Document))
+
+\Section(First Section)
+
+Lorem ipsum
+--- output:input.md
+**
+
+# First Section
+
+Lorem ipsum
+
+
+--- end-marker
