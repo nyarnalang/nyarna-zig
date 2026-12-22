@@ -441,6 +441,24 @@ pub const ResolvedCall = struct {
   }
 };
 
+/// one iteration of an `\unroll`: the copy of its body, in which the captures
+/// have been replaced by the item. While the content is interpreted, the
+/// iteration is an entry of the call chain that errors show, with the values of
+/// the captures as arguments (see `errors.Trace`). The node is placed in the
+/// tree because the content is not interpreted by `\unroll` itself.
+pub const Unrolled = struct {
+  inner : *Node,
+  /// the names of the captures, in global storage.
+  names : []const []const u8,
+  /// the values of the captures. The node is at the position of the
+  /// `\unroll`.
+  values: []const *Value,
+
+  pub fn node(self: *@This()) *Node {
+    return Node.parent(self);
+  }
+};
+
 /// a reference to a parameter of the macro whose body contains it. It is
 /// created when the body is resolved and replaced by a copy of the argument
 /// when the macro is called (`NodeGenerator.copy`).
@@ -781,6 +799,7 @@ pub const Data = union(enum) {
   map_literal      : MapLiteral,
   vt_setter        : VarTypeSetter,
   var_decl         : VarDecl,
+  unrolled         : Unrolled,
   poison,
   void,
 };
@@ -840,6 +859,7 @@ fn parent(it: anytype) *Node {
     Varmap           => @alignCast(@fieldParentPtr("varmap", it)),
     VarTypeSetter    => @alignCast(@fieldParentPtr("vt_setter", it)),
     VarDecl          => @alignCast(@fieldParentPtr("var_decl", it)),
+    Unrolled         => @alignCast(@fieldParentPtr("unrolled", it)),
     else => unreachable
   };
   return @fieldParentPtr("data", data);

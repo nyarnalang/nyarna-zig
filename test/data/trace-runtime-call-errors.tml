@@ -12,5 +12,5 @@
 --- errors:document
 5:5 - 5:15 IndexError
   msg = <List with 2 items>: 5
-  via 8:5 - 8:22 call inner(n=5, items=…)
-  via 11:1 - 11:27 call outer(items=…)
+  via 8:5 - 8:22 call inner(n=5, items=["a", "b"])
+  via 11:1 - 11:27 call outer(items=["a", "b"])

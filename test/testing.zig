@@ -634,6 +634,11 @@ const AstEmitter = struct {
         try rcall.pop();
       },
       .macro_arg => |ma| try self.emitLine("=MACRO_ARG {s}", .{ma.name}),
+      .unrolled => |un| {
+        const unrolled = try self.push("UNROLLED");
+        try self.process(un.inner);
+        try unrolled.pop();
+      },
       .resolved_symref => |res|
         try self.emitLine("=SYMREF {s}.{s}",
           .{res.sym.defined_at.source.locator.repr, res.sym.name}),
@@ -1391,6 +1396,7 @@ const ErrorEmitter = struct {
             entry.pos.start.formatter(), entry.pos.end.formatter(),
             switch (entry.kind) {
               .call => "call", .macro_call => "expansion",
+              .unroll => "unroll",
             },
           }) catch unreachable;
           entry.writeCall(&w) catch unreachable;

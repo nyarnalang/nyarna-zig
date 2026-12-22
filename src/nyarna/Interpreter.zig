@@ -1205,6 +1205,27 @@ fn tryInterpretCall(
   }
 }
 
+/// the entry of the call chain for an iteration of an `\unroll`.
+fn unrollTrace(un: *model.Node.Unrolled) errors.Trace {
+  return .{
+    .kind = .unroll, .pos = un.node().pos, .callee = .{.name = "<unroll body>"},
+    .args = .{.named = .{.names = un.names, .values = un.values}},
+  };
+}
+
+/// interprets an iteration of an `\unroll`. Errors that are logged while its
+/// content is interpreted show the iteration in the call chain.
+fn tryInterpretUnrolled(
+  self : *Interpreter,
+  un   : *model.Node.Unrolled,
+  stage: Stage,
+) nyarna.Error!?*model.Expression {
+  var trace = unrollTrace(un);
+  trace.push(&self.ctx.logger.reporter.trace);
+  defer trace.pop(&self.ctx.logger.reporter.trace);
+  return try self.tryInterpret(un.inner, stage);
+}
+
 fn tryInterpretCapture(
   self: *Interpreter,
   cpt : *model.Node.Capture,
@@ -4371,6 +4392,7 @@ pub fn tryInterpret(
       break :blk try self.ctx.createValueExpr(
         try self.ctx.values.poison(ma.name_pos));
     },
+    .unrolled          => |*un| self.tryInterpretUnrolled(un, stage),
     .resolved_symref   => |*rs| self.tryInterpretSymref(rs),
     .resolved_call     => |*rc| self.tryInterpretCall(rc, stage),
     .seq               =>       self.tryProbeAndInterpret(input, stage),
@@ -5665,6 +5687,12 @@ pub fn probeType(
       } else return rc.sig.returns;
     },
     .macro_arg       => return null,
+    .unrolled        => |*un| {
+      var trace = unrollTrace(un);
+      trace.push(&self.ctx.logger.reporter.trace);
+      defer trace.pop(&self.ctx.logger.reporter.trace);
+      return try self.probeType(un.inner, stage, sloppy);
+    },
     .resolved_symref => |*ref| return try self.probeSymbolType(node, ref.sym),
     .seq             => |*seq| {
       var builder = nyarna.Types.SequenceBuilder.init(
@@ -5994,7 +6022,7 @@ pub fn interpretWithTargetScalar(
     .assign, .backend, .builtingen, .builtin_type, .capture, .definition,
     .funcgen, .import, .location, .map, .match, .matcher, .intrinsic_op,
     .output, .relations,
-    .macro_arg, .resolved_access, .resolved_symref, .resolved_call,
+    .macro_arg, .unrolled, .resolved_access, .resolved_symref, .resolved_call,
     .gen_concat, .gen_enum, .gen_intersection,
     .gen_list, .gen_map, .gen_dimension, .gen_numeric, .gen_optional,
     .gen_sequence, .gen_prototype, .gen_record, .gen_textual, .gen_unique,

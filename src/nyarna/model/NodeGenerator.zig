@@ -328,6 +328,8 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         })
       ).node();
     },
+    .unrolled => |*un| (try self.unrolled(
+      node.pos, try self.copy(un.inner), un.names, un.values)).node(),
     .macro_arg => |*ma| {
       if (self.substitution) |subst| {
         return try self.copyReplacement(subst.nodes[ma.index]);
@@ -1120,6 +1122,19 @@ pub fn varDecl(
 ) !*Node.VarDecl {
   return &(try self.newNode(
     pos, .{.var_decl = .{.defs = defs, .ns = ns}})).data.var_decl;
+}
+
+/// the iteration of an `\unroll` at `pos`, the position of the `\unroll`.
+pub fn unrolled(
+  self  : Self,
+  pos   : Position,
+  inner : *Node,
+  names : []const []const u8,
+  values: []const *Value,
+) !*Node.Unrolled {
+  return &(try self.newNode(pos, .{.unrolled = .{
+    .inner = inner, .names = names, .values = values,
+  }})).data.unrolled;
 }
 
 pub fn vtSetter(self: Self, v: *Symbol.Variable, n: *Node) !*Node {

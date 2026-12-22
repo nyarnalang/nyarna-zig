@@ -18,5 +18,5 @@
   main = Named
   other = input(5:5) Container(Natural, 2)
 15:22 - 15:26 NotInEnum
-  t = Color(hi)
+  t = Color("hi")
   repr = blue

@@ -451,6 +451,7 @@ pub fn IndentingFormatter(comptime T: type) type {
           try arg_lvl.close();
         },
         .macro_arg => |ma| try lvl.arg(null, "{s}", .{ma.name}),
+        .unrolled  => |un| try lvl.child(null, un.inner),
         .resolved_symref => |rs| {
           try lvl.arg(null, "{s}.{s}", .{
             rs.sym.defined_at.source.locator.repr, rs.sym.name

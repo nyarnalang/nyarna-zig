@@ -115,6 +115,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
       const phrase = switch (entry.kind) {
         .call        => "in call of",
         .macro_call  => "in expansion of",
+        .unroll      => "in",
       };
       self.style(.{.bold}, "  {f}", .{entry.pos.startFormatter()});
       self.writer.print(" {s} {s}\n", .{phrase, w.buffered()})

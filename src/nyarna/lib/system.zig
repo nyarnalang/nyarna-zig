@@ -852,20 +852,32 @@ pub const Impl = lib.Provider.Wrapper(struct {
     var copier = intpr.node_gen;
     copier.fresh_frames = true;
     var items: [2]*model.Node = undefined;
+    var item_values: [2]*model.Value = undefined;
+    const names = try intpr.ctx.global().alloc([]const u8, num_captures);
+    for (names, body.capture[0..num_captures]) |*name, cap| name.* = cap.name;
 
     var iter = model.Iterator.init(&value);
     var i: i64 = 0; while (iter.next()) |val| : (i += 1) {
-      if (num_captures > 0) items[0] = try intpr.genValueNode(val);
+      if (num_captures > 0) {
+        items[0] = try intpr.genValueNode(val);
+        item_values[0] = val;
+      }
       if (num_captures > 1) {
         const int_val = try intpr.ctx.intValue(value.origin,
           &intpr.ctx.types().system.integer.named.data.numeric, i);
         items[1] = try intpr.genValueNode(int_val.value());
+        item_values[1] = int_val.value();
       }
       var subst = model.NodeGenerator.Substitution{
         .nodes = items[0..num_captures],
       };
       copier.substitution = &subst;
-      generated.appendAssumeCapacity(try copier.copy(template));
+      // the content is interpreted later, not by this keyword. The node makes
+      // the iteration appear in the call chain of errors in the content.
+      generated.appendAssumeCapacity((try intpr.node_gen.unrolled(
+        pos, try copier.copy(template), names,
+        try intpr.ctx.global().dupe(*model.Value, item_values[0..num_captures]),
+      )).node());
     }
 
     if (collector) |cnode| {

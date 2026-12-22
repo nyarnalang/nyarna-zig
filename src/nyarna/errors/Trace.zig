@@ -18,6 +18,8 @@ pub const Kind = enum {
   call,
   /// the expansion of a macro call. `pos` is the position of the call.
   macro_call,
+  /// one iteration of an `\unroll`. `pos` is the position of the `\unroll`.
+  unroll,
 };
 
 pub const Callee = union(enum) {
@@ -31,6 +33,11 @@ pub const Args = union(enum) {
   /// evaluated arguments. null is an argument that has no value, like the
   /// `Ast` of a macro; it is shown as `…`.
   values: []const ?*model.Value,
+  /// evaluated arguments with names, like the captures of an unroll.
+  named: struct {
+    names : []const []const u8,
+    values: []const *model.Value,
+  },
   /// the arguments of a function in the function's stack frame.
   frame: struct {
     params: []const model.Signature.Parameter,
@@ -132,6 +139,15 @@ pub fn writeArgs(self: *const Trace, w: *std.Io.Writer) !void {
       }
       try w.writeByte(')');
     },
+    .named => |named| {
+      try w.writeByte('(');
+      for (named.names, named.values, 0..) |name, value, index| {
+        if (index > 0) try w.writeAll(", ");
+        try w.print("{s}=", .{name});
+        try writeValue(w, value);
+      }
+      try w.writeByte(')');
+    },
     .frame => |frame| {
       try w.writeByte('(');
       for (frame.params, 0..) |param, index| {
@@ -150,46 +166,134 @@ pub fn writeCall(self: *const Trace, w: *std.Io.Writer) !void {
   try self.writeArgs(w);
 }
 
+/// the longest part of a text that is shown, in bytes.
 const max_text_len = 32;
-const max_value_len = 48;
+/// the longest rendering of a value, in bytes.
+const max_value_len = 100;
+/// the number of items of a collection or fields of a record that are shown.
+const max_items = 4;
+/// values nested deeper than this are shown as `…`.
+const max_depth = 2;
 
-/// writes a short rendering of a value for diagnostics. Values that have no
-/// short form are shown as `…`, long ones are cut off.
+/// writes a short rendering of a value for diagnostics, in the syntax of verse:
+/// texts are quoted, enum values are `.name`, records are written like calls
+/// with named arguments (`Point(x=1, y="a")`), lists and maps in brackets.
+/// Long values are cut off, values that have no short form are shown as `…`.
 pub fn writeValue(w: *std.Io.Writer, value: *const model.Value) !void {
-  switch (value.data) {
-    .text => |*t| {
-      const shown = t.content[0..@min(t.content.len, max_text_len)];
-      for (shown) |c| switch (c) {
-        '\n'   => try w.writeAll("\\n"),
-        '\r'   => try w.writeAll("\\r"),
-        else   => try w.writeByte(c),
-      };
-      if (shown.len < t.content.len) try w.writeAll("…");
+  var buf: [max_value_len]u8 = undefined;
+  var fixed = std.Io.Writer.fixed(&buf);
+  render(&fixed, value, 0) catch |err| switch (err) {
+    error.WriteFailed => {
+      // too long. The cut may be inside of a multi-byte character.
+      var len = fixed.buffered().len;
+      while (len > 0 and buf[len - 1] & 0xC0 == 0x80) len -= 1;
+      if (len > 0 and buf[len - 1] >= 0xC0) len -= 1;
+      try w.writeAll(buf[0..len]);
+      try w.writeAll("…");
+      return;
     },
-    .@"type" => |*t| try writeLimited(w, "{f}", .{t.t.formatter()}),
-    .num     => |*n| try writeLimited(w, "{f}", .{n.formatter()}),
-    .@"enum" => |*e| try w.writeAll(e.t.values.keys()[e.index]),
-    .void    => {},
+  };
+  try w.writeAll(fixed.buffered());
+}
+
+fn renderText(w: *std.Io.Writer, content: []const u8) std.Io.Writer.Error!void {
+  var end = @min(content.len, max_text_len);
+  // do not cut inside of a multi-byte character.
+  while (end < content.len and content[end] & 0xC0 == 0x80) end -= 1;
+  try w.writeByte('"');
+  for (content[0..end]) |c| switch (c) {
+    '\\' => try w.writeAll("\\\\"),
+    '"'  => try w.writeAll("\\\""),
+    '\n' => try w.writeAll("\\n"),
+    '\r' => try w.writeAll("\\r"),
+    '\t' => try w.writeAll("\\t"),
+    0...8, 11, 12, 14...31, 127 => try w.print("\\x{x:0>2}", .{c}),
+    else => try w.writeByte(c),
+  };
+  if (end < content.len) try w.writeAll("…");
+  try w.writeByte('"');
+}
+
+fn render(
+  w    : *std.Io.Writer,
+  value: *const model.Value,
+  level: usize,
+) std.Io.Writer.Error!void {
+  switch (value.data) {
+    .text    => |*t| try renderText(w, t.content),
+    .@"type" => |*t| try w.print("{f}", .{t.t.formatter()}),
+    .num     => |*n| try w.print("{f}", .{n.formatter()}),
+    .@"enum" => |*e| try w.print(".{s}", .{e.t.values.keys()[e.index]}),
+    .void    => try w.writeAll("null"),
     .poison  => try w.writeAll("<error>"),
+    .list    => |*l| try renderItems(w, l.content.items, level),
+    .concat  => |*c| try renderItems(w, c.content.items, level),
+    .seq     => |*s| {
+      if (level >= max_depth) return w.writeAll("[…]");
+      try w.writeByte('[');
+      for (s.content.items, 0..) |item, index| {
+        if (index == max_items) {
+          try w.writeAll(", …");
+          break;
+        }
+        if (index > 0) try w.writeAll(", ");
+        try render(w, item.content, level + 1);
+      }
+      try w.writeByte(']');
+    },
+    .hashmap => |*m| {
+      if (level >= max_depth) return w.writeAll("[…]");
+      try w.writeByte('[');
+      var iter = m.items.iterator();
+      var index: usize = 0;
+      while (iter.next()) |entry| : (index += 1) {
+        if (index == max_items) {
+          try w.writeAll(", …");
+          break;
+        }
+        if (index > 0) try w.writeAll(", ");
+        try render(w, entry.key_ptr.*, level + 1);
+        try w.writeAll(": ");
+        try render(w, entry.value_ptr.*, level + 1);
+      }
+      try w.writeByte(']');
+    },
+    .record  => |*r| {
+      try w.print("{f}(", .{r.t.typedef().formatter()});
+      if (level >= max_depth) {
+        try w.writeAll("…)");
+        return;
+      }
+      const params = r.t.constructor.sig.parameters;
+      for (r.fields, 0..) |field, index| {
+        if (index == max_items) {
+          try w.writeAll(", …");
+          break;
+        }
+        if (index > 0) try w.writeAll(", ");
+        try w.print("{s}=", .{params[index].name});
+        try render(w, field, level + 1);
+      }
+      try w.writeByte(')');
+    },
     else     => try w.writeAll("…"),
   }
 }
 
-fn writeLimited(
-  w         : *std.Io.Writer,
-  comptime fmt: []const u8,
-  args      : anytype,
-) !void {
-  var buf: [max_value_len]u8 = undefined;
-  var fixed = std.Io.Writer.fixed(&buf);
-  fixed.print(fmt, args) catch {
-    // too long. The cut may be inside of a multi-byte character.
-    var len = fixed.buffered().len;
-    while (len > 0 and buf[len - 1] & 0xC0 == 0x80) len -= 1;
-    if (len > 0 and buf[len - 1] >= 0xC0) len -= 1;
-    try w.writeAll(buf[0..len]);
-    try w.writeAll("…");
-    return;
-  };
-  try w.writeAll(fixed.buffered());
+fn renderItems(
+  w    : *std.Io.Writer,
+  items: []const *model.Value,
+  level: usize,
+) std.Io.Writer.Error!void {
+  if (level >= max_depth) return w.writeAll("[…]");
+  try w.writeByte('[');
+  for (items, 0..) |item, index| {
+    if (index == max_items) {
+      try w.writeAll(", …");
+      break;
+    }
+    if (index > 0) try w.writeAll(", ");
+    try render(w, item, level + 1);
+  }
+  try w.writeByte(']');
 }

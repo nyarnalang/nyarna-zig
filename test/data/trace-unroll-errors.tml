@@ -1,0 +1,39 @@
+=== An error in the body of an unroll shows the iteration
+--- input
+\declare:
+  P = \Record:
+    n: \Natural
+    t: \Text
+  \end(Record)
+\end(declare)
+\unroll(\List(\P)(\P(1, hello), \P(2, a"b))):|\p, \i|
+\p::nothing
+\end(unroll)
+\unroll(\List(\Text)(a, b)):|\x|
+\unroll(\List(\Natural)(1, 2)):|\y|
+\x::nothing
+\end(unroll)
+\end(unroll)
+--- errors:expr
+10:5 - 10:12 UnknownSymbol
+  repr = nothing
+  via 9:1 - 11:13 unroll <unroll body>(p=P(n=1, t="hello"), i=0)
+10:5 - 10:12 UnknownSymbol
+  repr = nothing
+  via 9:1 - 11:13 unroll <unroll body>(p=P(n=2, t="a\"b"), i=1)
+14:5 - 14:12 UnknownSymbol
+  repr = nothing
+  via 13:1 - 15:13 unroll <unroll body>(y=1)
+  via 12:1 - 16:13 unroll <unroll body>(x="a")
+14:5 - 14:12 UnknownSymbol
+  repr = nothing
+  via 13:1 - 15:13 unroll <unroll body>(y=2)
+  via 12:1 - 16:13 unroll <unroll body>(x="a")
+14:5 - 14:12 UnknownSymbol
+  repr = nothing
+  via 13:1 - 15:13 unroll <unroll body>(y=1)
+  via 12:1 - 16:13 unroll <unroll body>(x="b")
+14:5 - 14:12 UnknownSymbol
+  repr = nothing
+  via 13:1 - 15:13 unroll <unroll body>(y=2)
+  via 12:1 - 16:13 unroll <unroll body>(x="b")

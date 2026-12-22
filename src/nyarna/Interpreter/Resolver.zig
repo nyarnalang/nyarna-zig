@@ -1033,6 +1033,7 @@ pub fn resolve(
 ) nyarna.Error!void {
   switch (node.data) {
     .macro_arg         => {},
+    .unrolled          => |un| try self.resolve(un.inner),
     .assign            => |ass| {
       switch (ass.target) {
         .unresolved => |ures| try self.resolve(ures),

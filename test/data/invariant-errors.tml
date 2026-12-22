@@ -31,7 +31,7 @@
   msg = lo 7 > hi 5
 25:9 - 25:11 InvariantViolated
   msg = lo 1 > hi -5
-  via 25:1 - 25:16 call shrink(r=…, by=10)
+  via 25:1 - 25:16 call shrink(r=Range(lo=1, hi=-5), by=10)
 27:8 - 27:10 InvariantViolated
   msg = lo 1 > hi -95
-  via 27:1 - 27:11 call inner(r=…)
+  via 27:1 - 27:11 call inner(r=Range(lo=1, hi=-95))
