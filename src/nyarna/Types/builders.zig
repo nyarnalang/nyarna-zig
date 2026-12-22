@@ -446,7 +446,6 @@ pub const SequenceBuilder = struct {
   pub const BuildResult = struct {
     t: model.Type,
     auto: union(enum) {
-      not_disjoint: model.SpecType,
       non_optional: model.SpecType,
       with_direct : model.SpecType,
       success, invalid_inner, no_primary,
@@ -458,7 +457,6 @@ pub const SequenceBuilder = struct {
       logger   : *errors.Handler,
     ) void {
       switch (self.auto) {
-        .not_disjoint  => |t| logger.TypesNotDisjoint(&.{auto_type.?, t}),
         .non_optional  => |t|
           logger.AutoTypeParamNotOptional(&.{auto_type.?, t}),
         .with_direct   => |t|
@@ -696,14 +694,11 @@ pub const SequenceBuilder = struct {
             res.auto = .{.with_direct = direct};
             break :blk null;
           }
-          for (self.list.items, 0..) |item, i| {
-            if (item == rec) {
-              res.auto = .{
-                .not_disjoint = item.typedef().at(self.positions.items[i]),
-              };
-              break :blk null;
-            }
-          }
+          // an explicit value of the auto type is fine: values that already
+          // are of that type are not wrapped again.
+          const already_inner = for (self.list.items) |item| {
+            if (item == rec) break true;
+          } else false;
           const sig = rec.constructor.sig;
           if (sig.primary == null) {
             res.auto = .no_primary;
@@ -728,7 +723,7 @@ pub const SequenceBuilder = struct {
             }
           };
 
-          try self.list.append(self.types.allocator, rec);
+          if (!already_inner) try self.list.append(self.types.allocator, rec);
           break :blk rec;
         },
         else => blk: {

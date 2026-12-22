@@ -1,0 +1,45 @@
+=== Auto type that is also an inner type
+--- input
+\declare:
+  Paragraph = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  Box = \Record:
+    content: \Text {primary}
+  \end(Record)
+
+  Section = \Record:
+    content: \Sequence(\Paragraph, \Box, auto=\Paragraph) {primary}:>
+  \end(Record)
+\end(declare)
+
+\fragment(root=\Section)
+
+\Section:
+  Lorem ipsum
+
+  \Paragraph(explicit)
+
+  \Box(boxed)
+\end(Section)
+--- document
++RECORD Section
+  >FIELD content
+  +SEQUENCE
+    +RECORD Paragraph
+      >FIELD content
+      =TEXT Text "Lorem ipsum"
+    -RECORD
+    =SEP 2
+    +RECORD Paragraph
+      >FIELD content
+      =TEXT Text "explicit"
+    -RECORD
+    =SEP 2
+    +RECORD Box
+      >FIELD content
+      =TEXT Text "boxed"
+    -RECORD
+  -SEQUENCE
+-RECORD
