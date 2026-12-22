@@ -1,0 +1,13 @@
+=== An unroll in the template of a macro can use the macro's parameters
+--- input
+\declare:
+  both = \macro[prefix: \Text; items: \Ast]:
+    \unroll(\List(\Text)(a, b)):|\x|
+    \prefix\x\items
+    \end(unroll)
+  \end(macro)
+\end(declare)
+\both(p, !)
+--- output
+
+pa!pb!

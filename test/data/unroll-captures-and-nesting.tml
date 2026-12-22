@@ -1,0 +1,13 @@
+=== An unroll can capture the index, and unrolls can be nested
+--- input
+\unroll(\List(\Text)(a, b)):|\x, \i|
+[\i,\x]
+\end(unroll)
+\unroll(\List(\Text)(a, b)):|\x|
+\unroll(\List(\Text)(1, 2)):|\y|
+(\x\y)
+\end(unroll)
+\end(unroll)
+--- output
+[0,a][1,b]
+(a1)(a2)(b1)(b2)

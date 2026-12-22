@@ -1,0 +1,16 @@
+=== The captures of an unroll are variables that cannot hide other symbols
+--- input
+\var[x = outer]
+\unroll(\List(\Text)(a, b)):|\x|
+[\x]
+\end(unroll)
+\unroll(\List(\Text)(a, b)):|\y, \y|
+\y
+\end(unroll)
+--- errors:expr
+4:30 - 4:32 DuplicateSymbolName
+  repr = x
+  previous = input(3:6)
+7:34 - 7:36 DuplicateSymbolName
+  repr = y
+  previous = input(7:30)

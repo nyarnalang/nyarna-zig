@@ -814,33 +814,58 @@ pub const Impl = lib.Provider.Wrapper(struct {
       else      => 1,
     });
 
-    // every iteration is interpreted on its own, so it needs frames of its own.
+    // the body is a template and the captures are its parameters: references
+    // to them become `MacroArg` nodes when the template is resolved, which
+    // happens once. Each iteration replaces them with the item, the result is
+    // interpreted on its own, so it needs frames of its own.
+    const num_captures = @min(body.capture.len, 2);
+    const mark = try intpr.markSyms();
+    defer intpr.resetSyms(mark);
+    var registered = true;
+    for (body.capture[0..num_captures], 0..) |cap, index| {
+      const container =
+        try intpr.ctx.global().create(model.VariableContainer);
+      container.* = .{.num_values = 0};
+      const sym = try intpr.ctx.global().create(model.Symbol);
+      sym.* = .{
+        .defined_at = cap.pos,
+        .name       = cap.name,
+        .data       = .{.variable = .{
+          // nothing about the item is known before it replaces the reference.
+          .spec        = intpr.ctx.types().every().at(cap.pos),
+          .container   = container,
+          .offset      = 0,
+          .kind        = .given,
+          .macro_param = @intCast(index),
+        }},
+      };
+      if (!try intpr.namespace(cap.ns).tryRegister(intpr, sym)) {
+        registered = false;
+      }
+    }
+    // the error has been logged.
+    if (!registered) return try intpr.node_gen.poison(pos);
+
+    const template = try intpr.node_gen.copy(body.root);
+    try Resolver.init(intpr, .{.kind = .intermediate}).resolve(template);
+
     var copier = intpr.node_gen;
     copier.fresh_frames = true;
-
-    const ns =
-      if (body.capture.len > 0) body.capture[0].ns else std.math.maxInt(u15);
-    // TODO: allow different namespaces (?)
-    std.debug.assert(body.capture.len <= 1 or body.capture[1].ns == ns);
-
-    var cctx = Resolver.ComptimeContext.init(ns, intpr.allocator());
-    var resolver =
-      Resolver.init(intpr, .{.kind = .intermediate, .resolve_ctx = &cctx.ctx});
+    var items: [2]*model.Node = undefined;
 
     var iter = model.Iterator.init(&value);
     var i: i64 = 0; while (iter.next()) |val| : (i += 1) {
-      if (body.capture.len > 0) {
-        try cctx.entries.put(body.capture[0].name, try intpr.genValueNode(val));
-      }
-      if (body.capture.len > 1) {
+      if (num_captures > 0) items[0] = try intpr.genValueNode(val);
+      if (num_captures > 1) {
         const int_val = try intpr.ctx.intValue(value.origin,
           &intpr.ctx.types().system.integer.named.data.numeric, i);
-        try cctx.entries.put(
-          body.capture[1].name, try intpr.genValueNode(int_val.value()));
+        items[1] = try intpr.genValueNode(int_val.value());
       }
-      const root = try copier.copy(body.root);
-      try resolver.resolve(root);
-      generated.appendAssumeCapacity(root);
+      var subst = model.NodeGenerator.Substitution{
+        .nodes = items[0..num_captures],
+      };
+      copier.substitution = &subst;
+      generated.appendAssumeCapacity(try copier.copy(template));
     }
 
     if (collector) |cnode| {

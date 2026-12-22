@@ -3041,10 +3041,6 @@ fn tryGetType(
       }
       if (stage.resolve_ctx) |ctx| {
         switch (try ctx.resolveSymbol(self, usym)) {
-          .node => |repl| {
-            node.data = repl.data;
-            continue;
-          },
           // a function cannot be used as type, whether it is finished or not.
           .unfinished_function => {
             self.ctx.logger.NotAType(node.pos);

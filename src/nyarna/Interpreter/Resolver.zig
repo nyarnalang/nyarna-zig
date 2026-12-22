@@ -18,9 +18,6 @@ const last = @import("../helpers.zig").last;
 /// The main use-case for this are references to other symbols in a declare
 /// command, as they need to be resolved before they are established as symbols.
 /// In that use-case, the Context also registers dependencies between symbols.
-///
-/// Other use-cases are the resolution of compile-time variables e.g. in macros
-/// and unroll commands.
 pub const Context = struct {
   pub const Result = union(enum) {
     /// The name resolves to an unfinished function. The returned type may be
@@ -39,8 +36,6 @@ pub const Context = struct {
     unfinished_type: model.Type,
     /// The name has been resolved to the given variable.
     variable: *model.Symbol.Variable,
-    /// The name resolves to a comptime parameter, given as node.
-    node: *model.Node,
     /// The symbol's name can be resolved to a sibling symbol but no type
     /// information is currently available. The value is the index of the
     /// target sibling node. It is used when building up a dependency graph
@@ -62,7 +57,6 @@ pub const Context = struct {
     unfinished_variable: model.Type,
     unfinished_type    : model.Type,
     variable           : *model.Symbol.Variable,
-    node               : *model.Node,
     /// subject *may* be resolvable in the future but currently isn't.
     unknown,
     /// subject is guaranteed to be poison and an error message has been logged.
@@ -113,7 +107,6 @@ pub const Context = struct {
       .unfinished_variable => |t| StrippedResult{.unfinished_variable = t},
       .unfinished_type     => |t| StrippedResult{.unfinished_type = t},
       .variable            => |v| StrippedResult{.variable = v},
-      .node                => |n| StrippedResult{.node = n},
       .known               => |index| {
         for (ctx.dependencies.items) |item| {
           if (item == index) return StrippedResult.unknown;
@@ -198,35 +191,6 @@ pub const Context = struct {
       }
     }
     return AccessData{.result = .unknown, .is_prefix = false};
-  }
-};
-
-/// A Context that can resolve comptime variables (during unroll or in macros).
-pub const ComptimeContext = struct {
-  ctx: Context,
-  entries: std.StringHashMap(*model.Node),
-
-  pub fn init(ns: u15, allocator: std.mem.Allocator) ComptimeContext {
-    return .{
-      .entries = std.StringHashMap(*model.Node).init(allocator),
-      .ctx = .{
-        .resolveNameFn = resolveName,
-        .target        = .{.ns = ns},
-      },
-    };
-  }
-
-  fn resolveName(
-    ctx     : *Context,
-    name    : []const u8,
-    name_pos: model.Position,
-  ) nyarna.Error!Context.Result {
-    _ = name_pos;
-    const self: *ComptimeContext = @fieldParentPtr("ctx", ctx);
-    if (self.entries.get(name)) |node| {
-      return Context.Result{.node = node};
-    }
-    return Context.Result.unknown;
   }
 };
 
@@ -597,10 +561,6 @@ fn fromResult(
   stage   : Interpreter.Stage,
 ) nyarna.Error!Chain {
   switch (res) {
-    .node     => |n| {
-      node.data = n.data;
-      return try self.resolveChain(node);
-    },
     .variable => |v| {
       node.data = .{.resolved_symref = .{
         .sym = v.sym(),
