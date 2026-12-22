@@ -1673,8 +1673,8 @@ pub fn replaceScalar(
       .intersection => |*inter| blk: {
         var builder = try builders.IntersectionBuilder.init(2, self.allocator);
         std.debug.assert(inter.scalar != null);
-        _ = builder.pushUnique(&scalar_type, model.Position.intrinsic());
-        builder.push(inter.types);
+        _ = try builder.pushUnique(&scalar_type, model.Position.intrinsic());
+        try builder.push(inter.types);
         break :blk try builder.finish(self);
       },
       else => unreachable,

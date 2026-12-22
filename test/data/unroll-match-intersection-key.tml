@@ -1,0 +1,24 @@
+=== An intersection key in a match that is unrolled
+--- input
+\declare:
+  A = \Record:
+    x: \Text
+  \end(Record)
+  B = \Record:
+    n: \Natural
+  \end(Record)
+  C = \Record:
+    m: \Natural
+  \end(Record)
+\end(declare)
+\unroll(\A(a)\B(1)\C(2)\A(b)):|\v|
+\match(\v):
+:(\A):|\a|
+A:\a::x
+:(\Intersection(\B, \C)):
+other
+\end(match)
+\end(unroll)
+--- output
+
+A:aotherotherA:b

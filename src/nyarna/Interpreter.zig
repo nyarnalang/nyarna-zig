@@ -3407,7 +3407,9 @@ fn tryGenIntersection(
     .failed  => return null,
     .success => {
       if (checker.scalar) |*found_scalar| {
-        builder.push(@as([*]const model.Type, @ptrCast(&found_scalar.t))[0..1]);
+        try builder.push(
+          @as([*]const model.Type, @ptrCast(&found_scalar.t))[0..1]
+        );
       }
       const t = try builder.finish(self.ctx.types());
       return try self.ctx.createValueExpr(

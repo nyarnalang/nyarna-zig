@@ -117,8 +117,19 @@ pub const IntersectionBuilder = struct {
     };
   }
 
-  pub fn push(self: *Self, item: []const model.Type) void {
+  /// makes room for another source. A match with intersections as keys has
+  /// more sources than branches.
+  fn grow(self: *Self) !void {
+    if (self.filled < self.sources.len) return;
+    const alloc = self.allocator.?;
+    const len = @max(4, self.sources.len * 2);
+    self.sources = try alloc.realloc(self.sources, len);
+    self.indexes = try alloc.realloc(self.indexes, len);
+  }
+
+  pub fn push(self: *Self, item: []const model.Type) !void {
     for (item) |t| std.debug.assert(t.isScalar() or t.isNamed(.record));
+    try self.grow();
     self.sources[self.filled] = .{
       .pos   = undefined, // push used only in non-unique context
       .types = item,
@@ -132,13 +143,13 @@ pub const IntersectionBuilder = struct {
     self: *Self,
     t   : *const model.Type,
     pos : model.Position,
-  ) ?model.Position {
+  ) !?model.Position {
     for (self.sources[0..self.filled]) |prev| {
       for (prev.types) |pt| {
         if (t.eql(pt)) return prev.pos;
       }
     }
-    self.push(@as([*]const model.Type, @ptrCast(t))[0..1]);
+    try self.push(@as([*]const model.Type, @ptrCast(t))[0..1]);
     self.sources[self.filled - 1].pos = pos;
     return null;
   }

@@ -1,0 +1,53 @@
+=== Errors of match branches with intersections as keys
+--- input
+\declare:
+  A = \Record:
+    x: \Text
+  \end(Record)
+  B = \Record:
+    n: \Natural
+  \end(Record)
+  C = \Record:
+    m: \Natural
+  \end(Record)
+\end(declare)
+\var[v: \Intersection(\A, \B, \C) = \B(1)]
+\match(\v):
+:(\B):|\b|
+B
+:(\Intersection(\A, \B)):|\r|
+overlap
+\end(match)
+\match(\v):
+:(\A):|\a|
+A
+:(\Intersection(\B)):|\b|
+B
+\end(match)
+\var[w: \Intersection(\A, \B) = \B(1)]
+\match(\w):
+:(\A):|\a|
+A
+:(\Intersection(\B, \C)):|\r|
+bc
+\end(match)
+\match(\w):
+:(\Intersection(\C, \Text)):|\r|
+c
+\end(match)
+--- errors:expr
+18:3 - 18:24 DuplicateMatchType
+  repr = B
+  previous = input(16:3)
+15:1 - 20:12 UncoveredMatchType
+  main = A
+15:1 - 20:12 UncoveredMatchType
+  main = C
+21:1 - 26:12 UncoveredMatchType
+  main = C
+35:3 - 35:27 UnreachableMatchBranch
+  main = {Text, C}
+34:1 - 37:12 UncoveredMatchType
+  main = A
+34:1 - 37:12 UncoveredMatchType
+  main = B

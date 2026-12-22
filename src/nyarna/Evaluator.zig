@@ -1597,28 +1597,62 @@ fn evalMap(
 /// branches), the first in the embedding record's embed list wins. Scalar
 /// values select the match's only scalar branch since scalar subtypes are not
 /// accepted by the static check.
+/// the body of the case whose key is the given record, or an intersection that
+/// contains it.
+fn caseOfRecord(
+  match: *model.Expression.Match,
+  rec  : *const model.Type.Record,
+) ?*model.Expression.Match.Body {
+  if (match.cases.getPtr(rec.typedef().predef())) |case| return case;
+  var iter = match.cases.iterator();
+  while (iter.next()) |entry| {
+    switch (entry.key_ptr.t) {
+      .structural => |strct| switch (strct.*) {
+        .intersection => |*inter| for (inter.types) |t| {
+          if (&t.named.data.record == rec) return entry.value_ptr;
+        },
+        else => {},
+      },
+      .named => {},
+    }
+  }
+  return null;
+}
+
 fn findMatchCase(
   match : *model.Expression.Match,
   s_type: model.Type,
 ) ?*model.Expression.Match.Body {
-  if (match.cases.getPtr(s_type.predef())) |case| return case;
   if (s_type.isNamed(.record)) {
     const rec = &s_type.named.data.record;
+    if (caseOfRecord(match, rec)) |case| return case;
     for (rec.embeds) |cand| {
-      const case = match.cases.getPtr(
-        cand.t.typedef().predef()) orelse continue;
+      const case = caseOfRecord(match, cand.t) orelse continue;
       const minimal = for (rec.embeds) |other| {
-        if (other.t != cand.t and
-            match.cases.contains(other.t.typedef().predef()) and
+        if (other.t != cand.t and caseOfRecord(match, other.t) != null and
             other.t.isOrEmbeds(cand.t)) break false;
       } else true;
       if (minimal) return case;
     }
     return null;
   }
+  if (match.cases.getPtr(s_type.predef())) |case| return case;
+  // the branch with the scalar type: a key that is not a record, or an
+  // intersection that has a scalar part.
   var iter = match.cases.iterator();
   while (iter.next()) |entry| {
-    if (!entry.key_ptr.t.isNamed(.record)) return entry.value_ptr;
+    switch (entry.key_ptr.t) {
+      .structural => |strct| switch (strct.*) {
+        .intersection => |*inter| if (inter.scalar != null) {
+          return entry.value_ptr;
+        },
+        else => return entry.value_ptr,
+      },
+      .named => |named| switch (named.data) {
+        .record => {},
+        else    => return entry.value_ptr,
+      },
+    }
   }
   return null;
 }

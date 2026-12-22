@@ -72,33 +72,66 @@ fn recordLess(_: void, a: model.Type, b: model.Type) bool {
   return posLess(a.named.at, b.named.at);
 }
 
-/// whether a branch of the given type can receive a value of the type of the
-/// subject. Branches are not checked for subjects that are neither records, nor
-/// textual, nor an intersection of those.
-pub fn isReachable(subject: model.Type, branch: model.Type) bool {
-  var scalar: ?model.Type = null;
-  var records: []const model.Type = &.{};
-  switch (subject) {
+/// the parts of a type that decides which values a branch accepts or which
+/// values a subject may have: its scalar type and its records.
+const Parts = struct {
+  scalar : ?model.Type = null,
+  records: []const model.Type = &.{},
+};
+
+/// the parts of the type of a branch. Its key may be an intersection, which
+/// covers a scalar type and all its records at once. Anything that is not a
+/// record counts as scalar.
+fn branchParts(t: *const model.Type) Parts {
+  return switch (t.*) {
     .structural => |strct| switch (strct.*) {
-      .intersection => |*inter| {
-        scalar  = inter.scalar;
-        records = inter.types;
+      .intersection => |*inter| .{
+        .scalar = inter.scalar, .records = inter.types,
       },
-      else => return true,
+      else => .{.scalar = t.*},
     },
     .named => |named| switch (named.data) {
-      .record => records = @as([*]const model.Type, @ptrCast(&subject))[0..1],
-      .textual => scalar = subject,
-      else => return true,
+      .record => .{.records = @as([*]const model.Type, @ptrCast(t))[0..1]},
+      else => .{.scalar = t.*},
     },
-  }
-  if (!branch.isNamed(.record)) {
-    return if (scalar) |s| branch.eql(s) else false;
-  }
-  const brec = &branch.named.data.record;
-  for (records) |r| {
-    const rrec = &r.named.data.record;
-    if (rrec.isOrEmbeds(brec) or brec.isOrEmbeds(rrec)) return true;
+  };
+}
+
+/// the parts of the type of a subject, null if it is neither a record, nor
+/// textual, nor an intersection of those: Such branches are not checked
+/// statically.
+fn subjectParts(subject: *const model.Type) ?Parts {
+  return switch (subject.*) {
+    .structural => |strct| switch (strct.*) {
+      .intersection => |*inter| .{
+        .scalar = inter.scalar, .records = inter.types,
+      },
+      else => null,
+    },
+    .named => |named| switch (named.data) {
+      .record => .{
+        .records = @as([*]const model.Type, @ptrCast(subject))[0..1],
+      },
+      .textual => .{.scalar = subject.*},
+      else => null,
+    },
+  };
+}
+
+/// whether a branch of the given type can receive a value of the type of the
+/// subject. A branch with an intersection as key can if any of its parts can.
+/// Branches are not checked for subjects that are neither records, nor
+/// textual, nor an intersection of those.
+pub fn isReachable(subject: model.Type, branch: model.Type) bool {
+  const sp = subjectParts(&subject) orelse return true;
+  const bp = branchParts(&branch);
+  if (bp.scalar) |bs| if (sp.scalar) |ss| if (bs.eql(ss)) return true;
+  for (bp.records) |b| {
+    const brec = &b.named.data.record;
+    for (sp.records) |r| {
+      const rrec = &r.named.data.record;
+      if (rrec.isOrEmbeds(brec) or brec.isOrEmbeds(rrec)) return true;
+    }
   }
   return false;
 }
@@ -108,9 +141,11 @@ pub fn isReachable(subject: model.Type, branch: model.Type) bool {
 /// able to receive a value. Returns false (after logging errors) if not.
 ///
 /// The scalar type of the subject, if any, must be exactly the scalar type of
-/// the branches. A record is accepted by a branch for a record it embeds. If
-/// the subject's type is not a record, scalar or intersection of these (or not
-/// yet known), nothing is checked here: type association reports it.
+/// the branches. A record is accepted by a branch for a record it embeds. The
+/// key of a branch may be an intersection, which accepts the records in it and
+/// possibly a scalar type. If the subject's type is not a record, scalar or
+/// intersection of these (or not yet known), nothing is checked here: type
+/// association reports it.
 ///
 /// Errors are reported ordered by position (the order of cases in the hash map
 /// and of types in an intersection depends on addresses), so that the output
@@ -119,27 +154,13 @@ pub fn checkSubject(
   self   : *@This(),
   subject: model.Type,
 ) std.mem.Allocator.Error!bool {
-  var scalar: ?model.Type = null;
-  var records: []const model.Type = &.{};
-  switch (subject) {
-    .structural => |strct| switch (strct.*) {
-      .intersection => |*inter| {
-        scalar  = inter.scalar;
-        records = inter.types;
-      },
-      else => return true,
-    },
-    .named => |named| switch (named.data) {
-      .record => records = @as([*]const model.Type, @ptrCast(&subject))[0..1],
-      .textual => scalar = subject,
-      else => return true,
-    },
-  }
+  const sp = subjectParts(&subject) orelse return true;
+  const scalar = sp.scalar;
   const alloc = self.intpr.allocator();
-  const sorted_records = try alloc.dupe(model.Type, records);
+  const sorted_records = try alloc.dupe(model.Type, sp.records);
   defer alloc.free(sorted_records);
   std.mem.sort(model.Type, sorted_records, {}, recordLess);
-  records = sorted_records;
+  const records: []const model.Type = sorted_records;
   const branches = try alloc.alloc(model.SpecType, self.match.cases.count());
   defer alloc.free(branches);
   {
@@ -150,18 +171,18 @@ pub fn checkSubject(
   std.mem.sort(model.SpecType, branches, {}, branchLess);
 
   var ok = true;
-  var branch_scalar: ?model.SpecType = null;
+  // the branch that only has a scalar type, and the scalar type that any
+  // branch has (there is at most one).
+  var scalar_branch: ?model.SpecType = null;
+  var branch_scalar: ?model.Type = null;
   for (branches) |branch| {
-    if (!branch.t.isNamed(.record)) {
-      branch_scalar = branch;
+    const parts = branchParts(&branch.t);
+    if (parts.scalar) |bs| branch_scalar = bs;
+    if (parts.records.len == 0) {
+      scalar_branch = branch;
       continue;
     }
-    const brec = &branch.t.named.data.record;
-    const reachable = for (records) |r| {
-      const rrec = &r.named.data.record;
-      if (rrec.isOrEmbeds(brec) or brec.isOrEmbeds(rrec)) break true;
-    } else false;
-    if (!reachable) {
+    if (!isReachable(subject, branch.t)) {
       self.intpr.ctx.logger.UnreachableMatchBranch(&.{branch});
       ok = false;
     }
@@ -170,12 +191,8 @@ pub fn checkSubject(
     const rrec = &r.named.data.record;
     var covered = false;
     for (branches) |key| {
-      if (
-        key.t.isNamed(.record) and
-        rrec.isOrEmbeds(&key.t.named.data.record)
-      ) {
-        covered = true;
-        break;
+      for (branchParts(&key.t).records) |b| {
+        if (rrec.isOrEmbeds(&b.named.data.record)) covered = true;
       }
     }
     if (!covered) {
@@ -184,12 +201,12 @@ pub fn checkSubject(
     }
   }
   if (scalar) |s| {
-    if (branch_scalar == null or !branch_scalar.?.t.eql(s)) {
+    if (branch_scalar == null or !branch_scalar.?.eql(s)) {
       self.intpr.ctx.logger.UncoveredMatchType(&.{s.at(self.match.expr().pos)});
       ok = false;
     }
   }
-  if (branch_scalar) |bs| {
+  if (scalar_branch) |bs| {
     if (scalar == null or !bs.t.eql(scalar.?)) {
       self.intpr.ctx.logger.UnreachableMatchBranch(&.{bs});
       ok = false;

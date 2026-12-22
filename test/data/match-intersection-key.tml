@@ -1,0 +1,38 @@
+=== A match branch can have an intersection as key
+--- input
+\declare:
+  A = \Record:
+    x: \Text
+  \end(Record)
+  B = \Record:
+    n: \Natural
+  \end(Record)
+  C = \Record:
+    m: \Natural
+  \end(Record)
+  D = \Record(\B):
+    k: \Text
+  \end(Record)
+  pick = \func[v: \Intersection(\A, \B, \C, \D, \Text)]:
+    \match(\v):
+    :(\A):|\a|
+    A
+    :(\Intersection(\B, \C, \Text)):|\r|
+    rest
+    \end(match)
+  \end(func)
+  pick2 = \func[v: \Intersection(\A, \B, \C, \D)]:
+    \match(\v):
+    :(\Intersection(\B, \A)):|\r|
+    ab
+    :(\C):|\c|
+    c
+    \end(match)
+  \end(func)
+\end(declare)
+\pick(\A(a)) \pick(\B(1)) \pick(\C(2)) \pick(\D(3, k)) \pick(text)
+\pick2(\A(a)) \pick2(\D(3, k)) \pick2(\C(4))
+--- output
+
+A rest rest rest rest
+ab ab c

@@ -74,21 +74,24 @@ pub fn push(
       }
     } else {
       self.scalar = s.at(pos);
-      return true;
+      // an intersection can contain records, too.
+      if (result.append == null) return true;
     }
   }
   if (result.append) |append| {
     if (self.unique) {
-      if (builder.pushUnique(&append[0], pos)) |prev| {
-        const t_fmt = append[0].formatter();
-        const repr =
-          try self.intpr.allocator().print("{f}", .{t_fmt});
-        defer self.intpr.allocator().free(repr);
-        self.intpr.ctx.logger.DuplicateMatchType(repr, pos, prev);
-        result.failed = true;
+      for (append) |*item| {
+        if (try builder.pushUnique(item, pos)) |prev| {
+          const t_fmt = item.formatter();
+          const repr =
+            try self.intpr.allocator().print("{f}", .{t_fmt});
+          defer self.intpr.allocator().free(repr);
+          self.intpr.ctx.logger.DuplicateMatchType(repr, pos, prev);
+          result.failed = true;
+        }
       }
     } else {
-      builder.push(append);
+      try builder.push(append);
     }
   }
   return !result.failed;
@@ -99,7 +102,8 @@ pub fn finish(
   builder: *Types.IntersectionBuilder,
 ) !model.Type {
   if (self.scalar) |*found_scalar| {
-    builder.push(@as([*]const model.Type, @ptrCast(&found_scalar.t))[0..1]);
+    try builder.push(
+      @as([*]const model.Type, @ptrCast(&found_scalar.t))[0..1]);
   }
   return try builder.finish(self.intpr.ctx.types());
 }
