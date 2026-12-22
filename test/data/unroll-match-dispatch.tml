@@ -1,0 +1,21 @@
+=== A match in an unroll chooses its branch by the type of the item
+--- input
+\declare:
+  A = \Record:
+    x: \Text
+  \end(Record)
+  B = \Record:
+    n: \Natural
+  \end(Record)
+\end(declare)
+\unroll(\A(a)\B(1)\A(b)):|\v|
+\match(\v):
+:(\A):|\a|
+A:\a::x
+:(\B):|\b|
+B:\b::n
+\end(match)
+\end(unroll)
+--- output
+
+A:aB:1A:b

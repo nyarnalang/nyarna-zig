@@ -224,6 +224,17 @@ pub const Import = struct {
   }
 };
 
+/// a literal list `[a, b, c]`. Its type is taken from the context if that
+/// expects a list, otherwise it is calculated from the types of the items. The
+/// node becomes a Varargs node as soon as the type is known.
+pub const ListLiteral = struct {
+  items: []*Node,
+
+  pub fn node(self: *@This()) *Node {
+    return Node.parent(self);
+  }
+};
+
 pub const Literal = struct {
   pub const Kind = enum {
     text, space,
@@ -288,6 +299,16 @@ pub const Map = struct {
   }
 };
 
+/// a literal hashmap `["a": b]`, see ListLiteral. Becomes a Varmap node.
+pub const MapLiteral = struct {
+  keys  : []*Node,
+  values: []*Node,
+
+  pub fn node(self: *@This()) *Node {
+    return Node.parent(self);
+  }
+};
+
 /// this node if both for \match and \matcher, subject being null for the
 /// latter.
 pub const Match = struct {
@@ -308,6 +329,10 @@ pub const Match = struct {
 
   subject: *Node,
   cases  : []Case,
+  /// set if the subject depends on a parameter of a template, see
+  /// `Node.arg_level`. Branches that cannot be reached for the type of the
+  /// subject are then dropped instead of being an error.
+  allow_dead_branches: bool = false,
 
   pub fn node(self: *@This()) *Node {
     return Node.parent(self);
@@ -441,24 +466,6 @@ pub const ResolvedCall = struct {
   }
 };
 
-/// one iteration of an `\unroll`: the copy of its body, in which the captures
-/// have been replaced by the item. While the content is interpreted, the
-/// iteration is an entry of the call chain that errors show, with the values of
-/// the captures as arguments (see `errors.Trace`). The node is placed in the
-/// tree because the content is not interpreted by `\unroll` itself.
-pub const Unrolled = struct {
-  inner : *Node,
-  /// the names of the captures, in global storage.
-  names : []const []const u8,
-  /// the values of the captures. The node is at the position of the
-  /// `\unroll`.
-  values: []const *Value,
-
-  pub fn node(self: *@This()) *Node {
-    return Node.parent(self);
-  }
-};
-
 /// a reference to a parameter of the macro whose body contains it. It is
 /// created when the body is resolved and replaced by a copy of the argument
 /// when the macro is called (`NodeGenerator.copy`).
@@ -569,21 +576,18 @@ pub const UnresolvedSymref = struct {
   }
 };
 
-/// a literal list `[a, b, c]`. Its type is taken from the context if that
-/// expects a list, otherwise it is calculated from the types of the items. The
-/// node becomes a Varargs node as soon as the type is known.
-pub const ListLiteral = struct {
-  items: []*Node,
-
-  pub fn node(self: *@This()) *Node {
-    return Node.parent(self);
-  }
-};
-
-/// a literal hashmap `["a": b]`, see ListLiteral. Becomes a Varmap node.
-pub const MapLiteral = struct {
-  keys  : []*Node,
-  values: []*Node,
+/// one iteration of an `\unroll`: the copy of its body, in which the captures
+/// have been replaced by the item. While the content is interpreted, the
+/// iteration is an entry of the call chain that errors show, with the values of
+/// the captures as arguments (see `errors.Trace`). The node is placed in the
+/// tree because the content is not interpreted by `\unroll` itself.
+pub const Unrolled = struct {
+  inner : *Node,
+  /// the names of the captures, in global storage.
+  names : []const []const u8,
+  /// the values of the captures. The node is at the position of the
+  /// `\unroll`.
+  values: []const *Value,
 
   pub fn node(self: *@This()) *Node {
     return Node.parent(self);
@@ -777,16 +781,18 @@ pub const Data = union(enum) {
   @"if"            : If,
   import           : Import,
   intrinsic_op     : IntrinsicOp,
+  list_literal     : ListLiteral,
   literal          : Literal,
   location         : Location,
+  macro_arg        : MacroArg,
   map              : Map,
+  map_literal      : MapLiteral,
   match            : Match,
   matcher          : Matcher,
   output           : Output,
   relations        : Relations,
   resolved_access  : ResolvedAccess,
   resolved_call    : ResolvedCall,
-  macro_arg        : MacroArg,
   resolved_symref  : ResolvedSymref,
   root_def         : RootDef,
   seq              : Seq,
@@ -795,8 +801,6 @@ pub const Data = union(enum) {
   unresolved_symref: UnresolvedSymref,
   varargs          : Varargs,
   varmap           : Varmap,
-  list_literal     : ListLiteral,
-  map_literal      : MapLiteral,
   vt_setter        : VarTypeSetter,
   var_decl         : VarDecl,
   unrolled         : Unrolled,
@@ -806,6 +810,17 @@ pub const Data = union(enum) {
 
 pos: model.Position,
 data: Data,
+/// the nesting level of the template application (macro call or iteration of
+/// an `\unroll`) that created the node by copying a template, see
+/// `NodeGenerator.copy`. 0 for nodes that are not part of such a copy. A level
+/// is one more than the level of the call that is applied.
+level: u16 = 0,
+/// 0 unless the node is the root of a replacement of a parameter (a
+/// `MacroArg`) in a template. Then it is the level of the application that has
+/// replaced it. `\match` dispatches on the type of its subject statically
+/// if the subject contains such a node of its own template or of an enclosing
+/// one (`lib.system.match`), since the type depends on the argument.
+arg_level: u16 = 0,
 
 fn parent(it: anytype) *Node {
   const t = @typeInfo(@TypeOf(it)).pointer.child;

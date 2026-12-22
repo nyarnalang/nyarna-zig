@@ -160,6 +160,11 @@ defer_vars: u32 = 0,
 /// the number of macro expansions that are currently in progress.
 macro_depth: u32 = 0,
 
+/// the level (see `model.Node.level`) of the call of the keyword that is
+/// executed. Keywords that apply templates or depend on parameters of the
+/// template they are called in read it first thing.
+call_level: u16 = 0,
+
 /// the innermost macro expansion that is in progress and may be referred to
 /// by calls with the same arguments, see `expandMacro`. A record generated at
 /// `pos`, the position of the macro call, is the result of the expansion.
@@ -971,6 +976,7 @@ fn expandMacro(
   gen.substitution = &subst;
   // every expansion is interpreted on its own, so it needs frames of its own.
   gen.fresh_frames = true;
+  gen.level = rc.node().level + 1;
   const expanded = try gen.copy(macro.body);
   // the call is registered while it is expanded so that calls within the
   // expansion can be recognized. If the expansion generates a record, they
@@ -1184,6 +1190,8 @@ fn tryInterpretCall(
   } else if (macro) |m| {
     return try self.expandMacro(rc, m, args, stage);
   } else {
+    // the keyword doesn't get the node of its call, but needs its level.
+    self.call_level = rc.node().level;
     var eval = self.ctx.evaluator();
     const res = try eval.evaluateKeywordCall(
       self, rc.node().pos, rc.ns, rc.target.data.resolved_symref.sym, args);
@@ -2169,6 +2177,7 @@ pub fn probeMacro(self: *Interpreter, func: *model.Function) !void {
   var gen = self.node_gen;
   gen.substitution = &subst;
   gen.fresh_frames = true;
+  gen.level = 1;
   const expanded = try gen.copy(macro.body);
 
   const mark = try self.markSyms();
@@ -2753,6 +2762,28 @@ fn tryInterpretMatch(
   match: *model.Node.Match,
   stage: Stage,
 ) nyarna.Error!?*model.Expression {
+  if (match.allow_dead_branches) {
+    // the subject depends on a parameter of a template, so its type is that of
+    // the argument: branches for other types are dead and not interpreted.
+    // Their bodies may depend on the argument, too.
+    switch (try self.ensureMatchTypesPresent(match.cases, stage)) {
+      .unfinished => return null,
+      .poison     => {},
+      .success    => {
+        const subject_type =
+          (try self.probeType(match.subject, stage, false)) orelse return null;
+        var live: usize = 0;
+        for (match.cases) |case| {
+          const branch = case.t.data.expression.data.value.data.@"type".t;
+          if (MatchBuilder.isReachable(subject_type, branch)) {
+            match.cases[live] = case;
+            live += 1;
+          }
+        }
+        match.cases = match.cases[0..live];
+      },
+    }
+  }
   var builder = try MatchBuilder.init(self, match.node().pos, match.cases.len);
   switch (try self.tryInterpretMatchCases(match, stage, &builder)) {
     .poison => {

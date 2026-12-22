@@ -1,0 +1,21 @@
+=== The body of a dead branch in an unroll is not interpreted
+--- input
+\declare:
+  A = \Record:
+    x: \Text
+  \end(Record)
+  B = \Record:
+    n: \Natural
+  \end(Record)
+\end(declare)
+\unroll(\A(a)\B(1)):|\v|
+\match(\v):
+:(\A):
+A:\v::x
+:(\B):
+B:\v::n
+\end(match)
+\end(unroll)
+--- output
+
+A:aB:1

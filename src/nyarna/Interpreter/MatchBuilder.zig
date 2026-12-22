@@ -72,6 +72,37 @@ fn recordLess(_: void, a: model.Type, b: model.Type) bool {
   return posLess(a.named.at, b.named.at);
 }
 
+/// whether a branch of the given type can receive a value of the type of the
+/// subject. Branches are not checked for subjects that are neither records, nor
+/// textual, nor an intersection of those.
+pub fn isReachable(subject: model.Type, branch: model.Type) bool {
+  var scalar: ?model.Type = null;
+  var records: []const model.Type = &.{};
+  switch (subject) {
+    .structural => |strct| switch (strct.*) {
+      .intersection => |*inter| {
+        scalar  = inter.scalar;
+        records = inter.types;
+      },
+      else => return true,
+    },
+    .named => |named| switch (named.data) {
+      .record => records = @as([*]const model.Type, @ptrCast(&subject))[0..1],
+      .textual => scalar = subject,
+      else => return true,
+    },
+  }
+  if (!branch.isNamed(.record)) {
+    return if (scalar) |s| branch.eql(s) else false;
+  }
+  const brec = &branch.named.data.record;
+  for (records) |r| {
+    const rrec = &r.named.data.record;
+    if (rrec.isOrEmbeds(brec) or brec.isOrEmbeds(rrec)) return true;
+  }
+  return false;
+}
+
 /// checks the branches against the type of the subject. Every value the
 /// subject may have must be accepted by a branch, and every branch must be
 /// able to receive a value. Returns false (after logging errors) if not.

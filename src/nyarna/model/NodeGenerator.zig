@@ -23,6 +23,10 @@ pub const Substitution = struct {
 allocator   : std.mem.Allocator,
 ctx         : nyarna.Context,
 substitution: ?*const Substitution = null,
+/// the level of the template application that `copy` performs, see
+/// `Node.level`. 0 if copies are not part of an application: they keep the
+/// levels of the nodes they are copied from.
+level: u16 = 0,
 /// if set, `copy` gives the copies of nodes that own a stack frame (functions,
 /// loops, frame roots) frames of their own.
 ///
@@ -125,10 +129,31 @@ fn copyReplacement(
 ) std.mem.Allocator.Error!*Node {
   var plain = self;
   plain.substitution = null;
+  // the nodes of the argument keep the levels of the application they come
+  // from.
+  plain.level = 0;
   return try plain.copy(node);
 }
 
+/// copies the node and the nodes below it. In a template application (`level`
+/// is not 0), the copies get its level, and the copies of parameter references
+/// are the arguments, which are marked as such.
 pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
+  const ret = try self.copyNode(node);
+  if (node.data == .macro_arg and self.substitution != null) {
+    // `ret` is the argument. It keeps its level, which is the one of the
+    // application it was created in; it may have been replaced before, in
+    // which case the lower level is the one to keep.
+    ret.arg_level = if (ret.arg_level == 0) self.level else (
+      @min(ret.arg_level, self.level));
+    return ret;
+  }
+  ret.level     = if (self.level != 0) self.level else node.level;
+  ret.arg_level = node.arg_level;
+  return ret;
+}
+
+fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
   return switch (node.data) {
     .assign => |*ass| (
       try self.assign(node.pos, .{
@@ -299,9 +324,9 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
           },
         };
       }
-      return (
-        try self.match(node.pos, try self.copy(mat.subject), cases)
-      ).node();
+      const ret = try self.match(node.pos, try self.copy(mat.subject), cases);
+      ret.allow_dead_branches = mat.allow_dead_branches;
+      return ret.node();
     },
     .matcher => |*mtr| (
       try self.matcher(node.pos, &(try self.copy(mtr.body.node())).data.match,

@@ -707,8 +707,75 @@ pub const Impl = lib.Provider.Wrapper(struct {
     subject: *model.Node,
     cases  : *model.Node.Varmap,
   ) nyarna.Error!*model.Node {
+    const call_level = intpr.call_level;
     const content = try createMatchCases(intpr, cases);
-    return (try intpr.node_gen.match(pos, subject, content)).node();
+    const ret = try intpr.node_gen.match(pos, subject, content);
+    // a subject that depends on a parameter of the template that contains the
+    // call, or of one that contains that template, is typed statically for
+    // every application of the template, so branches for other types are dead.
+    ret.allow_dead_branches = containsArgument(subject, call_level);
+    return ret.node();
+  }
+
+  /// whether the node contains a replaced parameter of a template of the given
+  /// level or below (see `model.Node.arg_level`). Only the kinds of nodes that
+  /// make up expressions are searched.
+  fn containsArgument(node: *model.Node, level: u16) bool {
+    if (node.arg_level != 0 and node.arg_level <= level) return true;
+    switch (node.data) {
+      .unresolved_call => |*uc| {
+        if (containsArgument(uc.target, level)) return true;
+        for (uc.proto_args) |arg| {
+          if (containsArgument(arg.content, level)) return true;
+        }
+      },
+      .resolved_call => |*rc| {
+        if (containsArgument(rc.target, level)) return true;
+        for (rc.args) |arg| if (containsArgument(arg, level)) return true;
+      },
+      .unresolved_access => |*ua| {
+        return containsArgument(ua.subject, level) or
+          containsArgument(ua.name, level);
+      },
+      .resolved_access => |*ra| return containsArgument(ra.base, level),
+      .concat => |*con| {
+        for (con.items) |item| if (containsArgument(item, level)) return true;
+      },
+      .seq => |*seq| {
+        for (seq.items) |item| {
+          if (containsArgument(item.content, level)) return true;
+        }
+      },
+      .intrinsic_op => |*op| {
+        for (op.operands) |operand| {
+          if (containsArgument(operand, level)) return true;
+        }
+      },
+      .list_literal => |*ll| {
+        for (ll.items) |item| if (containsArgument(item, level)) return true;
+      },
+      .map_literal => |*ml| {
+        for (ml.keys) |key| if (containsArgument(key, level)) return true;
+        for (ml.values) |value| if (containsArgument(value, level)) return true;
+      },
+      .varargs => |*va| {
+        for (va.content.items) |item| {
+          if (containsArgument(item.node, level)) return true;
+        }
+      },
+      .varmap => |*vm| {
+        for (vm.content.items) |item| {
+          switch (item.key) {
+            .node   => |key| if (containsArgument(key, level)) return true,
+            .direct => {},
+          }
+          if (containsArgument(item.value, level)) return true;
+        }
+      },
+      .unrolled => |*un| return containsArgument(un.inner, level),
+      else => {},
+    }
+    return false;
   }
 
   pub fn matcher(
@@ -782,6 +849,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
     collector: ?*model.Node,
     body     : *model.Value.Ast,
   ) nyarna.Error!*model.Node {
+    const call_level = intpr.call_level;
     lib.reportCaptures(intpr, body, 2);
     const expr = (
       try intpr.tryInterpret(input, .{.kind = .keyword})
@@ -851,6 +919,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
 
     var copier = intpr.node_gen;
     copier.fresh_frames = true;
+    copier.level = call_level + 1;
     var items: [2]*model.Node = undefined;
     var item_values: [2]*model.Value = undefined;
     const names = try intpr.ctx.global().alloc([]const u8, num_captures);

@@ -1,0 +1,32 @@
+=== A match in a macro chooses its branch by the type of the argument
+--- input
+\declare:
+  A = \Record:
+    x: \Text
+  \end(Record)
+  B = \Record:
+    n: \Natural
+  \end(Record)
+  show = \macro[v: \Ast]:
+    \match(\v):
+    :(\A):|\a|
+    A:\a::x
+    :(\B):|\b|
+    B:\b::n
+    \end(match)
+  \end(macro)
+  each = \macro[v: \Ast]:
+    \unroll(\List(\Text)(q, r)):|\f|
+    \match(\v):
+    :(\A):|\a|
+    \f=\a::x
+    :(\B):|\b|
+    \f=\b::n
+    \end(match)
+    \end(unroll)
+  \end(macro)
+\end(declare)
+\show(\A(a)) \show(\B(2)) \each(\B(3))
+--- output
+
+A:a B:2 q=3r=3

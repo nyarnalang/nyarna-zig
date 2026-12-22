@@ -1,0 +1,54 @@
+=== A match only drops dead branches if its subject depends on a parameter
+--- input
+\declare:
+  A = \Record:
+    x: \Text
+  \end(Record)
+  B = \Record:
+    n: \Natural
+  \end(Record)
+  m = \macro[num: \Number]:
+    \B(\num)
+  \end(macro)
+\end(declare)
+\var[v = \A(a)]
+\match(\v):
+:(\A):|\a|
+x
+:(\B):|\b|
+y
+\end(match)
+\unroll(\List(\Text)(q)):|\f|
+\match(\v):
+:(\A):|\a|
+x
+:(\B):|\b|
+y
+\end(match)
+\end(unroll)
+\unroll(\List(\Text)(q)):|\f|
+\match(\m(42)):
+:(\A):|\a|
+x
+:(\B):|\b|
+y
+\end(match)
+\end(unroll)
+\unroll(\A(a)\B(1)):|\w|
+\match(\w):
+:(\A):|\a|
+x
+\end(match)
+\end(unroll)
+--- errors:expr
+38:1 - 41:12 UncoveredMatchType
+  main = B
+  via 37:1 - 42:13 unroll <unroll body>(w=B(n=1))
+18:3 - 18:5 UnreachableMatchBranch
+  main = B
+25:3 - 25:5 UnreachableMatchBranch
+  main = B
+  via 21:1 - 28:13 unroll <unroll body>(f="q")
+31:3 - 31:5 UnreachableMatchBranch
+  main = A
+  via 29:1 - 36:13 unroll <unroll body>(f="q")
