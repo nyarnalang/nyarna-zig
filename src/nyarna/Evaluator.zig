@@ -1309,6 +1309,16 @@ fn evalLocation(
     break :blk self.ctx.types().poison().predef();
   };
   if (loc.additionals) |add| {
+    // an implicit parameter takes the single unnamed argument.
+    if (add.implicit) |implicit| {
+      if (add.varargs) |varargs| {
+        self.ctx.logger.IncompatibleFlag("implicit", implicit, varargs);
+        add.implicit = null;
+      } else if (add.varmap) |varmap| {
+        self.ctx.logger.IncompatibleFlag("implicit", implicit, varmap);
+        add.implicit = null;
+      }
+    }
     if (add.varmap) |varmap| {
       if (add.varargs) |varargs| {
         self.ctx.logger.IncompatibleFlag("varmap", varmap, varargs);
@@ -1355,6 +1365,7 @@ fn evalLocation(
   const loc_val = try self.ctx.values.location(loc.expr().pos, name, spec);
   loc_val.default = loc.default;
   loc_val.primary = if (loc.additionals) |add| add.primary else null;
+  loc_val.implicit = if (loc.additionals) |add| add.implicit else null;
   loc_val.varargs = if (loc.additionals) |add| add.varargs else null;
   loc_val.varmap  = if (loc.additionals) |add| add.varmap  else null;
   loc_val.mut     = if (loc.additionals) |add| add.mut     else null;

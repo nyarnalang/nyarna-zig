@@ -1,0 +1,47 @@
+=== Implicit parameter
+--- input
+\declare:
+  link = \func[href: \Text; text: \Text {implicit}; title: \Text = none]:
+    <\text|\href|\title>
+  \end(func)
+
+  Base = \Record:
+    id  : \Text = noid
+    body: \Text {implicit}
+  \end(Record)
+
+  Derived = \Record(\Base):
+    extra: \Text = noextra
+  \end(Record)
+
+  show = \func[d: \Derived]:
+    \d::body|\d::id|\d::extra
+  \end(func)
+\end(declare)
+\link(href=x, the text)
+\link(the text, href=y, title=t)
+\link(href=z):
+  block text
+\end(link)
+\link(text=named, href=w)
+\show(\Derived(extra=e, inherited))
+\var:
+  d = \Derived(id=i):
+    block
+  \end(Derived)
+\end(var)
+\show(\d)
+\verse:
+  link(href="v", "verse text") & "|" & link("first", href="u")
+  link(href="n", text="named")
+\end(verse)
+--- output
+
+<the text|x|none>
+<the text|y|t>
+<block text|z|none>
+<named|w|none>
+inherited|noid|e
+
+block|i|noextra
+<verse text|v|none>|<first|u|none><named|n|none>

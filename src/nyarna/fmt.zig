@@ -40,7 +40,7 @@ pub fn formatAdditionals(
 ) !void {
   try writer.writeByte('{');
   var first = true;
-  inline for ([_][]const u8{"primary", "varargs", "varmap", "mut"}) |f| {
+  inline for ([_][]const u8{"primary", "implicit", "varargs", "varmap", "mut"}) |f| {
     if (@field(self, f) != null) {
       if (first) first = false else try writer.writeAll(", ");
       try writer.writeAll(f);
@@ -765,7 +765,7 @@ pub fn IndentingFormatter(comptime T: type) type {
         .location => |loc| {
           try lvl.arg(null, "{f}", .{loc.spec.t.formatter()});
           inline for (
-            [_][]const u8{"primary", "varargs", "varmap", "mut"}
+            [_][]const u8{"primary", "implicit", "varargs", "varmap", "mut"}
           ) |flag| {
             if (@field(loc, flag) != null) try lvl.arg(null, "{s}", .{flag});
           }

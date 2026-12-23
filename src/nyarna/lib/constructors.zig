@@ -105,6 +105,7 @@ pub const Types = lib.Provider.Wrapper(struct {
     name   : *model.Value.TextScalar,
     t      : ?*model.Value.TypeVal,
     primary: *model.Value.Enum,
+    implicit: *model.Value.Enum,
     varargs: *model.Value.Enum,
     varmap : *model.Value.Enum,
     mut    : *model.Value.Enum,
@@ -123,12 +124,15 @@ pub const Types = lib.Provider.Wrapper(struct {
 
     const additionals = if (
       header != null or varargs.index == 1 or varmap.index == 1 or
-      mut.index == 1 or primary.index == 1
+      mut.index == 1 or primary.index == 1 or
+      implicit.index == 1
     ) blk: {
       const container =
         try intpr.ctx.global().create(model.Node.Location.Additionals);
       container.* = .{
         .primary = if (primary.index == 1) primary.value().origin else null,
+        .implicit =
+          if (implicit.index == 1) implicit.value().origin else null,
         .varargs = if (varargs.index == 1) varargs.value().origin else null,
         .varmap  = if (varmap.index == 1)  varmap.value().origin  else null,
         .mut     = if (mut.index == 1)     mut.value().origin     else null,

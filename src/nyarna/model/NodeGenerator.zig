@@ -283,7 +283,8 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
       const additionals = if (loc.additionals) |src| blk: {
         const val = try self.allocator.create(Node.Location.Additionals);
         val.* = .{
-          .primary = src.primary,
+          .primary  = src.primary,
+          .implicit = src.implicit,
           .varargs = src.varargs,
           .varmap  = src.varmap,
           .mut     = src.mut,
@@ -775,12 +776,13 @@ pub fn locationFromValue(
     .additionals = null
   });
   if (
-    value.primary != null or value.varargs != null or value.varmap != null or
-    value.mut != null or value.header != null
+    value.primary != null or value.implicit != null or
+    value.varargs != null or value.varmap != null or value.mut != null or
+    value.header != null
   ) {
     const add = try self.allocator.create(Node.Location.Additionals);
     inline for ([_][]const u8{
-        "primary", "varargs", "varmap", "mut", "header"}) |field|
+        "primary", "implicit", "varargs", "varmap", "mut", "header"}) |field|
       @field(add, field) = @field(value, field);
     loc_node.additionals = add;
   }

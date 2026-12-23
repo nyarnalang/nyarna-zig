@@ -471,6 +471,10 @@ pub const Signature = struct {
 
   parameters  : []Parameter,
   primary     : ?u21,
+  /// true iff the primary parameter has been flagged `{implicit}`: the call's
+  /// single unnamed argument is mapped to it, and arguments of other
+  /// parameters must be named.
+  implicit    : bool = false,
   varmap      : ?u21,
   auto_swallow: ?struct{
     param_index: u21,

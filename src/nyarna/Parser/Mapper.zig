@@ -130,6 +130,9 @@ pub const ToSignature = struct {
       },
       .subject   = subject,
       .signature = sig,
+      // arguments of an implicit signature are named, except for one, which
+      // goes to the implicit parameter (see `map`).
+      .cur_pos   = if (sig.implicit) null else 0,
       .intpr     = intpr,
       .ns        = ns,
       .filled    = try intpr.allocator().alloc(bool, sig.parameters.len),
@@ -267,6 +270,16 @@ pub const ToSignature = struct {
             self.intpr.ctx.logger.TooManyArguments(pos);
             return null;
           }
+        } else if (self.signature.implicit) {
+          // a second unnamed argument is reported when it is pushed, since
+          // the parameter is filled then.
+          const index = self.signature.primary.?;
+          try self.checkFrameRoot(self.signature.parameters[index].spec.t);
+          return Cursor{
+            .param  = .{.index = index},
+            .config = flag == .block_with_config,
+            .direct = false,
+          };
         } else {
           self.intpr.ctx.logger.InvalidPositionalArgument(pos);
           return null;

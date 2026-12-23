@@ -41,8 +41,8 @@ pub const CallableReprFinder = struct {
   pub fn push(self: *Self, loc: *model.Value.Location) !void {
     self.count += 1;
     try self.iter.descend(loc.spec.t, loc.mut != null);
-    if (loc.default != null or loc.primary != null or loc.varargs != null or
-        loc.varmap != null or loc.header != null) {
+    if (loc.default != null or loc.primary != null or loc.implicit != null or
+        loc.varargs != null or loc.varmap != null or loc.header != null) {
       self.needs_different_repr = true;
     } else self.checkParamName(loc.name.content);
   }
@@ -239,12 +239,15 @@ pub const SigBuilder = struct {
         self.ctx.logger.AstNodeInNonKeyword(loc.value().origin);
         break :blk self.ctx.types().poison();
       } else loc.spec.t;
-    if (loc.primary) |p| {
+    // `{implicit}` implies `{primary}`, so they are one slot of the signature.
+    if (loc.implicit orelse loc.primary) |p| {
       if (self.val.primary) |pindex| {
         self.ctx.logger.DuplicateFlag(
-          "primary", p, self.val.parameters[pindex].pos);
+          if (loc.implicit != null) "implicit" else "primary",
+          p, self.val.parameters[pindex].pos);
       } else {
-        self.val.primary = self.next_param;
+        self.val.primary  = self.next_param;
+        self.val.implicit = loc.implicit != null;
       }
     }
     if (loc.varmap) |v| {

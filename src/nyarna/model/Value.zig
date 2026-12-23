@@ -169,6 +169,7 @@ pub const Location = struct {
   spec   : model.SpecType,
   default: ?*Expression    = null,
   primary: ?model.Position = null,
+  implicit: ?model.Position = null,
   varargs: ?model.Position = null,
   varmap : ?model.Position = null,
   mut    : ?model.Position = null,

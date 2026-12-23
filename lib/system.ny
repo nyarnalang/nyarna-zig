@@ -224,6 +224,7 @@ declare {
     name    : Literal;
     type    : Type;
     primary = false;
+    implicit = false;
     varargs = false;
     varmap  = false;
     mut     = false;

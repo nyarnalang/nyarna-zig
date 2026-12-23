@@ -266,7 +266,8 @@ pub const Location = struct {
   /// is carried over into the Location Expression and thus must be allocated
   /// globally.
   pub const Additionals = struct {
-    primary: ?model.Position,
+    primary : ?model.Position,
+    implicit: ?model.Position,
     varargs: ?model.Position,
     varmap : ?model.Position,
     mut    : ?model.Position,

@@ -4041,6 +4041,30 @@ fn tryGenRecord(
 
       var names = std.StringHashMapUnmanaged(model.Position){};
 
+      // a record without a primary parameter of its own inherits the primary
+      // (or implicit) parameter of its embedded record if exactly one of them
+      // has one of its own. Inherited fields are not own fields, so the
+      // index is computed relative to the embedding record's fields.
+      var inherited: ?struct{index: u21, implicit: bool} = null;
+      {
+        var count: usize = 0;
+        for (embed_list) |embed| {
+          const sig = embed.t.constructor.sig;
+          if (sig.primary) |pi| if (pi >= embed.t.first_own) {
+            count += 1;
+            inherited = .{
+              .index    = @intCast(embed.first_field + pi - embed.t.first_own),
+              .implicit = sig.implicit,
+            };
+          };
+        }
+        if (count != 1) inherited = null;
+      }
+      // the signature differs from the one of other callables with the same
+      // parameter types if it has a primary parameter or the embedded
+      // parameters have defaults or captures.
+      if (inherited != null) finder.needs_different_repr = true;
+
       const target_type = model.Type{.named = target.named()};
       const finder_res = try finder.finish(target_type, true);
       std.debug.assert(finder_res.found.* == null);
@@ -4078,6 +4102,10 @@ fn tryGenRecord(
           try b.push(lval);
         },
         .poison => {},
+      };
+      if (b.val.primary == null) if (inherited) |inh| {
+        b.val.primary  = inh.index;
+        b.val.implicit = inh.implicit;
       };
       const builder_res = b.finish();
       target.constructor =

@@ -1,0 +1,36 @@
+=== Implicit parameter errors
+--- input
+\declare:
+  f = \func[a: \Text; b: \Text {implicit}]:
+    \a\b
+  \end(func)
+  g = \func[a: \Text {primary}; b: \Text {implicit}]:
+    \a\b
+  \end(func)
+  h = \func[a: \Text {implicit}; b: \Text {primary}]:
+    \a\b
+  \end(func)
+  i = \func[a: \List(\Text) {implicit, varargs}]:
+    \a
+  \end(func)
+\end(declare)
+\f(a=x, y, z)
+\f(a=x, y):
+  z
+\end(f)
+--- errors:expr
+7:43 - 7:51 DuplicateFlag
+  repr = implicit
+  previous = input(7:13)
+10:44 - 10:51 DuplicateFlag
+  repr = primary
+  previous = input(10:13)
+13:30 - 13:38 IncompatibleFlag
+  repr = implicit
+  previous = input(13:40)
+17:12 - 17:13 DuplicateParameterArgument
+  repr = b
+  previous = input(17:9)
+19:3 - 19:4 DuplicateParameterArgument
+  repr = b
+  previous = input(18:9)
