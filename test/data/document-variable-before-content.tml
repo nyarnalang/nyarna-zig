@@ -1,0 +1,15 @@
+=== A variable of the main module is assigned before the content that uses it
+--- input:Schema1
+\standalone(schema=\import(Schema))
+
+\SchemaDef(root=\Sequence(\Text)):
+\end(SchemaDef)
+--- input
+\standalone(schema=\import(Schema1))
+
+\var[t = hello]
+\t
+--- document
++SEQUENCE
+  =TEXT Text "\nhello"
+-SEQUENCE

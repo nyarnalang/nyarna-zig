@@ -6114,13 +6114,18 @@ fn probeCheckOrPoison(
 
 /// removes any .space type from concats and paragraphs within t and t itself
 /// if the given expression is a concatenation in which only one item is not
-/// void, returns that item. Else, returns the expression itself.
+/// void, returns that item. Else, returns the expression itself. Items that
+/// are void but have to be evaluated (assignments, calls) must not be dropped,
+/// so only void values (the whitespace that has been dropped) are skipped.
 fn unwrapSingleItem(expr: *model.Expression) *model.Expression {
   switch (expr.data) {
     .concatenation => |items| {
       var single: ?*model.Expression = null;
       for (items) |item| {
-        if (item.expected_type.isNamed(.void)) continue;
+        if (item.expected_type.isNamed(.void)) {
+          if (item.data == .value) continue;
+          return expr;
+        }
         if (single != null) return expr;
         single = item;
       }

@@ -1,0 +1,21 @@
+=== A statement in front of the root record of a document is not part of it
+--- input:Schema2
+\standalone(schema=\import(Schema))
+
+\SchemaDef(root=\Root):
+  Root = \Record:
+    title: \Text
+    body : \Sequence(\Text) {implicit}:>
+  \end(Record)
+\end(SchemaDef)
+--- input
+\standalone(schema=\import(Schema2))
+
+\var[t = hello]
+\Root(title=\t):
+  body
+\end(Root)
+--- errors:document
+14:1 - 17:11 ExpectedExprOfTypeXGotY
+  main = Concat<{Space, Root}>
+  other = .std.intrinsic Root
