@@ -70,6 +70,26 @@ pub const Impl = lib.Provider.Wrapper(struct {
     return try intpr.genValueNode(list.value());
   }
 
+  pub fn typeOf(
+    intpr: *Interpreter,
+    pos  : model.Position,
+    expr : *model.Node,
+  ) nyarna.Error!*model.Node {
+    // the expression is not evaluated. Keywords in it are, like everywhere
+    // else, since the argument is not `fullast`.
+    const t = (
+      try intpr.probeType(expr, .{.kind = .keyword}, false)
+    ) orelse {
+      intpr.ctx.logger.CannotResolveImmediately(expr.pos);
+      return try intpr.node_gen.poison(pos);
+    };
+    if (t.isNamed(.poison)) return try intpr.node_gen.poison(pos);
+    // a literal is text as far as the user is concerned.
+    const res = try intpr.ctx.types().withoutLiteral(t);
+    return try intpr.genValueNode(
+      (try intpr.ctx.values.@"type"(pos, res)).value());
+  }
+
   pub fn access(
     intpr  : *Interpreter,
     pos    : model.Position,

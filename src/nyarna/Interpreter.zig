@@ -1319,6 +1319,14 @@ fn tryInterpretCall(
     };
     return expr;
   } else if (macro) |m| {
+    // inside of a frame, a macro may refer to what the frame establishes (its
+    // parameters and captures), which does not exist while the content is
+    // parsed. The frame executes the call when it resolves its body, see
+    // `Resolver.executeInFrame`.
+    if (
+      stage.kind == .intermediate and self.defer_vars == 0 and
+      self.var_containers.items.len > 1
+    ) return null;
     return try self.expandMacro(rc, m, args, stage);
   } else {
     // the keyword doesn't get the node of its call, but needs its level.

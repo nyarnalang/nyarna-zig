@@ -1,0 +1,37 @@
+=== typeOf gives the type of an expression without evaluating it
+--- input
+\import(meta)
+\declare:
+  T = \Record:
+    id: \Optional(\Text)
+    n : \Natural
+  \end(Record)
+  names = \macro[e: \Ast]:
+    \unroll(\params(\typeOf(\e))):|\p|
+      \p::name()\
+    \end(unroll)
+  \end(macro)
+  fail = \func[]:
+    \div(1, 0)
+  \end(func)
+\end(declare)
+\var[v = \T(a, 3)]
+\names(\v)
+\names(\T(b, 4))
+\var[x: \Natural = \typeOf(\v::n)(5)]
+\x
+\var[ft: \Type = \typeOf(\fail())]
+--- output
+
+
+
+id
+n
+
+id
+n
+
+
+5
+
+--- end-marker

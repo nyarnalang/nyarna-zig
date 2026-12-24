@@ -1,0 +1,47 @@
+=== A macro that is defined before a function refers to its parameter and captures
+--- input
+\import(meta)
+\declare:
+  T = \Record:
+    id: \Optional(\Text)
+    n : \Natural
+  \end(Record)
+  names = \macro[e: \Ast]:
+    \unroll(\params(\typeOf(\e))):|\p|
+      \p::name()\
+    \end(unroll)
+  \end(macro)
+\end(declare)
+\declare:
+  viaFunc = \func[x: \T]:
+    \names(\x)
+  \end(func)
+  viaVerse = \func[x: \T]:
+    \verse:
+      "<" & \names(x) & ">"
+    \end(verse)
+  \end(func)
+  viaMatcher = \matcher:
+  :(\T):|\v|
+    \verse:
+      "[" & \names(v) & "]"
+    \end(verse)
+  \end(matcher)
+\end(declare)
+\viaFunc(\T(a, 1))
+\viaVerse(\T(b, 2))
+\viaMatcher(\T(c, 3))
+--- output
+
+
+
+id
+n
+
+<id
+n
+>
+[id
+n
+]
+--- end-marker
