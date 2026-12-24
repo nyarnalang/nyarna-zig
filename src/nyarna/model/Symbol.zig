@@ -63,6 +63,10 @@ parent_type: ?Type = null,
 /// whether this symbol is the `{getter}`, `{setter}` or `{invariant}` of its
 /// parent type.
 accessor: Accessor = .none,
+/// the level (`Node.level`) of the template application that establishes this
+/// symbol, 0 for symbols that are not established by one. Symbols of different
+/// levels may have the same name in a namespace, see `Namespace.tryRegister`.
+level: u16 = 0,
 
 pub const Accessor = enum {none, getter, setter, invariant};
 

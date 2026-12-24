@@ -1,0 +1,13 @@
+=== A macro unrolls over a list literal given by \listOf
+--- input
+\declare:
+  m = \macro[x: \Text]:
+    \unroll(\listOf(a, b)):|\i|
+      \x\i
+    \end(unroll)
+  \end(macro)
+\end(declare)
+\m(-)
+--- output
+
+-a-b

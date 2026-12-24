@@ -1,0 +1,24 @@
+=== A variable that a macro declares clashes with one of the call site
+--- input
+\declare:
+  decl = \macro[]:
+    \var[tmp: \Text = macro]
+  \end(macro)
+  f = \func[s: \Text]:
+    \decl()
+    \var[tmp: \Text = caller]<\tmp>
+  \end(func)
+  g = \func[s: \Text]:
+    \var[tmp: \Text = caller]
+    \decl()<\tmp>
+  \end(func)
+\end(declare)
+\f(x)
+\g(x)
+--- errors:expr
+9:10 - 9:13 DuplicateSymbolName
+  repr = tmp
+  previous = input(5:10)
+5:10 - 5:13 DuplicateSymbolName
+  repr = tmp
+  previous = input(12:10)

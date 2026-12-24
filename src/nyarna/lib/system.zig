@@ -906,6 +906,8 @@ pub const Impl = lib.Provider.Wrapper(struct {
           .kind        = .given,
           .macro_param = @intCast(index),
         }},
+        // the references are in the body, which is stamped like the call.
+        .level = call_level,
       };
       if (!try intpr.namespace(cap.ns).tryRegister(intpr, sym)) {
         registered = false;
@@ -978,7 +980,11 @@ pub const Impl = lib.Provider.Wrapper(struct {
     // since it must lay out all variables of the frame.
     if (intpr.var_containers.items.len > 1 or intpr.defer_vars > 0) {
       last(intpr.var_containers.items).container.has_decls = true;
-      return (try intpr.node_gen.varDecl(pos, defs, ns)).node();
+      // a variable that is declared in the scope of a macro call belongs to
+      // the call, but it is established when the frame is resolved.
+      const level = intpr.symbolLevel(intpr.call_level);
+      return (try intpr.node_gen.varDecl(
+        pos, defs, ns, if (level != intpr.call_level) level else null)).node();
     }
     return try (try VarProcessor.init(intpr, ns, pos)).node(defs);
   }

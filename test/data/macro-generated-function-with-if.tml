@@ -1,0 +1,26 @@
+=== A function that a macro generates has an if that captures and uses its parameters
+--- input
+\var[opt: \Optional(\Text) = o]
+\declare:
+  inner = \macro[]:
+    \if(\opt):|\v|
+      <\v>
+    \end(if)
+  \end(macro)
+  mk = \macro[e: \Ast; t: \Text]:
+    \func[s: \Text]:
+      \if(\opt):|\v|
+        [\v \s \t \e]
+      \end(if)
+    \end(func)
+  \end(macro)
+  f = \mk(\inner(), q)
+  g = \mk(z, r)
+\end(declare)
+\f(x)
+\g(y)
+--- output
+
+
+[o x q <o>]
+[o y r z]

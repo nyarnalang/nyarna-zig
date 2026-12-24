@@ -1,0 +1,17 @@
+=== A capture does not hide a variable of the same name in another namespace
+--- input
+\block:<csym @>
+  @var[v = at]
+  \declare:
+    m = \macro[]:
+      \for(\List(\Text)(a, b), collector=\Concat):|\v|
+        [\v @v]
+      \end(for)
+    \end(macro)
+  \end(declare)
+  \m()
+\end(block)
+--- output
+
+
+[a at][b at]

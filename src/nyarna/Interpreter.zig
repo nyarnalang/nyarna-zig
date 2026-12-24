@@ -71,11 +71,66 @@ pub const Stage = struct {
 /// symbols will be looked up.
 pub const Namespace = struct {
   index: ?usize,
+  /// the newest symbol of each name. If that name hides other symbols (see
+  /// `tryRegister`), they are in `shadows`.
   data : std.array_hash_map.String(*model.Symbol) = .empty,
+  /// the symbols that are hidden by a symbol of the same name with a different
+  /// level, oldest first. Hiding is rare, so this is usually empty.
+  shadows: std.array_hash_map.String(std.ArrayList(*model.Symbol)) = .empty,
   /// the `{getter}`, `{setter}` and `{invariant}` of the type whose namespace
   /// this is.
   accessors: Accessors.Pair = .{},
 
+  /// the symbol that a node of the given level refers to by `name`: the
+  /// newest one with the highest level that is not above the node's level.
+  /// A symbol established by a template application is not visible to the
+  /// nodes that were given as arguments, which have a lower level, if they
+  /// can see another symbol of that name. Else, the newest symbol is returned.
+  pub fn lookup(
+    self : *const Namespace,
+    name : []const u8,
+    level: u16,
+  ) ?*model.Symbol {
+    const head = self.data.get(name) orelse return null;
+    if (self.shadows.count() == 0) return head;
+    const hidden = self.shadows.get(name) orelse return head;
+    var best: ?*model.Symbol = null;
+    for (hidden.items) |sym| {
+      if (sym.level <= level and (best == null or sym.level >= best.?.level)) {
+        best = sym;
+      }
+    }
+    if (head.level <= level and (best == null or head.level >= best.?.level)) {
+      best = head;
+    }
+    return best orelse head;
+  }
+
+  /// removes the symbol, which must be the newest of its level. A symbol that
+  /// had been hidden by it is visible again.
+  pub fn unregister(self: *Namespace, sym: *model.Symbol) void {
+    if (self.shadows.count() > 0) if (self.shadows.getPtr(sym.name)) |hidden| {
+      const head = self.data.getPtr(sym.name).?;
+      if (head.* == sym) {
+        head.* = hidden.pop().?;
+      } else for (hidden.items, 0..) |item, i| if (item == sym) {
+        _ = hidden.orderedRemove(i);
+        break;
+      };
+      if (hidden.items.len == 0) _ = self.shadows.orderedRemove(sym.name);
+      return;
+    };
+    const values = self.data.values();
+    if (values.len > 0 and values[values.len - 1] == sym) {
+      self.data.shrinkRetainingCapacity(values.len - 1);
+    } else _ = self.data.orderedRemove(sym.name);
+  }
+
+  /// registers a symbol. A symbol of the same name is hidden by it if its
+  /// level is different, which happens with the symbols that template
+  /// applications establish (e.g. captures of macros): they must not clash
+  /// with the symbols of the code that calls the macro. If the level is the
+  /// same, the new symbol is not registered and an error is logged.
   pub fn tryRegister(
     self : *Namespace,
     intpr: *Interpreter,
@@ -86,21 +141,42 @@ pub const Namespace = struct {
     // if so, the new symbol overrides a symbol predefined in system.ny via
     // \magic, which is allowed.
     if (res.found_existing and !res.value_ptr.*.defined_at.isPredefined()) {
-      intpr.ctx.logger.DuplicateSymbolName(
-        sym.name, sym.defined_at, res.value_ptr.*.defined_at);
-      return false;
+      const clash = if (res.value_ptr.*.level == sym.level) (
+        res.value_ptr.*
+      ) else if (self.shadows.get(sym.name)) |hidden| blk: {
+        for (hidden.items) |item| if (item.level == sym.level) break :blk item;
+        break :blk null;
+      } else null;
+      if (clash) |existing| {
+        intpr.ctx.logger.DuplicateSymbolName(
+          sym.name, sym.defined_at, existing.defined_at);
+        return false;
+      }
+      const hidden = try self.shadows.getOrPut(intpr.allocator(), sym.name);
+      if (!hidden.found_existing) hidden.value_ptr.* = .empty;
+      try hidden.value_ptr.append(intpr.allocator(), res.value_ptr.*);
+      res.value_ptr.* = sym;
+      return try self.registered(intpr, sym);
     } else {
       res.value_ptr.* = sym;
-      if (self.index) |index| {
-        try intpr.symbols.append(intpr.allocator(), .{
-          .ns    = @as(u15, @intCast(index)),
-          .sym   = sym,
-          .state = .local,
-        });
-      }
-      try intpr.registerSuffixes(sym);
-      return true;
+      return try self.registered(intpr, sym);
     }
+  }
+
+  fn registered(
+    self : *Namespace,
+    intpr: *Interpreter,
+    sym  : *model.Symbol,
+  ) std.mem.Allocator.Error!bool {
+    if (self.index) |index| {
+      try intpr.symbols.append(intpr.allocator(), .{
+        .ns    = @as(u15, @intCast(index)),
+        .sym   = sym,
+        .state = .local,
+      });
+    }
+    try intpr.registerSuffixes(sym);
+    return true;
   }
 };
 
@@ -146,6 +222,7 @@ pub fn establishVarDecl(
 ) !void {
   var proc = try VarProcessor.init(self, vd.ns, node.pos);
   proc.frame = frame;
+  proc.sym_level = vd.sym_level;
   // the types of the variables must be known when they are established.
   proc.stage = .{.kind = .final, .resolve_ctx = stage.resolve_ctx};
   const res = try proc.node(vd.defs);
@@ -176,6 +253,17 @@ cur_expansion: ?struct {
   /// the name of the types that the expansion generates, null if the macro
   /// has no name.
   name : ?[]const u8,
+} = null,
+
+/// the macro expansion whose template nodes are being interpreted, see
+/// `symbolLevel`.
+exp_scope: ?struct {
+  /// the scope depth at which the expansion started.
+  depth      : usize,
+  /// the level of the template nodes of the expansion.
+  level      : u16,
+  /// the level of the call.
+  export_level: u16,
 } = null,
 
 /// the type that the node at the given position is currently associated with.
@@ -304,6 +392,20 @@ pub fn namespace(self: *Interpreter, ns: u15) *Namespace {
   return &self.namespaces.items[ns];
 }
 
+/// the level of a symbol that the node with the given level establishes. It is
+/// the node's level, so that the symbol doesn't clash with, and is not seen by,
+/// the code of the macro call (its arguments). A symbol that is established in
+/// the scope in which the expansion started (e.g. a variable that the macro
+/// declares) outlives the expansion, so it belongs to the call.
+pub fn symbolLevel(self: *Interpreter, node_level: u16) u16 {
+  if (self.exp_scope) |e| {
+    if (node_level == e.level and self.scopeDepth() == e.depth) {
+      return e.export_level;
+    }
+  }
+  return node_level;
+}
+
 pub const Mark = usize;
 
 /// opens a scope. All symbols registered until it is closed via resetSyms()
@@ -319,8 +421,7 @@ pub fn markSyms(self: *Interpreter) !Mark {
 pub fn resetSyms(self: *Interpreter, state: Mark) void {
   for (self.symbols.items[state..]) |*ds| {
     if (ds.state != .dead) {
-      const ns = self.namespace(ds.ns);
-      ns.data.shrinkRetainingCapacity(ns.data.count() - 1);
+      self.namespace(ds.ns).unregister(ds.sym);
       ds.state = .dead;
     }
   }
@@ -467,6 +568,20 @@ pub fn importModuleSyms(
     } else try self.registerImported(ns, sym);
   }
   try self.importRelationships(module.relationships);
+}
+
+/// imports only the symbols that live in the namespace of a type (like
+/// `\Location::name`) of the given module. This is for interpreters that
+/// evaluate content from other modules (`SchemaBuilder`): it has been
+/// resolved in a module that imports these symbols, but names that are looked
+/// up in a type's namespace are searched when it is interpreted.
+pub fn importTypeSyms(
+  self  : *Interpreter,
+  module: *const model.Module,
+) !void {
+  for (module.symbols) |sym| if (sym.parent_type) |ptype| {
+    try self.registerImported(try self.type_namespace(ptype), sym);
+  };
 }
 
 pub fn removeNamespace(self: *Interpreter, character: u21) void {
@@ -976,7 +1091,16 @@ fn expandMacro(
   gen.substitution = &subst;
   // every expansion is interpreted on its own, so it needs frames of its own.
   gen.fresh_frames = true;
-  gen.level = rc.node().level + 1;
+  // the template's nodes need a level that is not the one of any application
+  // they are nested in: not only the ones of the call, but also the ones whose
+  // expansion is in progress, since the arguments of the call may be placed in
+  // them.
+  const level = @max(rc.node().level, @as(u32, self.macro_depth)) + 1;
+  if (level > std.math.maxInt(u16)) {
+    self.ctx.logger.MacroExpansionTooDeep(pos);
+    return try self.ctx.createValueExpr(try self.ctx.values.poison(pos));
+  }
+  gen.level = @intCast(level);
   const expanded = try gen.copy(macro.body);
   // the call is registered while it is expanded so that calls within the
   // expansion can be recognized. If the expansion generates a record, they
@@ -991,6 +1115,11 @@ fn expandMacro(
     break :blk macro.memo.items.len - 1;
   } else null;
   const outer_expansion = self.cur_expansion;
+  const outer_scope = self.exp_scope;
+  self.exp_scope = .{
+    .depth = self.scopeDepth(), .level = gen.level,
+    .export_level = rc.node().level,
+  };
   const name = try self.macroTypeName(func, shown);
   self.cur_expansion = .{
     .memo  = if (memo_index != null) &macro.memo else null,
@@ -1008,11 +1137,13 @@ fn expandMacro(
     trace.pop(&self.ctx.logger.reporter.trace);
     self.macro_depth -= 1;
     self.cur_expansion = outer_expansion;
+    self.exp_scope = outer_scope;
     return err;
   };
   trace.pop(&self.ctx.logger.reporter.trace);
   self.macro_depth -= 1;
   self.cur_expansion = outer_expansion;
+  self.exp_scope = outer_scope;
   if (result) |expr| if (expr.data == .value) {
     nameGeneratedType(expr.data.value, expanded.pos, name);
   };
@@ -1197,11 +1328,16 @@ fn tryInterpretCall(
       self, rc.node().pos, rc.ns, rc.target.data.resolved_symref.sym, args);
     // if this is an import, the parser must handle it. A collection literal
     // is only interpreted right away if it is being associated with a type,
-    // else the type is only known later.
+    // else the type is only known later. A keyword that needs the value
+    // (`.keyword` stage, e.g. the input of `\unroll`) can't wait for that, so
+    // the type is the supremum of the item types.
     const is_collection = res.data == .list_literal or res.data == .map_literal;
     const interpreted_res = if (
       res.data == .import or
-      (is_collection and self.associatedType(rc.node().pos) == null)
+      (
+        is_collection and stage.kind != .keyword and
+        self.associatedType(rc.node().pos) == null
+      )
     ) null else try self.tryInterpret(res, stage);
     if (interpreted_res == null) {
       // it would be nicer to actually replace the original node with `res`
@@ -1479,6 +1615,7 @@ fn inspectForInput(
               .kind       = .given,
             }},
             .parent_type = null,
+            .level = f_node.body.level,
           };
           f_node.variables.num_values += 1;
           _ = try self.namespaces.items[f_node.captures[0].ns].tryRegister(
@@ -1496,6 +1633,7 @@ fn inspectForInput(
               .kind       = .given,
             }},
             .parent_type = null,
+            .level = f_node.body.level,
           };
           f_node.variables.num_values += 1;
           _ = try self.namespaces.items[f_node.captures[1].ns].tryRegister(
@@ -1507,6 +1645,7 @@ fn inspectForInput(
           f_node.captures = f_node.captures[0..1];
         }
         const num_captures = f_node.variables.num_values - first_capture;
+        f_node.capture_syms = .{item_sym, index_sym};
 
         f_node.variables.num_values = first_capture;
         var frame = FrameCtx{.container = f_node.variables};
@@ -2060,6 +2199,7 @@ pub fn tryInterpretFuncParams(
   const ns = &self.namespaces.items[func.params_ns];
   var all_registered = true;
   for (variables) |v| {
+    v.sym().level = func.body.level;
     if (!try ns.tryRegister(self, v.sym())) all_registered = false;
   }
   if (func.is_macro) {
@@ -2705,6 +2845,7 @@ pub fn ensureMatchTypesPresent(
             .offset     = container.num_values,
             .kind       = .given,
           }},
+          .level = case.content.root.level,
         };
         case.variable = .{.sym = &sym.data.variable};
         const ns = self.namespace(val.ns);
@@ -3085,7 +3226,7 @@ fn tryGetType(
     .unresolved_symref => |*usym| {
       // symbols that are established already are found in the namespace, the
       // context only knows the definitions that are not finished.
-      if (self.namespace(usym.ns).data.get(usym.name)) |sym| {
+      if (self.namespace(usym.ns).lookup(usym.name, node.level)) |sym| {
         node.data = .{.resolved_symref = .{
           .ns = usym.ns, .sym = sym, .name_pos = usym.namePos(),
         }};
@@ -5447,6 +5588,7 @@ fn tryResolveIfCond(
               .kind       = .given,
             }},
             .parent_type = null,
+            .level = ifn.then.root.level,
           };
 
           {

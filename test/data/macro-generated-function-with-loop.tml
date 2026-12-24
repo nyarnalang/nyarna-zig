@@ -1,0 +1,24 @@
+=== A function that a macro generates has a loop that uses its parameters
+--- input
+\declare:
+  inner = \macro[]:
+    \for(\List(\Text)(i1, i2), collector=\Concat):|\v|
+      \v
+    \end(for)
+  \end(macro)
+  mk = \macro[e: \Ast; t: \Text]:
+    \func[s: \Text]:
+      \for(\List(\Text)(o1, o2), collector=\Concat):|\v|
+        [\v \s \t \e]
+      \end(for)
+    \end(func)
+  \end(macro)
+  f = \mk(\inner(), q)
+  g = \mk(z, r)
+\end(declare)
+\f(x)
+\g(y)
+--- output
+
+[o1 x q i1i2][o2 x q i1i2]
+[o1 y r z][o2 y r z]

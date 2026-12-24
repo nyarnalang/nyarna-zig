@@ -19,6 +19,11 @@ ns_index   : u15,
 frame      : ?*Interpreter.FrameCtx = null,
 /// the stage in which the types of the variables are interpreted.
 stage      : Interpreter.Stage = .{.kind = .keyword},
+/// the level of the node that the variables are established for, see
+/// `Node.level`. Only used for variables of given locations (`value`).
+level      : u16 = 0,
+/// if set, the level of all variables, see `Node.VarDecl.sym_level`.
+sym_level  : ?u16 = null,
 
 const last = @import("../helpers.zig").last;
 
@@ -75,7 +80,7 @@ pub fn node(self: @This(), n: *model.Node) nyarna.Error!*model.Node {
           loc.default.?, .{.kind = .intermediate}, false)
       ) |t| try self.ip.storableType(t.at(loc.default.?.pos))
       else self.ip.ctx.types().every().predef();
-      return try self.variable(loc.name.pos, spec, name,
+      return try self.variable(n.level, loc.name.pos, spec, name,
         loc.default orelse (try self.defaultValue(spec.t, n.pos)) orelse {
           self.ip.ctx.logger.MissingInitialValue(loc.name.pos);
           return try self.empty();
@@ -93,7 +98,9 @@ pub fn node(self: @This(), n: *model.Node) nyarna.Error!*model.Node {
       const expr = (
         try self.ip.tryInterpret(n, .{.kind = .keyword})
       ) orelse return self.empty();
-      return self.expression(expr);
+      var proc = self;
+      proc.level = n.level;
+      return proc.expression(expr);
     }
   }
 }
@@ -133,7 +140,7 @@ pub fn value(self: @This(), val: *model.Value) !*model.Node {
           continue;
         };
         items[index] = try self.variable(
-          loc.name.value().origin, loc.spec, loc.name.content, initial);
+          self.level, loc.name.value().origin, loc.spec, loc.name.content, initial);
       }
       return (try self.ip.node_gen.concat(self.keyword_pos, items)).node();
     },
@@ -143,6 +150,7 @@ pub fn value(self: @This(), val: *model.Value) !*model.Node {
 
 fn variable(
   self    : @This(),
+  level   : u16,
   name_pos: model.Position,
   spec    : model.SpecType,
   name    : []const u8,
@@ -162,6 +170,7 @@ fn variable(
       .kind       = .assignable,
     }},
     .parent_type = null,
+    .level = self.sym_level orelse self.ip.symbolLevel(level),
   };
   if (try self.namespace.tryRegister(self.ip, sym)) {
     if (self.frame) |f| f.live += 1;

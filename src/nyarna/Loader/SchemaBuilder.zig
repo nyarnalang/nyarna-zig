@@ -55,7 +55,7 @@ const BackendBuilder = struct {
       };
       const ns = self.intpr.namespace(0);
       _ = try ns.tryRegister(self.intpr, doc_sym);
-      defer ns.data.shrinkRetainingCapacity(ns.data.count() - 1);
+      defer ns.unregister(doc_sym);
 
       try Resolver.init(self.intpr, .{.kind = .intermediate}).resolve(
         backend.node());
@@ -103,6 +103,12 @@ pub fn create(
 ) !*SchemaBuilder {
   const ret = try data.backing_allocator.create(SchemaBuilder);
   try ret.loader.init(data, null, null, null, null);
+  // the content of the backends has been parsed in other modules, but names
+  // in the namespaces of types are searched when it is interpreted here.
+  const modules = data.known_modules.values();
+  if (modules.len > 0 and modules[0] == .loaded) {
+    try ret.loader.interpreter.importTypeSyms(modules[0].loaded);
+  }
   ret.defs = .empty;
   ret.backends = .empty;
   ret.relations = .empty;

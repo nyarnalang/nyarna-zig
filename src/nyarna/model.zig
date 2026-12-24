@@ -89,9 +89,12 @@ pub const Position = struct {
   };
 
   /// Creates a new position starting at the start of left and ending at the end
-  /// of right.
+  /// of right. Nodes that come from the expansion of a macro defined in another
+  /// module keep their position in the macro's source, so the positions of a
+  /// node and its neighbors may have different sources. Then, `left` is the
+  /// result.
   pub fn span(left: Position, right: Position) Position {
-    std.debug.assert(left.source == right.source);
+    if (left.source != right.source) return left;
     return .{.source = left.source, .start = left.start, .end = right.end};
   }
 

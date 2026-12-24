@@ -403,6 +403,57 @@ stage: Interpreter.Stage,
 /// the frame, so that the references that follow in the same scope resolve
 /// to them.
 frame: ?*Interpreter.FrameCtx = null,
+/// the capture variables of the `Capture` nodes around the node that is
+/// resolved. The keyword that owns a capture establishes its variables only
+/// when it is executed, which has not happened yet in code that is resolved
+/// before (a template). A reference to a name that such a variable will have
+/// must not be resolved to another symbol that has the name already.
+captures: ?*const Captures = null,
+
+const Captures = struct {
+  vars: []const model.Value.Ast.VarDef,
+  next: ?*const Captures,
+};
+
+/// the namespace of the capture variable that will hide the given symbol, if
+/// there is one around the node that is resolved: it has the symbol's name,
+/// and the symbol is the one that its namespace finds for the name. Symbols of
+/// the same name in other namespaces are not affected.
+fn hiddenByCapture(
+  self : Resolver,
+  sym  : *model.Symbol,
+  level: u16,
+) ?u15 {
+  var cur = self.captures;
+  while (cur) |c| : (cur = c.next) {
+    for (c.vars) |v| if (std.mem.eql(u8, v.name, sym.name)) {
+      if (self.intpr.namespace(v.ns).lookup(v.name, level) == sym) return v.ns;
+    };
+  }
+  return null;
+}
+
+/// the number of bytes of the command character of the given namespace.
+fn commandCharLen(self: Resolver, ns: u15) u3 {
+  var iter = self.intpr.command_characters.iterator();
+  while (iter.next()) |entry| if (entry.value_ptr.* == ns) {
+    return @intCast(std.unicode.utf8CodepointSequenceLength(
+      entry.key_ptr.*) catch 1);
+  };
+  return 1;
+}
+
+/// whether a reference by the given name is inside the scope of a capture
+/// variable of that name.
+fn isCaptured(self: Resolver, ns: u15, name: []const u8) bool {
+  var cur = self.captures;
+  while (cur) |c| : (cur = c.next) {
+    for (c.vars) |v| if (v.ns == ns and std.mem.eql(u8, v.name, name)) {
+      return true;
+    };
+  }
+  return false;
+}
 
 pub fn init(intpr: *Interpreter, stage: Interpreter.Stage) Resolver {
   return .{.intpr = intpr, .stage = stage};
@@ -886,7 +937,12 @@ pub fn resolveChain(
     .unresolved_symref => |*usym| {
       const namespace = self.intpr.namespace(usym.ns);
       const name_pos = usym.namePos();
-      if (namespace.data.get(usym.name)) |sym| {
+      if (self.isCaptured(usym.ns, usym.name)) {
+        // the capture variable will be established later. This is only
+        // reached before the keyword is executed, which is not the final
+        // stage.
+        return Chain{.failed = usym.ns};
+      } else if (namespace.lookup(usym.name, chain.level)) |sym| {
         chain.data = .{.resolved_symref = .{
           .ns = usym.ns, .sym = sym, .name_pos = name_pos,
         }};
@@ -1026,6 +1082,16 @@ fn resolveNested(self: Resolver, node: *model.Node) nyarna.Error!void {
   try inner.resolve(node);
 }
 
+/// resolves the content of an `Ast` value, which is in the scope of its
+/// capture variables.
+fn resolveAst(self: Resolver, ast: *model.Value.Ast) nyarna.Error!void {
+  if (ast.capture.len == 0) return try self.resolve(ast.root);
+  const captures = Captures{.vars = ast.capture, .next = self.captures};
+  var inner = self;
+  inner.captures = &captures;
+  try inner.resolve(ast.root);
+}
+
 /// try to resolve all unresolved names in the given node.
 pub fn resolve(
   self: Resolver,
@@ -1067,7 +1133,12 @@ pub fn resolve(
         .expr => {},
       }
     },
-    .capture    => |cap| try self.resolve(cap.content),
+    .capture    => |cap| {
+      const captures = Captures{.vars = cap.vars, .next = self.captures};
+      var inner = self;
+      inner.captures = &captures;
+      try inner.resolve(cap.content);
+    },
     .definition => |def| try self.resolve(def.content),
     .@"for"     => |f| {
       try self.resolveScoped(f.input);
@@ -1076,8 +1147,16 @@ pub fn resolve(
     },
     .expression => |expr| switch (expr.data) {
       .value => |value| switch (value.data) {
-        .ast => |ast| try self.resolve(ast.root),
+        .ast => |*ast| try self.resolveAst(ast),
         else => {},
+      },
+      // the parser interprets a reference to a variable right away.
+      .var_retrieval => |vr| if (self.hiddenByCapture(vr.variable.sym(), node.level)) |ns| {
+        node.data = .{.unresolved_symref = .{
+          .ns         = ns,
+          .name       = vr.variable.sym().name,
+          .nschar_len = self.commandCharLen(ns),
+        }};
       },
       else => {},
     },
@@ -1116,7 +1195,7 @@ pub fn resolve(
           .node => |lnode| try self.resolve(lnode.node()),
           .expr => |expr| switch (expr.data) {
             .value => |value| switch (value.data) {
-              .ast => |ast| try self.resolve(ast.root),
+              .ast => |*ast| try self.resolveAst(ast),
               else => {},
             },
             else => {},
@@ -1134,7 +1213,7 @@ pub fn resolve(
           .node => |lnode| try self.resolve(lnode.node()),
           .expr => |expr| switch (expr.data) {
             .value => |value| switch (value.data) {
-              .ast => |ast| try self.resolve(ast.root),
+              .ast => |*ast| try self.resolveAst(ast),
               else => {},
             },
             else => {},
@@ -1217,7 +1296,18 @@ pub fn resolve(
         else try self.resolveScoped(arg);
       }
     },
-    .resolved_access, .resolved_symref => {},
+    .resolved_access => {},
+    .resolved_symref => |*rs| if (self.isCaptured(rs.ns, rs.sym.name)) {
+      // the parser has resolved the name to a symbol that exists already, but
+      // the capture variable that is established later hides it.
+      const name_len =
+        rs.name_pos.start.byte_offset - node.pos.start.byte_offset;
+      node.data = .{.unresolved_symref = .{
+        .ns         = rs.ns,
+        .name       = rs.sym.name,
+        .nschar_len = @intCast(name_len),
+      }};
+    },
     .root_def => |rd| {
       if (rd.root) |rnode| try self.resolve(rnode);
       if (rd.params) |pnode| try self.resolve(pnode);

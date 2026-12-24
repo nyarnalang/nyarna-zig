@@ -142,6 +142,11 @@ pub const For = struct {
   variables: *model.VariableContainer,
   /// whether variables have been created inside the body
   gen_vars : bool = false,
+  /// the symbols of the capture variables, once `gen_vars` is set. The
+  /// references in the body that have been resolved to them are bound to this
+  /// node's frame, which a copy of the node doesn't share (see
+  /// `NodeGenerator.Unbind`).
+  capture_syms: [2]?*model.Symbol = .{null, null},
 
   pub fn node(self: *@This()) *Node {
     return Node.parent(self);
@@ -661,6 +666,11 @@ pub const VarDecl = struct {
   defs: *Node,
   /// the namespace in which the variables are established.
   ns  : u15,
+  /// the level of the variables if it is not the one of the node: a variable
+  /// that a macro declares in the scope of its call belongs to the call, see
+  /// `Interpreter.symbolLevel`. That scope is known when the keyword is
+  /// executed, but the variables are established later.
+  sym_level: ?u16 = null,
 
   pub fn node(self: *@This()) *Node {
     return Node.parent(self);

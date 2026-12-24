@@ -1,0 +1,53 @@
+=== A backend body expands a macro that reflects on a record of another module
+--- input:Types
+\library()
+
+\import(meta)
+
+\declare:
+  T = \Record:
+    id   : \Optional(\Text)
+    title: \Optional(\Text)
+  \end(Record)
+
+  Doc = \Record:
+    item: \T {primary}
+  \end(Record)
+
+  attrs = \macro[e: \Ast; R: \Type]:
+    \unroll(\params(\R)):|\p|
+      \verse:
+        \if(\access(e, p.name())) |v| { " " & p.name() & "=" & v }
+      \end(verse)
+    \end(unroll)
+  \end(macro)
+\end(declare)
+--- input:Document
+\standalone(schema=\import(Schema))
+\import(Types)
+
+\SchemaDef(root=\Doc):
+:backends:|\doc|
+  txt = \backend:
+  :funcs:
+    show = \matcher:
+    :(\T):|\t|
+      \verse:
+        "<t" & \attrs(t, \T) & ">"
+      \end(verse)
+    \end(matcher)
+  :body:
+    \Output(\doc::name.txt):
+      \verse:
+        show(doc.root.item)
+      \end(verse)
+    \end(Output)
+  \end(backend)
+\end(SchemaDef)
+--- input
+\standalone(schema=\import(Document))
+\import(Types)
+
+\Doc(\T(id=a, title=b))
+--- output:input.txt
+<t id=a title=b>

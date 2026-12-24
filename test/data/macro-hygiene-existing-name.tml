@@ -1,0 +1,24 @@
+=== A capture of a macro hides a symbol that exists when the macro is defined
+--- input
+\var[v = caller]
+\declare:
+  capture = \macro[x: \Text]:
+    \unroll(\List(\Text)(a, b)):|\v|
+      \x\v
+    \end(unroll)
+  \end(macro)
+  loop = \macro[]:
+    \for(\List(\Text)(f1, f2), collector=\Concat):|\v|
+      (\v)
+    \end(for)
+  \end(macro)
+\end(declare)
+\capture(-)
+\loop()
+\v
+--- output
+
+
+-a-b
+(f1)(f2)
+caller

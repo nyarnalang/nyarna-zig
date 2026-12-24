@@ -1055,6 +1055,8 @@ pub const SymbolDefs = struct {
   ) !*model.Node {
     const ret = try self.intpr.allocator().create(model.Node);
     ret.pos = pos;
+    ret.level = 0;
+    ret.arg_level = 0;
     ret.data = @unionInit(@TypeOf(ret.data), kind, undefined);
     const val = &@field(ret.data, kind);
     // Definition.public is initially false (see its documentation).

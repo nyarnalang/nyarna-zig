@@ -20,8 +20,19 @@ pub const Substitution = struct {
   nodes: []const *Node,
 };
 
+/// capture variables that a copied `\for` has established already. A reference
+/// in its body that has been resolved to one is bound to the frame of the
+/// original, so in the copy, it is unresolved again (a template contains such
+/// loops if their input could be interpreted when the macro was defined).
+pub const Unbind = struct {
+  sym : *Symbol,
+  ns  : u15,
+  next: ?*const Unbind,
+};
+
 allocator   : std.mem.Allocator,
 ctx         : nyarna.Context,
+unbind      : ?*const Unbind = null,
 substitution: ?*const Substitution = null,
 /// the level of the template application that `copy` performs, see
 /// `Node.level`. 0 if copies are not part of an application: they keep the
@@ -153,6 +164,14 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
   return ret;
 }
 
+/// the namespace of the capture variable that the given symbol is, if a
+/// `\for` that is copied has established it.
+fn unboundNs(self: Self, sym: *Symbol) ?u15 {
+  var cur = self.unbind;
+  while (cur) |u| : (cur = u.next) if (u.sym == sym) return u.ns;
+  return null;
+}
+
 fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
   return switch (node.data) {
     .assign => |*ass| (
@@ -211,6 +230,18 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
     ).node(),
     .expression => |expr| blk: {
       switch (expr.data) {
+        .var_retrieval => |vr| if (self.unboundNs(vr.variable.sym())) |ns| {
+          // the length of the reference is that of the command character and
+          // the name, if the name is not ended explicitly.
+          const len = node.pos.end.byte_offset - node.pos.start.byte_offset;
+          const name = vr.variable.sym().name;
+          break :blk (try self.uSymref(node.pos, .{
+            .ns         = ns,
+            .name       = try self.allocator.dupe(u8, name),
+            .nschar_len = @intCast(
+              if (len > name.len and len - name.len <= 4) len - name.len else 1),
+          })).node();
+        },
         .value => |value| switch (value.data) {
           .ast => |*ast| {
             const syms = try self.allocator.alloc(
@@ -230,14 +261,27 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
       break :blk try self.expression(expr);
     },
     .root_def   => unreachable, // never copied
-    .@"for"     => |*f| (
-      try self.@"for"(node.pos, try self.copy(f.input),
-        if (f.collector) |collector| try self.copy(collector) else null,
-        try self.copy(f.body),
-        try self.copyVarDefs(f.captures),
-        try self.copyContainer(f.variables),
-      )
-    ).node(),
+    .@"for"     => |*f| blk: {
+      var body_gen = self;
+      var item  : Unbind = undefined;
+      var index : Unbind = undefined;
+      if (f.capture_syms[0]) |sym| {
+        item = .{.sym = sym, .ns = f.captures[0].ns, .next = body_gen.unbind};
+        body_gen.unbind = &item;
+      }
+      if (f.capture_syms[1]) |sym| {
+        index = .{.sym = sym, .ns = f.captures[1].ns, .next = body_gen.unbind};
+        body_gen.unbind = &index;
+      }
+      break :blk (
+        try self.@"for"(node.pos, try self.copy(f.input),
+          if (f.collector) |collector| try self.copy(collector) else null,
+          try body_gen.copy(f.body),
+          try self.copyVarDefs(f.captures),
+          try self.copyContainer(f.variables),
+        )
+      ).node();
+    },
     .funcgen    => |*fg| blk: {
       const copied = try self.funcgen(node.pos,
         if (fg.returns) |returns| try self.copy(returns) else null,
@@ -265,12 +309,26 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         try self.highlighter(node.pos, try self.copy(hl.syntax), renderers)
       ).node();
     },
-    .@"if" => |*ifn| (
-      try self.@"if"(node.pos, try self.copy(ifn.condition),
-        try self.ctx.values.ast(try self.copy(ifn.then.root), null, &.{},
-          try self.copyVarDefs(ifn.then.capture)),
-        if (ifn.@"else") |en| try self.copy(en) else null)
-    ).node(),
+    .@"if" => |*ifn| blk: {
+      // see `.for`.
+      var body_gen = self;
+      var cap: Unbind = undefined;
+      switch (ifn.variable_state) {
+        .generated => |maybe_var| if (maybe_var) |v| {
+          cap = .{
+            .sym = v.sym(), .ns = ifn.then.capture[0].ns, .next = self.unbind,
+          };
+          body_gen.unbind = &cap;
+        },
+        .unprocessed, .none => {},
+      }
+      break :blk (
+        try self.@"if"(node.pos, try self.copy(ifn.condition),
+          try self.ctx.values.ast(try body_gen.copy(ifn.then.root), null, &.{},
+            try self.copyVarDefs(ifn.then.capture)),
+          if (ifn.@"else") |en| try self.copy(en) else null)
+      ).node();
+    },
     .import  => unreachable, // not allowed inside of schemadef /extensiondef
     .literal => |*lit| blk: {
       const ret = try self.literal(
@@ -368,6 +426,14 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
       }}));
     },
     .resolved_symref => |*rs| {
+      if (self.unboundNs(rs.sym)) |_| {
+        return (try self.uSymref(node.pos, .{
+          .ns         = rs.ns,
+          .name       = try self.allocator.dupe(u8, rs.sym.name),
+          .nschar_len = @intCast(
+            rs.name_pos.start.byte_offset - node.pos.start.byte_offset),
+        })).node();
+      }
       return (
         try self.rsymref(node.pos, .{
           .ns       = rs.ns,
@@ -462,7 +528,8 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
     },
     .vt_setter => |*vts| try self.vtSetter(vts.v, try self.copy(vts.content)),
     .var_decl  => |*vd| (
-      try self.varDecl(node.pos, try self.copy(vd.defs), vd.ns)
+      try self.varDecl(
+        node.pos, try self.copy(vd.defs), vd.ns, vd.sym_level)
     ).node(),
     .intrinsic_op => |*nop| {
       const operands = try self.allocator.alloc(*Node, nop.operands.len);
@@ -1142,13 +1209,16 @@ pub fn varmap(
 }
 
 pub fn varDecl(
-  self: Self,
-  pos : Position,
-  defs: *Node,
-  ns  : u15,
+  self     : Self,
+  pos      : Position,
+  defs     : *Node,
+  ns       : u15,
+  sym_level: ?u16,
 ) !*Node.VarDecl {
   return &(try self.newNode(
-    pos, .{.var_decl = .{.defs = defs, .ns = ns}})).data.var_decl;
+    pos, .{.var_decl = .{
+      .defs = defs, .ns = ns, .sym_level = sym_level,
+    }})).data.var_decl;
 }
 
 /// the iteration of an `\unroll` at `pos`, the position of the `\unroll`.

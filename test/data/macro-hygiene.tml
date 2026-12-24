@@ -1,0 +1,43 @@
+=== Names that a macro establishes do not clash with the call site
+--- input
+\declare:
+  capture = \macro[x: \Text]:
+    \unroll(\List(\Text)(a, b)):|\v|
+      \x\v
+    \end(unroll)
+  \end(macro)
+  withArg = \macro[e: \Ast]:
+    \unroll(\List(\Text)(a, b)):|\v|
+      <\v|\e>
+    \end(unroll)
+  \end(macro)
+  inner = \macro[]:
+    \unroll(\List(\Text)(i1, i2)):|\v|
+      \v
+    \end(unroll)
+  \end(macro)
+  outer = \macro[e: \Ast]:
+    \unroll(\List(\Text)(o1, o2)):|\v|
+      [\v \e]
+    \end(unroll)
+  \end(macro)
+  loop = \macro[]:
+    \for(\List(\Text)(f1, f2), collector=\Concat):|\v|
+      (\v)
+    \end(for)
+  \end(macro)
+\end(declare)
+\var[v = caller]
+\capture(-)
+\withArg(\v)
+\outer(\inner())
+\loop()
+\v
+--- output
+
+
+-a-b
+<a|caller><b|caller>
+[o1 i1i2][o2 i1i2]
+(f1)(f2)
+caller
