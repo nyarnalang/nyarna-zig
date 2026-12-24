@@ -22,31 +22,31 @@
   Fine = \Record:
     n: \Integer
   \end(Record)
-  free {invariant} = \func[b: \Fine]:
+  free {invariant} = \func(\Optional(\Text))[b: \Fine]:
     \Void()
   \end(func)
 \end(declare)
 
 \declare(\Dup):
-  one {invariant} = \func[b: \Dup]:
+  one {invariant} = \func(\Optional(\Text))[b: \Dup]:
     \Void()
   \end(func)
-  two {invariant} = \func[b: \Dup]:
+  two {invariant} = \func(\Optional(\Text))[b: \Dup]:
     \Void()
   \end(func)
 \end(declare)
 \declare(\Many):
-  many {invariant} = \func[b: \Many; c: \Many]:
+  many {invariant} = \func(\Optional(\Text))[b: \Many; c: \Many]:
     \Void()
   \end(func)
 \end(declare)
 \declare(\Mutating):
-  mutating {invariant} = \func[b: \Mutating {mut}]:
+  mutating {invariant} = \func(\Optional(\Text))[b: \Mutating {mut}]:
     \Void()
   \end(func)
 \end(declare)
 \declare(\Wrong):
-  wrong {invariant} = \func[b: \Integer]:
+  wrong {invariant} = \func(\Optional(\Text))[b: \Integer]:
     \Void()
   \end(func)
 \end(declare)
@@ -56,12 +56,12 @@
   \end(func)
 \end(declare)
 \declare(\Both):
-  both {getter, invariant} = \func[b: \Both]:
+  both {getter, invariant} = \func(\Optional(\Text))[b: \Both]:
     \Void()
   \end(func)
 \end(declare)
 \declare(\Fine):
-  fine {invariant} = \func[b: \Fine]:
+  fine {invariant} = \func(\Optional(\Text))[b: \Fine]:
     \Void()
   \end(func)
 \end(declare)
@@ -71,8 +71,8 @@
   repr = two
   previous = input(31:3)
 39:9 - 39:18 InvariantParameterCount
-44:32 - 44:50 AccessorForbiddenMutability
-49:29 - 49:40 AccessorWrongThisType
+44:50 - 44:68 AccessorForbiddenMutability
+49:47 - 49:58 AccessorWrongThisType
   main = Integer
   other = input(49:10) Wrong
 54:11 - 54:20 InvariantWrongReturnType

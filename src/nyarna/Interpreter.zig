@@ -5705,7 +5705,12 @@ pub fn probeType(
         };
         return t;
       } else {
-        return try self.probeType(ifn.then.root, stage, sloppy);
+        // without a branch for the else case, the result may be void.
+        const t = (
+          try self.probeType(ifn.then.root, stage, sloppy)
+        ) orelse return null;
+        if (t.isNamed(.poison)) return t;
+        return try self.ctx.types().sup(t, self.ctx.types().@"void"());
       },
       .poison     => return self.ctx.types().poison(),
       .unfinished => return null,

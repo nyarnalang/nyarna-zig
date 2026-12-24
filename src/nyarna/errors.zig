@@ -316,7 +316,8 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           "`{invariant}` function must have exactly one parameter"
         }),
         .InvariantWrongReturnType => self.renderError("{s}", .{
-          "`{invariant}` must return void or a text describing the violation"
+          "`{invariant}` must return `Optional(Text)`: void if the value is " ++
+          "valid, else a text that describes the violation"
         }),
         .NonDefinitionFlag => self.renderError("{s}", .{
           "this flag cannot be used on a definition"

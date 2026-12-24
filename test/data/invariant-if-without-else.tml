@@ -1,0 +1,31 @@
+=== An invariant whose body is an if without else passes if its condition is false
+--- input
+\declare:
+  Col = \Record:
+    x: \Text
+  \end(Record)
+  Cg = \Record:
+    span: \Optional(\Natural)
+    cols: \Concat(\Col) {primary}
+  \end(Record)
+\end(declare)
+\declare(\Cg):
+  check {invariant} = \func[c: \Cg]:
+    \verse:
+      \if(c.span) |s| {
+        \if(c.cols.len() > 0) {
+          "a colgroup with a span has no cols"
+        }
+      }
+    \end(verse)
+  \end(func)
+\end(declare)
+\var[ok = \Cg(span=2)]
+\var[ok2 = \Cg(cols=\Col(a))]
+fine
+--- output
+
+
+
+
+fine

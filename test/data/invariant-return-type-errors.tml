@@ -1,0 +1,42 @@
+=== An invariant must return Optional(Text)
+--- input
+\declare:
+  Always = \Record:
+    n: \Integer
+  \end(Record)
+  Never = \Record:
+    n: \Integer
+  \end(Record)
+  Fine = \Record:
+    n: \Integer
+  \end(Record)
+  Explicit = \Record:
+    n: \Integer
+  \end(Record)
+\end(declare)
+
+\declare(\Always):
+  always {invariant} = \func[b: \Always]:
+    never valid
+  \end(func)
+\end(declare)
+\declare(\Never):
+  never {invariant} = \func[b: \Never]:
+    \Void()
+  \end(func)
+\end(declare)
+\declare(\Fine):
+  fine {invariant} = \func[b: \Fine]:
+    \if(\b::n::gt(3)):
+      too big
+    \end(if)
+  \end(func)
+\end(declare)
+\declare(\Explicit):
+  explicit {invariant} = \func(\Optional(\Text))[b: \Explicit]:
+    always rejects
+  \end(func)
+\end(declare)
+--- errors:document
+19:11 - 19:20 InvariantWrongReturnType
+24:10 - 24:19 InvariantWrongReturnType

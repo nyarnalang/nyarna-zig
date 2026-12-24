@@ -63,22 +63,24 @@ pub fn check(
       return false;
     }
     // the result is void if the value is valid, else text that describes the
-    // violation. Literal text, i.e. the result of a function body that is plain
-    // text, is fine, too.
+    // violation, so its type is `Optional(Text)`. A function that always
+    // returns text would reject every value, which is no use as an invariant;
+    // if that is wanted nevertheless (e.g. for diagnostics), the return type
+    // must be given explicitly.
     const returns = sym.data.func.sig().returns;
-    const inner = switch (returns) {
+    const ok = switch (returns) {
       .structural => |struc| switch (struc.*) {
-        .optional => |opt| opt.inner,
-        else      => returns,
-      },
-      .named => returns,
-    };
-    const ok = switch (inner) {
-      .named => |named| switch (named.data) {
-        .textual, .literal, .space, .void, .poison => true,
+        .optional => |opt| switch (opt.inner) {
+          .named => |named| switch (named.data) {
+            .textual, .literal, .poison => true,
+            else => false,
+          },
+          .structural => false,
+        },
         else => false,
       },
-      .structural => false,
+      // errors have been logged already.
+      .named => |named| named.data == .poison,
     };
     if (!ok) {
       ctx.logger.InvariantWrongReturnType(pos);
