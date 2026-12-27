@@ -231,8 +231,12 @@ pub fn location(
   name: *Value.TextScalar,
   spec: model.SpecType,
 ) !*Value.Location {
+  const annotations = try self.allocator().create(Value.Annotations);
+  annotations.* = .{};
   return &(try self.value(
-    pos, .{.location = .{.name = name, .spec = spec}})).data.location;
+    pos, .{.location = .{
+      .name = name, .spec = spec, .annotations = annotations,
+    }})).data.location;
 }
 
 pub fn output(

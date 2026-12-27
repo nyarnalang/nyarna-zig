@@ -1,0 +1,8 @@
+=== Annotations on definitions are an error
+--- input
+\declare:
+  Ann = \Record[val: \Text]
+  T {\Ann(x)} = \Record[a: \Text]
+\end(declare)
+--- errors:expr
+5:6 - 5:13 AnnotationOnDefinition

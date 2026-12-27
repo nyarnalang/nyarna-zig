@@ -1,0 +1,14 @@
+=== The Location constructor takes annotations
+--- input
+\import(meta)
+
+\declare:
+  Ann = \Record[val: \Text]
+  f = \func[l: \Location]:
+    \l::name()
+  \end(func)
+\end(declare)
+
+\f(\Location(a, \Text, annotations=\Ann(x)))
+--- output
+a

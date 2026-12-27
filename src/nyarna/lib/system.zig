@@ -1754,6 +1754,29 @@ pub const Impl = lib.Provider.Wrapper(struct {
     return this.name.value();
   }
 
+  pub fn @"Location::annotations"(
+    intpr: *Interpreter,
+    pos  : model.Position,
+    this : *model.Value.Location,
+  ) nyarna.Error!*model.Node {
+    const items = this.annotations.items.items;
+    // the list's inner type is the common type of the annotations.
+    var inner = intpr.ctx.types().system.text;
+    for (items, 0..) |item, i| {
+      const it = item.data.record.t.typedef();
+      inner = if (i == 0) it else (
+        try intpr.ctx.types().sup(inner, it)
+      );
+    }
+    const t = (try intpr.ctx.types().list(inner)).?;
+    const list = try intpr.ctx.values.list(pos, &t.structural.list);
+    for (items) |item| {
+      item.retain();
+      try list.content.append(intpr.ctx.global(), item);
+    }
+    return try intpr.genValueNode(list.value());
+  }
+
   pub fn @"Location::type"(
     eval: *nyarna.Evaluator,
     pos : model.Position,
@@ -1867,6 +1890,7 @@ pub const Checker = struct {
     .{"Intersection",    .prototype},
     .{"List",            .prototype},
     .{"Location",        .location},
+    .{"Location::annotations", .keyword},
     .{"Location::name",  .builtin},
     .{"Location::type",  .builtin},
     .{"Natural",         .numeric, .natural},

@@ -158,8 +158,9 @@ pub const SigBuilder = struct {
   }
 
   fn addParamLoc(
-    self : *Self,
-    param: model.Signature.Parameter,
+    self       : *Self,
+    param      : model.Signature.Parameter,
+    annotations: ?*model.Value.Annotations,
   ) !void {
     const loc = try self.ctx.values.location(
       param.pos, try self.ctx.values.textScalar(
@@ -168,6 +169,7 @@ pub const SigBuilder = struct {
       ),
       param.spec);
     if (param.sortable) loc.sortable = param.pos;
+    if (annotations) |ann| loc.annotations = ann;
     self.locations[self.next_param] = loc.value();
   }
 
@@ -186,7 +188,7 @@ pub const SigBuilder = struct {
       .default = null,
       .config  = null,
     };
-    try self.addParamLoc(param.*);
+    try self.addParamLoc(param.*, null);
     if (self.repr) |sig| {
       const repr_name =
         try self.ctx.global().print("p{}", .{self.next_param + 1});
@@ -202,12 +204,15 @@ pub const SigBuilder = struct {
     self.next_param += 1;
   }
 
+  /// pushes an inherited parameter. `annotations` is the list of the location
+  /// that the parameter has in the embedded record, which is shared.
   pub fn pushParam(
-    self : *Self,
-    param: model.Signature.Parameter,
+    self       : *Self,
+    param      : model.Signature.Parameter,
+    annotations: ?*model.Value.Annotations,
   ) !void {
     self.val.parameters[self.next_param] = param;
-    try self.addParamLoc(param);
+    try self.addParamLoc(param, annotations);
     if (self.repr) |sig| {
       const repr_name =
         try self.ctx.global().print("p{}", .{self.next_param + 1});

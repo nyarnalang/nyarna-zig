@@ -1265,6 +1265,7 @@ pub fn resolve(
       try self.resolve(loc.name);
       if (loc.@"type") |tnode| try self.resolve(tnode);
       if (loc.default) |dnode| try self.resolve(dnode);
+      for (loc.annotations) |anode| try self.resolve(anode);
     },
     .map => |map| {
       try self.resolveScoped(map.input);

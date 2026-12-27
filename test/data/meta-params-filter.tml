@@ -1,0 +1,101 @@
+=== Meta Params Filter
+--- input
+\import(meta)
+
+\declare:
+  R = \Record:
+    a: \Text
+    b: \Text {primary}
+    c: \List(\Text) {varargs}
+  \end(Record)
+
+  f = \func[x: \Text; y: \List(\Text) {mut}]:
+    \x
+  \end(func)
+
+  Imp = \Record:
+    p: \Text {implicit}
+    q: \Text
+  \end(Record)
+
+  Sort = \Record:
+    s: \Optional(\R) {sortable}
+    t: \Text
+  \end(Record)
+\end(declare)
+
+include a, c:
+\for(\params(\R, include=a, c), collector=\Concat):|\p|
+  \p::name()\
+\end(for)
+exclude a:
+\for(\params(\R, exclude=a), collector=\Concat):|\p|
+  \p::name()\
+\end(for)
+include then exclude:
+\for(\params(\R, include=a, b, exclude=b), collector=\Concat):|\p|
+  \p::name()\
+\end(for)
+primary:
+\for(\params(\R, include=.primary), collector=\Concat):|\p|
+  \p::name()\
+\end(for)
+no primary:
+\for(\params(\R, exclude=.primary), collector=\Concat):|\p|
+  \p::name()\
+\end(for)
+varargs:
+\for(\params(\R, include=.varargs), collector=\Concat):|\p|
+  \p::name()\
+\end(for)
+mut:
+\for(\params(\f, include=.mut), collector=\Concat):|\p|
+  \p::name()\
+\end(for)
+implicit:
+\for(\params(\Imp, include=.implicit), collector=\Concat):|\p|
+  \p::name()\
+\end(for)
+implicit also primary:
+\for(\params(\Imp, include=.primary), collector=\Concat):|\p|
+  \p::name()\
+\end(for)
+sortable:
+\for(\params(\Sort, include=.sortable), collector=\Concat):|\p|
+  \p::name()\
+\end(for)
+--- output
+include a, c:
+a
+c
+
+exclude a:
+b
+c
+
+include then exclude:
+a
+
+primary:
+b
+
+no primary:
+a
+c
+
+varargs:
+c
+
+mut:
+y
+
+implicit:
+p
+
+implicit also primary:
+p
+
+sortable:
+s
+
+--- end-marker

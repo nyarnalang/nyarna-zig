@@ -75,6 +75,8 @@ pub const SymbolDefs = struct {
   setter : ?model.Position = null,
   invariant: ?model.Position = null,
   header : ?*model.Value.BlockHeader = null,
+  /// annotations given in the flags of the current line.
+  annotations: std.ArrayList(*model.Node) = .empty,
   @"type": ?*model.Node = null,
   expr   : ?*model.Node = null,
   surplus_flags_start: ?model.Position = null, // more than one {…} in line.
@@ -173,6 +175,7 @@ pub const SymbolDefs = struct {
     l.setter  = null;
     l.invariant = null;
     l.header  = null;
+    l.annotations.clearRetainingCapacity();
     l.@"type" = null;
     l.expr    = null;
     l.surplus_flags_start = null;
@@ -587,10 +590,16 @@ pub const SymbolDefs = struct {
           return .none;
         }
       },
-      .node => {
-        self.logger().IllegalItem(pos, &[_]errors.WrongItemError.ItemDescr{
-            .{.token = .identifier}, .{.character = '}'},
-          }, .node);
+      .node => |node| {
+        // an annotation.
+        if (self.surplus_flags_start == null) {
+          switch (node.data) {
+            .unresolved_call, .resolved_call => try self.annotations.append(
+              self.intpr.allocator(), node),
+            .poison => {},
+            else => self.logger().AnnotationNotACall(node.pos),
+          }
+        }
         self.state = afterFlag;
         return .none;
       },
@@ -1064,6 +1073,10 @@ pub const SymbolDefs = struct {
     const val = &@field(ret.data, kind);
     // Definition.public is initially false (see its documentation).
     if (comptime @hasField(@TypeOf(val.*), "public")) val.public = false;
+    if (comptime @hasField(@TypeOf(val.*), "annotations")) {
+      val.annotations = try self.intpr.allocator().dupe(
+        *model.Node, self.annotations.items);
+    }
     if (@TypeOf(val.name) == *model.Node) val.name = name.node()
     else val.name = name;
     const pos_into = if (additionals_field) |a| blk: {
@@ -1130,6 +1143,9 @@ pub const SymbolDefs = struct {
           }
           if (self.header) |bh| {
             self.logger().BlockHeaderNotAllowedForDefinition(bh.value().origin);
+          }
+          for (self.annotations.items) |ann| {
+            self.logger().AnnotationOnDefinition(ann.pos);
           }
           // at most one of the accessor flags may be given.
           var first_accessor: ?model.Position = null;

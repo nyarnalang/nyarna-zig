@@ -292,6 +292,9 @@ pub const Location = struct {
   @"type"    : ?*Node,
   default    : ?*Node,
   additionals: ?*Additionals,
+  /// the annotations given in the flags (calls of record constructors), see
+  /// `nyarna-spec/annotation-spec.md`.
+  annotations: []*Node = &.{},
 
   pub fn node(self: *@This()) *Node {
     return Node.parent(self);

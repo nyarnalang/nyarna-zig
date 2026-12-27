@@ -352,11 +352,17 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         break :blk val;
       } else null;
 
-      return (
-        try self.location(node.pos, try self.copy(loc.name),
-          if (loc.@"type") |t| try self.copy(t) else null,
-          if (loc.default) |d| try self.copy(d) else null, additionals)
-      ).node();
+      const res = try self.location(node.pos, try self.copy(loc.name),
+        if (loc.@"type") |t| try self.copy(t) else null,
+        if (loc.default) |d| try self.copy(d) else null, additionals);
+      if (loc.annotations.len > 0) {
+        res.annotations =
+          try self.allocator.alloc(*Node, loc.annotations.len);
+        for (loc.annotations, res.annotations) |src, *dst| {
+          dst.* = try self.copy(src);
+        }
+      }
+      return res.node();
     },
     .map => |*mn| return (
       try self.map(node.pos, try self.copy(mn.input),

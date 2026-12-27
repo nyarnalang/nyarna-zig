@@ -167,6 +167,40 @@ pub const List = struct {
   }
 };
 
+/// the user-defined annotations of a location (see
+/// `nyarna-spec/annotation-spec.md`). At most one annotation per record type.
+/// Allocated separately and shared: the locations that a record inherits from
+/// an embedded record use the list of the embedded record's location, so that
+/// annotations added to that later apply to both.
+pub const Annotations = struct {
+  /// record values. Always allocated in global storage.
+  items: std.ArrayList(*Value) = .empty,
+
+  /// the annotation of exactly this record type, if any.
+  pub fn find(self: *const Annotations, t: *const Type.Record) ?*Value {
+    for (self.items.items) |item| {
+      if (item.data.record.t == t) return item;
+    }
+    return null;
+  }
+
+  /// adds the annotation, replacing the one of the same record type if there
+  /// is one. Takes over the caller's reference to `v`.
+  pub fn set(
+    self : *Annotations,
+    alloc: std.mem.Allocator,
+    v    : *Value,
+  ) std.mem.Allocator.Error!void {
+    for (self.items.items) |*item| {
+      if (item.*.data.record.t == v.data.record.t) {
+        item.* = v;
+        return;
+      }
+    }
+    try self.items.append(alloc, v);
+  }
+};
+
 pub const Location = struct {
   name   : *Value.TextScalar,
   spec   : model.SpecType,
@@ -178,6 +212,7 @@ pub const Location = struct {
   varmap : ?model.Position = null,
   mut    : ?model.Position = null,
   header : ?*BlockHeader   = null,
+  annotations: *Annotations,
 
   pub fn value(self: *@This()) *Value {
     return Value.parent(self);

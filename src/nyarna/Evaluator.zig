@@ -1329,6 +1329,69 @@ fn evalIfOpt(
   }
 }
 
+/// evaluates the annotations of a location, which must be static, and stores
+/// them in the location.
+fn addAnnotations(
+  self : *Evaluator,
+  loc  : *model.Value.Location,
+  exprs: []*model.Expression,
+) nyarna.Error!void {
+  if (exprs.len == 0) return;
+  var given: std.ArrayList(*model.Value) = .empty;
+  for (exprs) |expr| {
+    if (expr.containsNonStatic(self.ctx.logger)) continue;
+    const val = try self.evaluate(expr);
+    try self.collectAnnotations(&given, val, expr.pos);
+  }
+  try self.storeAnnotations(loc, given.items);
+}
+
+/// stores the given record values as annotations of the location. Two
+/// annotations of the same record type given at once are an error. The
+/// annotations must have been retained by the caller.
+pub fn storeAnnotations(
+  self : *Evaluator,
+  loc  : *model.Value.Location,
+  given: []*model.Value,
+) nyarna.Error!void {
+  const alloc = self.ctx.global();
+  for (given, 0..) |val, i| {
+    var dup = false;
+    for (given[0..i]) |prev| {
+      if (prev.data.record.t == val.data.record.t) dup = true;
+    }
+    if (dup) {
+      self.ctx.logger.DuplicateAnnotation(val.origin);
+      continue;
+    }
+    try loc.annotations.set(alloc, val);
+  }
+}
+
+/// collects the record values in `val`, which is a record or a list or
+/// concatenation of them. Each collected value is retained.
+pub fn collectAnnotations(
+  self : *Evaluator,
+  into : *std.ArrayList(*model.Value),
+  val  : *model.Value,
+  pos  : model.Position,
+) nyarna.Error!void {
+  switch (val.data) {
+    .record => {
+      val.retain();
+      try into.append(self.ctx.global(), val);
+    },
+    .list   => |*lst| for (lst.content.items) |item| {
+      try self.collectAnnotations(into, item, pos);
+    },
+    .concat => |*con| for (con.content.items) |item| {
+      try self.collectAnnotations(into, item, pos);
+    },
+    .poison => {},
+    else => self.ctx.logger.AnnotationNotARecord(pos),
+  }
+}
+
 fn evalLocation(
   self: *Evaluator,
   loc : *model.Expression.Location,
@@ -1417,6 +1480,7 @@ fn evalLocation(
   loc_val.varmap  = if (loc.additionals) |add| add.varmap  else null;
   loc_val.mut     = if (loc.additionals) |add| add.mut     else null;
   loc_val.header  = if (loc.additionals) |add| add.header  else null;
+  try self.addAnnotations(loc_val, loc.annotations);
   return loc_val.value();
 }
 

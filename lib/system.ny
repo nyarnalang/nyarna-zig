@@ -229,6 +229,9 @@ declare {
     varargs = false;
     varmap  = false;
     mut     = false;
+    # annotations: record values (or concatenations of them) that are
+    # statically evaluable.
+    annotations: List(Ast), {varargs};
     header  : Optional(BlockHeader);
     default : Optional(Ast), {primary};
   ]
@@ -664,4 +667,6 @@ declare(Bool) {
 declare(Location) {
   name = builtin(Identifier)[this: Location]
   type = builtin(Type)[this: Location]
+  # returns the annotations of the location as a static list of record values.
+  annotations = keyword[this: Location]
 }

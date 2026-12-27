@@ -145,6 +145,9 @@ pub const Location = struct {
   @"type"    : ?*Expression,
   default    : ?*Expression,
   additionals: ?*model.Node.Location.Additionals,
+  /// statically evaluable expressions of the location's annotations. Each
+  /// evaluates to a record, or a list or concatenation of records.
+  annotations: []*Expression = &.{},
 
   pub fn expr(self: *@This()) *Expression {
     return Expression.parent(self);

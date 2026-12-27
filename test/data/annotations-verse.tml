@@ -1,0 +1,22 @@
+=== Annotations in verse locations, with forward references
+--- input
+\import(meta)
+
+\verse:>
+declare {
+  R = Record[
+    a: Text {\Ann("x")};
+    b: Text {\Ann("y"), \Later(3)};
+    c: Text
+  ]
+  Ann = Record[val: Text]
+  Later = Record[n: Integer]
+}
+unroll(params(R, include=Later, Ann("x"))) |p| {
+  p.name() & "\n"
+}
+--- output
+a
+b
+
+--- end-marker

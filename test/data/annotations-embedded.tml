@@ -1,0 +1,25 @@
+=== Embedded records share their annotations with the embedding record
+--- input
+\import(meta)
+
+\declare:
+  Ann = \Record[val: \Text]
+  Base = \Record[a: \Text {\Ann(base)}; b: \Text]
+  Derived = \Record(\Base)[c: \Text]
+\end(declare)
+
+\annotate(\Base, b=\Ann(late))
+\annotate(\Derived, c=\Ann(own))
+
+\unroll(\params(\Derived, include=\Ann)):|\p|
+  \p::name()
+  \if(\annotation(\Derived, \p::name(), \Ann)):|\x|
+    \x::val
+  \end(if)
+\end(unroll)
+--- output
+a
+baseb
+latec
+own
+--- end-marker

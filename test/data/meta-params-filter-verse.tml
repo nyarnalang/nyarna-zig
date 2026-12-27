@@ -1,0 +1,21 @@
+=== Meta Params Filter with enum literals in verse
+--- input
+\import(meta)
+
+\declare:
+  R = \Record:
+    a: \Text
+    b: \Text {primary}
+    c: \List(\Text) {varargs}
+  \end(Record)
+\end(declare)
+
+\verse:
+  for(params(R, include=.primary, .varargs, exclude=.primary), collector=Concat) |p| {
+    p.name() & "\n"
+  }
+\end(verse)
+--- output
+c
+
+--- end-marker

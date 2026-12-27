@@ -1578,6 +1578,18 @@ fn syntaxToken(self: *VerseParser, impl: *Impl, tok: Token) Error!bool {
     self.expect = .operand;
     return false;
   }
+  // an annotation in the flags: a call that is introduced by a namespace
+  // character. It is read like the sides of a relationship.
+  if (f.in_flags and tok.kind == .ns_identifier) {
+    f.want = .none;
+    try self.frames.append(impl.allocator(), .{
+      .kind = .syntax_expr, .open = tok, .vals_base = self.vals.items.len,
+      .ops_base = self.ops.items.len, .inline_mode = f.inline_mode,
+      .postfix_only = true,
+    });
+    self.expect = .operand;
+    return false;
+  }
   const relations = f.variant == 2;
   if (!(relations and tok.kind == .newline)) f.want = .none;
   self.expect = .operand;

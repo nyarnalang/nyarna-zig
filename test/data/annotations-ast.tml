@@ -1,0 +1,32 @@
+=== Annotations in the raw AST
+--- input
+\func[a: \Text {\Ann(x)}]:
+  \a
+\end(func)
+--- rawast
++RCALL
+  =SYMREF .std.system.func
+  >ARG return
+  =VOID
+  >ARG params
+  +AST
+    +LOC
+      =LIT text "a"
+      =SYMREF .std.system.Text
+      +ANNOTATION
+        +UCALL
+          +TARGET
+            =SYMREF [0]Ann
+          -TARGET
+          +PROTO pos
+            =LIT text "x"
+          -PROTO
+        -UCALL
+      -ANNOTATION
+    -LOC
+  -AST
+  >ARG body
+  +AST
+    =SYMREF [0]a
+  -AST
+-RCALL

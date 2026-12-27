@@ -1,0 +1,36 @@
+=== Highlighting annotations in flags
+--- input
+\declare:
+  hl = \highlighter(nyarna):
+  :text:|\t|
+    \t
+  :comment:|\c|
+    <comment \c>
+  :escape:|\e|
+    <escape \e>
+  :keyword:|\k|
+    <keyword \k>
+  :symref:|\s|
+    <symref \s>
+  :special:|\s|
+    <special \s>
+  :tag:|\t|
+    <tag \t>
+  \end(highlighter)
+\end(declare)
+
+\hl:<off>
+  \verse:
+    declare {
+      Ann = Record[v: Text]
+      R = Record[a: Text {\Text("x")}; b: Text {primary}]
+    }
+  \end(verse)
+\end(hl)
+--- output
+<keyword \verse><special :>
+  <keyword declare> <special {>
+    <tag Ann> <special => <symref Record><special [><tag v><special :> <symref Text><special ]>
+    <tag R> <special => <symref Record><special [><tag a><special :> <symref Text> <special {><symref \Text><special (>"x"<special )><special }><special ;> <tag b><special :> <symref Text> <special {><tag primary><special }><special ]>
+  <special }>
+<keyword \end(><tag verse><special )>

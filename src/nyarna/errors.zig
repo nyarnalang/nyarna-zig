@@ -346,6 +346,36 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           "statements, since its arguments are evaluated when the module " ++
           "is loaded"
         }),
+        .AnnotationNotACall => self.renderError("{s}", .{
+          "an annotation must be a call of a record type"
+        }),
+        .AnnotationOnDefinition => self.renderError("{s}", .{
+          "annotations are only allowed on locations, not on definitions"
+        }),
+        .AnnotationNotARecord => self.renderError("{s}", .{
+          "an annotation must be a record value (or a list or " ++
+          "concatenation of record values)"
+        }),
+        .DuplicateAnnotation => self.renderError("{s}", .{
+          "a location can have at most one annotation of each record type " ++
+          "per annotation list"
+        }),
+        .AnnotateInheritedParameter => self.renderError("{s}", .{
+          "a parameter that has been inherited from an embedded record cannot " ++
+          "be annotated via the embedding record; annotate the embedded " ++
+          "record instead"
+        }),
+        .AnnotateKeyNotText => self.renderError("{s}", .{
+          "the keys of `annotate` must be the names of parameters"
+        }),
+        .AnnotateValueNotRecords => self.renderError("{s}", .{
+          "the value of an annotation must be a record value (or a list or " ++
+          "concatenation of record values)"
+        }),
+        .AnnotateNoParameters => self.renderError("{s}", .{
+          "the subject of `annotate` is not a callable with parameters, or " ++
+          "has no parameter of this name"
+        }),
         .NonDefinitionFlag => self.renderError("{s}", .{
           "this flag cannot be used on a definition"
         }),

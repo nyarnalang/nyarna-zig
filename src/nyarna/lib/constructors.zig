@@ -110,6 +110,7 @@ pub const Types = lib.Provider.Wrapper(struct {
     varargs: *model.Value.Enum,
     varmap : *model.Value.Enum,
     mut    : *model.Value.Enum,
+    annotations: *model.Node,
     header : ?*model.Value.BlockHeader,
     default: ?*model.Value.Ast,
   ) nyarna.Error!*model.Node {
@@ -144,6 +145,13 @@ pub const Types = lib.Provider.Wrapper(struct {
       break :blk container;
     } else null;
 
+    const annot_items = try intpr.node_gen.toVarargsItemList(annotations);
+    const annot_exprs = try intpr.ctx.global().alloc(
+      *model.Expression, annot_items.len);
+    for (annot_items, annot_exprs) |item, *dst| {
+      dst.* = try intpr.interpret(item.node);
+    }
+
     // just generate a location expression here, evaluating that will do all
     // necessary checks
     const expr = try intpr.ctx.global().create(model.Expression);
@@ -156,6 +164,7 @@ pub const Types = lib.Provider.Wrapper(struct {
           if (t) |tv| try intpr.ctx.createValueExpr(tv.value()) else null,
         .default = default_expr,
         .additionals = additionals,
+        .annotations = annot_exprs,
       }},
     };
     return try intpr.node_gen.expression(expr);

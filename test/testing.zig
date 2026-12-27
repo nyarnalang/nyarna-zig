@@ -537,6 +537,11 @@ const AstEmitter = struct {
           try self.process(d);
           try dnode.pop();
         }
+        for (loc.annotations) |ann| {
+          const anode = try self.push("ANNOTATION");
+          try self.process(ann);
+          try anode.pop();
+        }
         try l.pop();
       },
       .map => |map| {
@@ -972,6 +977,10 @@ const AstEmitter = struct {
           try self.emitLine(">DEFAULT", .{});
           try self.processExpr(d);
         }
+        for (loc.annotations) |ann| {
+          try self.emitLine(">ANNOTATION", .{});
+          try self.processExpr(ann);
+        }
         try l.pop();
       },
       .map => |map| {
@@ -1205,6 +1214,11 @@ const AstEmitter = struct {
             |flag| {
           if (@field(loc, flag) != null)
             try self.emitLine("=FLAG {s}", .{flag});
+        }
+        if (loc.annotations.items.items.len > 0) {
+          const anns = try self.push("ANNOTATIONS");
+          for (loc.annotations.items.items) |ann| try self.processValue(ann);
+          try anns.pop();
         }
         if (loc.default) |defexpr| {
           const default = try self.push("DEFAULT");

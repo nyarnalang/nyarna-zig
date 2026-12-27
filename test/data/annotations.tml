@@ -1,0 +1,74 @@
+=== Annotations on locations
+--- input
+\import(meta)
+
+\declare:
+  Ann = \Record:
+    val: \Text
+  \end(Record)
+  Other = \Record:
+    n: \Integer
+  \end(Record)
+  R = \Record:
+    a: \Text {\Ann(xe)}
+    b: \Text {\Ann(xir), \Other(3)}
+    c: \Text
+  \end(Record)
+\end(declare)
+
+all:
+\unroll(\params(\R)):|\p|
+  \p::name()
+  \unroll(\Location::annotations(\p)):|\x|
+    +
+  \end(unroll)
+\end(unroll)
+with Ann:
+\unroll(\params(\R, include=\Ann)):|\p|
+  \p::name()
+\end(unroll)
+with Other:
+\unroll(\params(\R, include=\Other)):|\p|
+  \p::name()
+\end(unroll)
+without Other:
+\unroll(\params(\R, exclude=\Other)):|\p|
+  \p::name()
+\end(unroll)
+Ann(xe):
+\unroll(\params(\R, include=\Ann(xe))):|\p|
+  \p::name()
+\end(unroll)
+Ann(xir):
+\unroll(\params(\R, include=\Ann(xir))):|\p|
+  \p::name()
+\end(unroll)
+annotation:
+\if(\annotation(\R, b, \Ann)):|\x|
+  \x::val
+\end(if)
+\if(\annotation(\R, c, \Ann)):|\x|
+  \x::val
+:else:
+  none
+\end(if)
+--- output
+all:
+a
++b
+++c
+
+with Ann:
+ab
+with Other:
+b
+without Other:
+ac
+Ann(xe):
+a
+Ann(xir):
+b
+annotation:
+xir
+none
+--- end-marker

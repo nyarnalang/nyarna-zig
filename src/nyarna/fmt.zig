@@ -380,6 +380,7 @@ pub fn IndentingFormatter(comptime T: type) type {
           try lvl.child("name", l.name);
           if (l.@"type") |t| try lvl.child("type", t);
           if (l.default) |d| try lvl.child("default", d);
+          for (l.annotations) |a| try lvl.child("annotation", a);
         },
         .map => |m| {
           try lvl.child("input", m.input);
@@ -678,6 +679,7 @@ pub fn IndentingFormatter(comptime T: type) type {
           try lvl.child("name", l.name);
           if (l.@"type") |t| try lvl.child("type", t);
           if (l.default) |d| try lvl.child("default", d);
+          for (l.annotations) |a| try lvl.child("annotation", a);
         },
         .map => |m| {
           try lvl.child("input", m.input);

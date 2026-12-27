@@ -1679,6 +1679,18 @@ fn tryInterpretLoc(
     if (res) |rexpr| default = rexpr else incomplete = true;
   }
 
+  var annotations: []*model.Expression = &.{};
+  if (loc.annotations.len > 0) {
+    annotations = try self.ctx.global().alloc(
+      *model.Expression, loc.annotations.len);
+    for (loc.annotations, annotations) |node, *dst| {
+      dst.* = (try self.tryInterpret(node, stage)) orelse {
+        incomplete = true;
+        break;
+      };
+    }
+  }
+
   if (incomplete) return null;
 
   const name = (
@@ -1693,6 +1705,7 @@ fn tryInterpretLoc(
       .@"type"     = t,
       .default     = default,
       .additionals = loc.additionals,
+      .annotations = annotations,
     }},
     .expected_type = self.ctx.types().location(),
   };
@@ -4537,7 +4550,8 @@ fn tryGenRecord(
         self.ctx, res.locations.len + field_index,
         target_type, finder_res.needs_different_repr);
       for (embed_list) |embed| {
-        for (embed.t.constructor.sig.parameters[embed.t.first_own..]) |param| {
+        const eparams = embed.t.constructor.sig.parameters;
+        for (eparams[embed.t.first_own..], embed.t.first_own..) |param, pi| {
           const nres = try names.getOrPut(self.allocator(), param.name);
           if (nres.found_existing) {
             self.ctx.logger.DuplicateSymbolName(
@@ -4548,7 +4562,9 @@ fn tryGenRecord(
           // (`finder`) are based on all parameters. The error has been logged.
           var pushed = param;
           if (!inherit_sortable) pushed.sortable = false;
-          try b.pushParam(pushed);
+          try b.pushParam(
+            pushed,
+            embed.t.constructor.locations[pi].data.location.annotations);
         }
       }
       for (own_vals) |maybe_val| if (maybe_val) |lval| {
