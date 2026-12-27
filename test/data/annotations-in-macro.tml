@@ -1,0 +1,24 @@
+=== A macro template can look up annotations of the type of its argument
+--- input
+\import(meta)
+
+\declare:
+  Ann = \Record[name: \Text]
+  R = \Record[a: \Text {\Ann(x)}; b: \Text]
+  m = \macro[e: \Ast; n: \Ast]:
+    \verse:
+      \if(\annotation(\typeOf(e), n, \Ann)) |x| {
+        x.name
+      } :else {
+        n
+      }
+    \end(verse)
+  \end(macro)
+\end(declare)
+\m(\R(y, z), a)
+\m(\R(y, z), b)
+--- output
+
+x
+b
+--- end-marker

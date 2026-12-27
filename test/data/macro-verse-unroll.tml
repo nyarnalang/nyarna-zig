@@ -1,0 +1,28 @@
+=== Verse content of a macro can unroll its arguments and the parameters of their types
+--- input
+\import(meta)
+
+\declare:
+  R = \Record[a: \Text; b: \Text; c: \Text {primary}]
+  m = \macro[e: \Ast]:
+    \verse:
+      unroll(listOf(e)) |x| {
+        x & ";"
+      }
+    \end(verse)
+  \end(macro)
+  names = \macro[e: \Ast]:
+    \verse:
+      unroll(params(typeOf(e), exclude=.primary)) |p| {
+        p.name() & ","
+      }
+    \end(verse)
+  \end(macro)
+\end(declare)
+\m(x)
+\names(\R(1, 2, 3))
+--- output
+
+x;
+a,b,
+--- end-marker

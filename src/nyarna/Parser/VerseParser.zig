@@ -1260,7 +1260,7 @@ fn commitBlock(
   } else is_sorter = try parent.command.pushPrimary(
     self.posOf(f.open), false, mode.explicit_header);
   const fullast =
-    if (parent.command.choseAstNodeParam()) false else parent.fullast;
+    if (parent.command.choseFrameRootParam()) false else parent.fullast;
   const config = parent.implicitBlockConfig();
   try impl.pushLevel(fullast);
   impl.curLevel().sorter = is_sorter;
@@ -1412,7 +1412,7 @@ fn startInlineSyntax(self: *VerseParser, impl: *Impl, tok: Token) !void {
   }
   const fullast = blk: {
     const parent = impl.curLevel();
-    break :blk if (parent.command.choseAstNodeParam()) false else parent.fullast;
+    break :blk if (parent.command.choseFrameRootParam()) false else parent.fullast;
   };
   try impl.pushLevel(fullast);
   const parent = &impl.levels.items[impl.levels.items.len - 2];

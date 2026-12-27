@@ -1,0 +1,34 @@
+=== Verse content of a macro can read and add annotations of its arguments
+--- input
+\import(meta)
+
+\declare:
+  Ann = \Record[name: \Text]
+  R = \Record[a: \Text {\Ann(x)}; b: \Text]
+  S = \Record[c: \Text]
+  mark = \macro[T: \Ast]:
+    \verse:
+      annotate(T, c=Ann("marked"))
+    \end(verse)
+  \end(macro)
+  names = \macro[e: \Ast]:
+    \verse:
+      unroll(params(typeOf(e))) |p| {
+        p.name() & ":"
+        unroll(Location.annotations(p)) |a| {
+          a.name
+        }
+        ","
+      }
+    \end(verse)
+  \end(macro)
+\end(declare)
+\names(\R(1, 2))
+\mark(\S)
+\names(\S(1))
+--- output
+
+a:x,b:,
+
+c:marked,
+--- end-marker

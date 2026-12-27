@@ -1,0 +1,29 @@
+=== Verse content of a macro is not executed before the macro is applied
+--- input
+\import(meta)
+
+\declare:
+  gen = \macro[t: \Ast]:
+    \verse:
+      declare {
+        Gen = Record[a: Text; b: t]
+      }
+    \end(verse)
+  \end(macro)
+  blk = \macro[t: \Ast]:
+    \block:
+      \declare:
+        Blk = \Record[x: \t]
+      \end(declare)
+    \end(block)
+  \end(macro)
+\end(declare)
+\gen(\Integer)
+\blk(\Text)
+\Gen(a, 2)::b \Blk(x)::x
+--- output
+
+
+
+2 x
+--- end-marker

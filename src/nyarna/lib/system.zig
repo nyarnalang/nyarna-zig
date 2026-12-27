@@ -273,6 +273,171 @@ fn sliceEqual(a: []const *model.Value, b: []const *model.Value) bool {
   return true;
 }
 
+/// generates the content of an `\unroll` whose input has been interpreted.
+pub fn unrollWith(
+  intpr     : *Interpreter,
+  pos       : model.Position,
+  call_level: u16,
+  expr      : *model.Expression,
+  collector : ?*model.Node,
+  body      : *model.Value.Ast,
+) nyarna.Error!*model.Node {
+  if (
+    !switch (expr.expected_type) {
+      .structural => |strct| switch (strct.*) {
+        .concat, .list, .optional, .sequence => true,
+        else => false,
+      },
+      .named => false,
+    }
+  ) {
+    // poison is an error that has been reported already.
+    if (!expr.expected_type.isNamed(.poison)) {
+      intpr.ctx.logger.NotIterable(&.{expr.expected_type.at(expr.pos)});
+    }
+    return try intpr.node_gen.poison(pos);
+  }
+  var value = try intpr.ctx.evaluate(expr);
+  var generated: std.ArrayList(*model.Node) = .empty;
+  try generated.ensureTotalCapacityPrecise(intpr.allocator(),
+    switch (value.data) {
+    .concat   => |*con| con.content.items.len,
+    .list     => |*lst| lst.content.items.len,
+    .seq      => |*seq| seq.content.items.len,
+    .poison   => return try intpr.node_gen.poison(pos),
+    // next two can occur when input has been optional
+    .void     => 0,
+    else      => 1,
+  });
+
+  // the body is a template and the captures are its parameters: references
+  // to them become `MacroArg` nodes when the template is resolved, which
+  // happens once. Each iteration replaces them with the item, the result is
+  // interpreted on its own, so it needs frames of its own.
+  const num_captures = @min(body.capture.len, 2);
+  const mark = try intpr.markSyms();
+  defer intpr.resetSyms(mark);
+  var registered = true;
+  for (body.capture[0..num_captures], 0..) |cap, index| {
+    const container =
+      try intpr.ctx.global().create(model.VariableContainer);
+    container.* = .{.num_values = 0};
+    const sym = try intpr.ctx.global().create(model.Symbol);
+    sym.* = .{
+      .defined_at = cap.pos,
+      .name       = cap.name,
+      .data       = .{.variable = .{
+        // nothing about the item is known before it replaces the reference.
+        .spec        = intpr.ctx.types().every().at(cap.pos),
+        .container   = container,
+        .offset      = 0,
+        .kind        = .given,
+        .macro_param = @intCast(index),
+      }},
+      // the references are in the body, which is stamped like the call.
+      .level = call_level,
+    };
+    if (!try intpr.namespace(cap.ns).tryRegister(intpr, sym)) {
+      registered = false;
+    }
+  }
+  // the error has been logged.
+  if (!registered) return try intpr.node_gen.poison(pos);
+
+  const template = try intpr.node_gen.copy(body.root);
+  try Resolver.init(intpr, .{.kind = .intermediate}).resolve(template);
+
+  var copier = intpr.node_gen;
+  copier.fresh_frames = true;
+  copier.level = call_level + 1;
+  var items: [2]*model.Node = undefined;
+  var item_values: [2]*model.Value = undefined;
+  const names = try intpr.ctx.global().alloc([]const u8, num_captures);
+  for (names, body.capture[0..num_captures]) |*name, cap| name.* = cap.name;
+
+  var iter = model.Iterator.init(&value);
+  var i: i64 = 0; while (iter.next()) |val| : (i += 1) {
+    if (num_captures > 0) {
+      items[0] = try intpr.genValueNode(val);
+      item_values[0] = val;
+    }
+    if (num_captures > 1) {
+      const int_val = try intpr.ctx.intValue(value.origin,
+        &intpr.ctx.types().system.integer.named.data.numeric, i);
+      items[1] = try intpr.genValueNode(int_val.value());
+      item_values[1] = int_val.value();
+    }
+    var subst = model.NodeGenerator.Substitution{
+      .nodes = items[0..num_captures],
+    };
+    copier.substitution = &subst;
+    // the content is interpreted later, not by this keyword. The node makes
+    // the iteration appear in the call chain of errors in the content.
+    generated.appendAssumeCapacity((try intpr.node_gen.unrolled(
+      pos, try copier.copy(template), names,
+      try intpr.ctx.global().dupe(*model.Value, item_values[0..num_captures]),
+    )).node());
+  }
+
+  if (collector) |cnode| {
+    const cexpr = try intpr.interpret(cnode);
+    const cvalue = try intpr.ctx.evaluate(cexpr);
+    switch (cvalue.data) {
+      .poison    => return intpr.node_gen.poison(pos),
+      .prototype => |pv| switch (pv.pt) {
+        .concat =>
+          return (try intpr.node_gen.concat(pos, generated.items)).node(),
+        .list, .sequence =>
+          std.debug.panic("unrolling into non-concat not implemented", .{}),
+        else => {},
+      },
+      else => {},
+    }
+    intpr.ctx.logger.InvalidCollector(expr.pos);
+    return intpr.node_gen.poison(pos);
+  } else return (try intpr.node_gen.concat(pos, generated.items)).node();
+}
+
+/// the annotations of a location as static list of record values.
+pub fn locationAnnotationsOf(
+  intpr: *Interpreter,
+  stage: Interpreter.Stage,
+  node : *model.Node,
+  la   : *model.Node.LocationAnnotations,
+) nyarna.Error!?*model.Expression {
+  const pos = node.pos;
+  const poison = try intpr.ctx.createValueExpr(
+    try intpr.ctx.values.poison(pos));
+  const expr = (
+    try intpr.associate(
+      la.location, intpr.ctx.types().location().predef(), stage)
+  ) orelse {
+    if (stage.kind == .intermediate) return null;
+    intpr.ctx.logger.CannotResolveImmediately(la.location.pos);
+    return poison;
+  };
+  if (expr.containsNonStatic(intpr.ctx.logger)) return poison;
+  const value = try intpr.ctx.evaluate(expr);
+  const loc = switch (value.data) {
+    .location => |*l| l,
+    else      => return poison,
+  };
+  const items = loc.annotations.items.items;
+  // the list's inner type is the common type of the annotations.
+  var inner = intpr.ctx.types().system.text;
+  for (items, 0..) |item, i| {
+    const it = item.data.record.t.typedef();
+    inner = if (i == 0) it else try intpr.ctx.types().sup(inner, it);
+  }
+  const t = (try intpr.ctx.types().list(inner)).?;
+  const list = try intpr.ctx.values.list(pos, &t.structural.list);
+  for (items) |item| {
+    item.retain();
+    try list.content.append(intpr.ctx.global(), item);
+  }
+  return try intpr.ctx.createValueExpr(list.value());
+}
+
 pub const Impl = lib.Provider.Wrapper(struct {
   //---------
   // keywords
@@ -791,125 +956,16 @@ pub const Impl = lib.Provider.Wrapper(struct {
     collector: ?*model.Node,
     body     : *model.Value.Ast,
   ) nyarna.Error!*model.Node {
-    const call_level = intpr.call_level;
     lib.reportCaptures(intpr, body, 2);
+    // if the input cannot be interpreted yet, e.g. since it depends on the
+    // parameter of a macro and the keyword is executed while the macro is
+    // defined (in verse content), the keyword waits.
     const expr = (
-      try intpr.tryInterpret(input, .{.kind = .keyword})
-    ) orelse return try intpr.node_gen.poison(pos);
-    if (
-      !switch (expr.expected_type) {
-        .structural => |strct| switch (strct.*) {
-          .concat, .list, .optional, .sequence => true,
-          else => false,
-        },
-        .named => false,
-      }
-    ) {
-      // poison is an error that has been reported already.
-      if (!expr.expected_type.isNamed(.poison)) {
-        intpr.ctx.logger.NotIterable(&.{expr.expected_type.at(expr.pos)});
-      }
-      return try intpr.node_gen.poison(pos);
-    }
-    var value = try intpr.ctx.evaluate(expr);
-    var generated: std.ArrayList(*model.Node) = .empty;
-    try generated.ensureTotalCapacityPrecise(intpr.allocator(),
-      switch (value.data) {
-      .concat   => |*con| con.content.items.len,
-      .list     => |*lst| lst.content.items.len,
-      .seq      => |*seq| seq.content.items.len,
-      .poison   => return try intpr.node_gen.poison(pos),
-      // next two can occur when input has been optional
-      .void     => 0,
-      else      => 1,
-    });
-
-    // the body is a template and the captures are its parameters: references
-    // to them become `MacroArg` nodes when the template is resolved, which
-    // happens once. Each iteration replaces them with the item, the result is
-    // interpreted on its own, so it needs frames of its own.
-    const num_captures = @min(body.capture.len, 2);
-    const mark = try intpr.markSyms();
-    defer intpr.resetSyms(mark);
-    var registered = true;
-    for (body.capture[0..num_captures], 0..) |cap, index| {
-      const container =
-        try intpr.ctx.global().create(model.VariableContainer);
-      container.* = .{.num_values = 0};
-      const sym = try intpr.ctx.global().create(model.Symbol);
-      sym.* = .{
-        .defined_at = cap.pos,
-        .name       = cap.name,
-        .data       = .{.variable = .{
-          // nothing about the item is known before it replaces the reference.
-          .spec        = intpr.ctx.types().every().at(cap.pos),
-          .container   = container,
-          .offset      = 0,
-          .kind        = .given,
-          .macro_param = @intCast(index),
-        }},
-        // the references are in the body, which is stamped like the call.
-        .level = call_level,
-      };
-      if (!try intpr.namespace(cap.ns).tryRegister(intpr, sym)) {
-        registered = false;
-      }
-    }
-    // the error has been logged.
-    if (!registered) return try intpr.node_gen.poison(pos);
-
-    const template = try intpr.node_gen.copy(body.root);
-    try Resolver.init(intpr, .{.kind = .intermediate}).resolve(template);
-
-    var copier = intpr.node_gen;
-    copier.fresh_frames = true;
-    copier.level = call_level + 1;
-    var items: [2]*model.Node = undefined;
-    var item_values: [2]*model.Value = undefined;
-    const names = try intpr.ctx.global().alloc([]const u8, num_captures);
-    for (names, body.capture[0..num_captures]) |*name, cap| name.* = cap.name;
-
-    var iter = model.Iterator.init(&value);
-    var i: i64 = 0; while (iter.next()) |val| : (i += 1) {
-      if (num_captures > 0) {
-        items[0] = try intpr.genValueNode(val);
-        item_values[0] = val;
-      }
-      if (num_captures > 1) {
-        const int_val = try intpr.ctx.intValue(value.origin,
-          &intpr.ctx.types().system.integer.named.data.numeric, i);
-        items[1] = try intpr.genValueNode(int_val.value());
-        item_values[1] = int_val.value();
-      }
-      var subst = model.NodeGenerator.Substitution{
-        .nodes = items[0..num_captures],
-      };
-      copier.substitution = &subst;
-      // the content is interpreted later, not by this keyword. The node makes
-      // the iteration appear in the call chain of errors in the content.
-      generated.appendAssumeCapacity((try intpr.node_gen.unrolled(
-        pos, try copier.copy(template), names,
-        try intpr.ctx.global().dupe(*model.Value, item_values[0..num_captures]),
-      )).node());
-    }
-
-    if (collector) |cnode| {
-      const cexpr = try intpr.interpret(cnode);
-      const cvalue = try intpr.ctx.evaluate(cexpr);
-      switch (cvalue.data) {
-        .poison    => return intpr.node_gen.poison(pos),
-        .prototype => |pv| switch (pv.pt) {
-          .concat =>
-            return (try intpr.node_gen.concat(pos, generated.items)).node(),
-          .list, .sequence =>
-            std.debug.panic("unrolling into non-concat not implemented", .{}),
-          else => {},
-        },
-        else => {},
-      }
-      intpr.ctx.logger.InvalidCollector(expr.pos);
-      return intpr.node_gen.poison(pos);
-    } else return (try intpr.node_gen.concat(pos, generated.items)).node();
+      try intpr.tryInterpret(input, .{.kind = .intermediate})
+    ) orelse return (
+      try intpr.node_gen.unroll(pos, input, collector, body)
+    ).node();
+    return try unrollWith(intpr, pos, intpr.call_level, expr, collector, body);
   }
 
   pub fn @"var"(
@@ -1757,24 +1813,14 @@ pub const Impl = lib.Provider.Wrapper(struct {
   pub fn @"Location::annotations"(
     intpr: *Interpreter,
     pos  : model.Position,
-    this : *model.Value.Location,
+    this : *model.Node,
   ) nyarna.Error!*model.Node {
-    const items = this.annotations.items.items;
-    // the list's inner type is the common type of the annotations.
-    var inner = intpr.ctx.types().system.text;
-    for (items, 0..) |item, i| {
-      const it = item.data.record.t.typedef();
-      inner = if (i == 0) it else (
-        try intpr.ctx.types().sup(inner, it)
-      );
-    }
-    const t = (try intpr.ctx.types().list(inner)).?;
-    const list = try intpr.ctx.values.list(pos, &t.structural.list);
-    for (items) |item| {
-      item.retain();
-      try list.content.append(intpr.ctx.global(), item);
-    }
-    return try intpr.genValueNode(list.value());
+    const node = (
+      try intpr.node_gen.locationAnnotations(pos, this)
+    ).node();
+    return if (
+      try intpr.tryInterpret(node, .{.kind = .intermediate})
+    ) |expr| try intpr.node_gen.expression(expr) else node;
   }
 
   pub fn @"Location::type"(

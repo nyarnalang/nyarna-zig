@@ -1,0 +1,22 @@
+=== The annotation record may be defined after the annotation lookup
+--- input
+\import(meta)
+
+\declare:
+  t = \typeOf(\annotation(\R, a, \Ann))
+  R = \Record[a: \Text {\Ann(x)}]
+  Ann = \Record[name: \Text]
+\end(declare)
+\declare:
+  f = \func[o: \Optional(\Ann)]:
+    \if(\o):|\v|
+      \v::name
+    \end(if)
+  \end(func)
+\end(declare)
+\f(\annotation(\R, a, \Ann))
+--- output
+
+
+x
+--- end-marker

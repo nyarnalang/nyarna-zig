@@ -555,6 +555,33 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
       ret.resolved = nop.resolved;
       return ret.node();
     },
+    .type_of => |*to| (
+      try self.typeOf(node.pos, try self.copy(to.expr))
+    ).node(),
+    .params => |*pa| (
+      try self.paramsOf(
+        node.pos, try self.copy(pa.callable), try self.copy(pa.include),
+        try self.copy(pa.exclude))
+    ).node(),
+    .annotate => |*an| (
+      try self.annotate(
+        node.pos, try self.copy(an.callable), try self.copy(an.annotations))
+    ).node(),
+    .location_annotations => |*la| (
+      try self.locationAnnotations(node.pos, try self.copy(la.location))
+    ).node(),
+    .unroll => |*un| (
+      try self.unroll(
+        node.pos, try self.copy(un.input),
+        if (un.collector) |c| try self.copy(c) else null,
+        try self.ctx.values.ast(try self.copy(un.body.root), null, &.{},
+          try self.copyVarDefs(un.body.capture)))
+    ).node(),
+    .annotation_of => |*ao| (
+      try self.annotationOf(
+        node.pos, try self.copy(ao.subject), try self.copy(ao.name),
+        try self.copy(ao.@"type"))
+    ).node(),
     .relations => |*rel| {
       const items =
         try self.allocator.alloc(Node.Relations.Item, rel.items.len);
@@ -938,6 +965,80 @@ pub fn intrinsicOp(
     .exp      = exp,
     .rounding = rounding,
   }})).data.intrinsic_op;
+}
+
+pub fn typeOf(
+  self: Self,
+  pos : Position,
+  expr: *Node,
+) !*Node.TypeOf {
+  return &(try self.newNode(pos, .{.type_of = .{
+    .expr = expr,
+  }})).data.type_of;
+}
+
+pub fn paramsOf(
+  self    : Self,
+  pos     : Position,
+  callable: *Node,
+  include : *Node,
+  exclude : *Node,
+) !*Node.Params {
+  return &(try self.newNode(pos, .{.params = .{
+    .callable = callable,
+    .include  = include,
+    .exclude  = exclude,
+  }})).data.params;
+}
+
+pub fn annotate(
+  self       : Self,
+  pos        : Position,
+  callable   : *Node,
+  annotations: *Node,
+) !*Node.Annotate {
+  return &(try self.newNode(pos, .{.annotate = .{
+    .callable    = callable,
+    .annotations = annotations,
+  }})).data.annotate;
+}
+
+pub fn locationAnnotations(
+  self : Self,
+  pos  : Position,
+  loc  : *Node,
+) !*Node.LocationAnnotations {
+  return &(try self.newNode(pos, .{.location_annotations = .{
+    .location = loc,
+  }})).data.location_annotations;
+}
+
+pub fn unroll(
+  self     : Self,
+  pos      : Position,
+  input    : *Node,
+  collector: ?*Node,
+  body     : *Value.Ast,
+) !*Node.Unroll {
+  return &(try self.newNode(pos, .{.unroll = .{
+    .input     = input,
+    .collector = collector,
+    .body      = body,
+  }})).data.unroll;
+}
+
+pub fn annotationOf(
+  self    : Self,
+  pos     : Position,
+  subject : *Node,
+  name    : *Node,
+  @"type" : *Node,
+) !*Node.AnnotationOf {
+  return &(try self.newNode(pos, .{.annotation_of = .{
+    .subject = subject,
+    .name    = name,
+    .@"type" = @"type",
+  }})).data.annotation_of;
 }
 
 pub fn relations(

@@ -254,11 +254,14 @@ pub const Command = struct {
     return null;
   }
 
-  pub fn choseAstNodeParam(self: *Command) bool {
+  /// whether the block that starts is the body of a construct that owns a
+  /// frame. Such a block is parsed without `fullast`, even in a template, so
+  /// that its variables are established when the template is defined.
+  pub fn choseFrameRootParam(self: *Command) bool {
     return switch (self.cur_cursor) {
       .mapped => |cursor|
         if (self.mapper().paramType(cursor)) |t| (
-          Types.containsAst(t)
+          Types.containsFrameRoot(t)
         ) else false,
       else => false,
     };

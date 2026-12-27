@@ -580,6 +580,43 @@ const AstEmitter = struct {
         }
         try lvl.pop();
       },
+      .type_of => |to| {
+        const lvl = try self.push("TYPEOF");
+        try self.process(to.expr);
+        try lvl.pop();
+      },
+      .params => |pa| {
+        const lvl = try self.push("PARAMS");
+        try self.process(pa.callable);
+        try self.process(pa.include);
+        try self.process(pa.exclude);
+        try lvl.pop();
+      },
+      .annotate => |an| {
+        const lvl = try self.push("ANNOTATE");
+        try self.process(an.callable);
+        try self.process(an.annotations);
+        try lvl.pop();
+      },
+      .location_annotations => |la| {
+        const lvl = try self.push("LOCATIONANNOTATIONS");
+        try self.process(la.location);
+        try lvl.pop();
+      },
+      .unroll => |un| {
+        const lvl = try self.push("UNROLL");
+        try self.process(un.input);
+        if (un.collector) |c| try self.process(c);
+        try self.process(un.body.root);
+        try lvl.pop();
+      },
+      .annotation_of => |ao| {
+        const lvl = try self.push("ANNOTATIONOF");
+        try self.process(ao.subject);
+        try self.process(ao.name);
+        try self.process(ao.@"type");
+        try lvl.pop();
+      },
       .relations => |rel| {
         const lvl = try self.push("RELATIONS");
         for (rel.items) |item| {

@@ -1748,6 +1748,21 @@ pub fn descend(t: model.Type, index: usize) model.Type {
 
 /// returns true if the given type is .ast, .frame_root or an Optional or List
 /// containing such an inner type.
+/// whether the type is or contains `FrameRoot`, which is the type of the body of
+/// constructs that own a frame (`func`, `for`, `match`, `matcher`).
+pub fn containsFrameRoot(t: model.Type) bool {
+  return switch (t) {
+    .named => |named| named.data == .frame_root,
+    .structural => |struc| switch (struc.*) {
+      .list     => |*lst| return containsFrameRoot(lst.inner),
+      .optional => |*opt| return containsFrameRoot(opt.inner),
+      .hashmap  => |*map|
+        return containsFrameRoot(map.key) or containsFrameRoot(map.value),
+      else => false,
+    },
+  };
+}
+
 pub fn containsAst(t: model.Type) bool {
   return switch (t) {
     .named => |named| named.data == .ast or named.data == .frame_root,

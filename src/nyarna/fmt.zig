@@ -414,6 +414,27 @@ pub fn IndentingFormatter(comptime T: type) type {
           if (nop.exp)      |e| try lvl.child("exp", e);
           if (nop.rounding) |r| try lvl.child("rounding", r);
         },
+        .type_of => |to| try lvl.child(null, to.expr),
+        .params => |pa| {
+          try lvl.child("callable", pa.callable);
+          try lvl.child("include", pa.include);
+          try lvl.child("exclude", pa.exclude);
+        },
+        .annotate => |an| {
+          try lvl.child("callable", an.callable);
+          try lvl.child("annotations", an.annotations);
+        },
+        .location_annotations => |la| try lvl.child(null, la.location),
+        .unroll => |un| {
+          try lvl.child("input", un.input);
+          if (un.collector) |c| try lvl.child("collector", c);
+          try lvl.child("body", un.body.root);
+        },
+        .annotation_of => |ao| {
+          try lvl.child("subject", ao.subject);
+          try lvl.child("name", ao.name);
+          try lvl.child("type", ao.@"type");
+        },
         .output => |o| {
           try lvl.child("name", o.name);
           if (o.schema) |s| try lvl.child("schema", s);

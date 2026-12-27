@@ -1002,7 +1002,7 @@ fn startInlineLocations(self: *@This(), cur: model.TokenAt) !void {
     }
   }
   try self.pushLevel(
-    if (self.curLevel().command.choseAstNodeParam()) false
+    if (self.curLevel().command.choseFrameRootParam()) false
     else self.curLevel().fullast);
   const parent = &self.levels.items[self.levels.items.len - 2];
   const lvl = self.curLevel();
@@ -1040,7 +1040,7 @@ fn procAfterFlowList(self: *@This(), cur: model.TokenAt) !bool {
     if (lvl.command.checkAutoSwallow()) |swallow_depth| {
       self.lexer.implicitSwallowOccurred();
       try self.pushLevel(if (
-        lvl.command.choseAstNodeParam()
+        lvl.command.choseFrameRootParam()
       ) false else lvl.fullast);
       // pushing may have moved the levels, so `lvl` must not be used anymore.
       const parent = &self.levels.items[self.levels.items.len - 2];
@@ -1999,7 +1999,7 @@ fn finishBlockHeader(
           self.source().at(start), self.block_header.config != null, true);
       } else {
         const cfg = parent.command.mapper().spyPrimary();
-        try self.pushLevel(if (cfg.ast_node) false else parent.fullast);
+        try self.pushLevel(if (cfg.frame_root) false else parent.fullast);
         if (cfg.config) |c| {
           try self.applyBlockConfig(self.source().at(start), c);
         }
@@ -2036,7 +2036,7 @@ fn finishBlockHeader(
   // initialize level with fullast according to chosen param type.
   // may be overridden by block config.
   try self.pushLevel(
-    if (parent.command.choseAstNodeParam()) false else parent.fullast);
+    if (parent.command.choseFrameRootParam()) false else parent.fullast);
   // pushing may have moved the levels, so `parent` must not be used anymore.
   const pushed_parent = &self.levels.items[self.levels.items.len - 2];
   if (self.block_header.config) |c| {

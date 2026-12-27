@@ -668,5 +668,5 @@ declare(Location) {
   name = builtin(Identifier)[this: Location]
   type = builtin(Type)[this: Location]
   # returns the annotations of the location as a static list of record values.
-  annotations = keyword[this: Location]
+  annotations = keyword[this: Ast]
 }

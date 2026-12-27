@@ -44,8 +44,12 @@ pub const ProtoArgFlag = enum {
 };
 
 pub const PrimarySpec = struct {
-  config  : ?*const model.BlockConfig,
-  ast_node: bool,
+  config    : ?*const model.BlockConfig,
+  /// whether the primary parameter is the body of a construct that owns a
+  /// frame (type `FrameRoot`). Such a block is not `fullast`, even in a
+  /// template; blocks for other `Ast` parameters take over `fullast` from the
+  /// level they are in.
+  frame_root: bool,
 };
 
 mapFn: *const fn(
@@ -71,7 +75,7 @@ subject_pos: model.Position,
 
 pub fn spyPrimary(self: *Self) PrimarySpec {
   return if (self.spyFn) |spy| spy(self) else .{
-    .config = null, .ast_node = false,
+    .config = null, .frame_root = false,
   };
 }
 
@@ -201,9 +205,9 @@ pub const ToSignature = struct {
       const param = &self.signature.parameters[index];
       return .{
         .config   = if (param.config) |*cfg| cfg else null,
-        .ast_node = Types.containsAst(param.spec.t),
+        .frame_root = Types.containsFrameRoot(param.spec.t),
       };
-    } else return .{.config = null, .ast_node = false};
+    } else return .{.config = null, .frame_root = false};
   }
 
   fn map(

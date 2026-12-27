@@ -1280,6 +1280,27 @@ pub fn resolve(
       }
     },
     .matcher => |mtr| try self.resolve(mtr.body.node()),
+    .type_of => |to| try self.resolveScoped(to.expr),
+    .params => |pa| {
+      try self.resolveScoped(pa.callable);
+      try self.resolveScoped(pa.include);
+      try self.resolveScoped(pa.exclude);
+    },
+    .annotate => |an| {
+      try self.resolveScoped(an.callable);
+      try self.resolveScoped(an.annotations);
+    },
+    .location_annotations => |la| try self.resolveScoped(la.location),
+    .unroll => |un| {
+      try self.resolveScoped(un.input);
+      if (un.collector) |c| try self.resolveScoped(c);
+      try self.resolveAst(un.body);
+    },
+    .annotation_of => |ao| {
+      try self.resolveScoped(ao.subject);
+      try self.resolveScoped(ao.name);
+      try self.resolveScoped(ao.@"type");
+    },
     .intrinsic_op => |nop| {
       for (nop.operands) |op| try self.resolveScoped(op);
       for ([_]?*model.Node{nop.exp, nop.rounding}) |item| {

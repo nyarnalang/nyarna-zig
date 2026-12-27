@@ -417,6 +417,78 @@ pub const IntrinsicOp = struct {
   }
 };
 
+/// `\typeOf(expr)`: the type of `expr` as a value of type `Type`. The
+/// expression is not evaluated. The node stays in macro templates until the
+/// expression can be typed, i.e. the macro has been expanded.
+pub const TypeOf = struct {
+  expr: *Node,
+
+  pub fn node(self: *@This()) *Node {
+    return Node.parent(self);
+  }
+};
+
+/// `\params(callable, include=…, exclude=…)`: the parameters of a callable as
+/// static list of `Location`s. Waits like `TypeOf` until the callable is known.
+pub const Params = struct {
+  callable: *Node,
+  /// varargs nodes, see `NodeGenerator.toVarargsItemList`.
+  include : *Node,
+  exclude : *Node,
+
+  pub fn node(self: *@This()) *Node {
+    return Node.parent(self);
+  }
+};
+
+/// `\annotate(callable, param=annotations, …)`. Waits like `Params`.
+pub const Annotate = struct {
+  callable   : *Node,
+  /// a varmap node, the argument of the `{varmap}` parameter.
+  annotations: *Node,
+
+  pub fn node(self: *@This()) *Node {
+    return Node.parent(self);
+  }
+};
+
+/// `\Location::annotations(location)`, the annotations as static list.
+pub const LocationAnnotations = struct {
+  location: *Node,
+
+  pub fn node(self: *@This()) *Node {
+    return Node.parent(self);
+  }
+};
+
+/// `\unroll(input, collector=…)`, if its input cannot be interpreted when the
+/// keyword is called, e.g. in verse content of a macro, which is not executed
+/// later. The keyword is executed as soon as the input can be interpreted.
+pub const Unroll = struct {
+  input    : *Node,
+  collector: ?*Node,
+  /// the template, with the capture variables.
+  body     : *Value.Ast,
+
+  pub fn node(self: *@This()) *Node {
+    return Node.parent(self);
+  }
+};
+
+/// `\annotation(subject, name, type)`: the annotation of the given record type
+/// on the given parameter of the given callable, as static value of type
+/// `Optional(type)`. Like `TypeOf`, it waits until its operands can be
+/// interpreted.
+pub const AnnotationOf = struct {
+  subject: *Node,
+  name   : *Node,
+  @"type": *Node,
+
+  pub fn node(self: *@This()) *Node {
+    return Node.parent(self);
+  }
+};
+
 pub const Output = struct {
   name  : *Node,
   schema: ?*Node,
@@ -830,6 +902,12 @@ pub const Data = union(enum) {
   @"if"            : If,
   import           : Import,
   intrinsic_op     : IntrinsicOp,
+  type_of          : TypeOf,
+  params           : Params,
+  annotate         : Annotate,
+  location_annotations: LocationAnnotations,
+  unroll           : Unroll,
+  annotation_of    : AnnotationOf,
   list_literal     : ListLiteral,
   literal          : Literal,
   location         : Location,
@@ -905,6 +983,29 @@ pub fn containsArgument(node: *Node, level: u16) bool {
         if (containsArgument(operand, level)) return true;
       }
     },
+    .type_of => |*to| if (containsArgument(to.expr, level)) return true,
+    .params => |*pa| {
+      for ([_]*Node{pa.callable, pa.include, pa.exclude}) |operand| {
+        if (containsArgument(operand, level)) return true;
+      }
+    },
+    .annotate => |*an| {
+      for ([_]*Node{an.callable, an.annotations}) |operand| {
+        if (containsArgument(operand, level)) return true;
+      }
+    },
+    .location_annotations => |*la| {
+      if (containsArgument(la.location, level)) return true;
+    },
+    .unroll => |*un| {
+      if (containsArgument(un.input, level)) return true;
+      if (un.collector) |c| if (containsArgument(c, level)) return true;
+    },
+    .annotation_of => |*ao| {
+      for ([_]*Node{ao.subject, ao.name, ao.@"type"}) |operand| {
+        if (containsArgument(operand, level)) return true;
+      }
+    },
     .list_literal => |*ll| {
       for (ll.items) |item| if (containsArgument(item, level)) return true;
     },
@@ -963,6 +1064,12 @@ fn parent(it: anytype) *Node {
     If               => @alignCast(@fieldParentPtr("if", it)),
     Import           => @alignCast(@fieldParentPtr("import", it)),
     IntrinsicOp      => @alignCast(@fieldParentPtr("intrinsic_op", it)),
+    TypeOf           => @alignCast(@fieldParentPtr("type_of", it)),
+    Params           => @alignCast(@fieldParentPtr("params", it)),
+    Annotate         => @alignCast(@fieldParentPtr("annotate", it)),
+    LocationAnnotations => @alignCast(@fieldParentPtr("location_annotations", it)),
+    Unroll           => @alignCast(@fieldParentPtr("unroll", it)),
+    AnnotationOf     => @alignCast(@fieldParentPtr("annotation_of", it)),
     Literal          => @alignCast(@fieldParentPtr("literal", it)),
     Location         => @alignCast(@fieldParentPtr("location", it)),
     Map              => @alignCast(@fieldParentPtr("map", it)),

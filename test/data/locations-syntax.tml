@@ -43,9 +43,13 @@
     -LOC
     +LOC
       =LIT text "baked"
-      +TYPE List
-        =TYPE textual .std.system.Text
-      -TYPE
+      +RCALL
+        =SYMREF .std.system.List
+        >ARG Inner
+        +AST
+          =SYMREF .std.system.Text
+        -AST
+      -RCALL
       =FLAGS {varargs}
     -LOC
     +LOC
@@ -53,13 +57,21 @@
       =TYPE <none>
       =FLAGS {primary}
       +DEFAULT
-        +BRANCHES
-          =ENUM Bool "true"
-          >BRANCH 0
-          =TEXT Literal "wirbl"
-          >BRANCH 1
-          =TEXT Literal "warbl"
-        -BRANCHES
+        +RCALL
+          =SYMREF .std.system.if
+          >ARG condition
+          +AST
+            =LIT text "true"
+          -AST
+          >ARG then
+          +AST
+            =LIT text "warbl"
+          -AST
+          >ARG else
+          +AST
+            =LIT text "wirbl"
+          -AST
+        -RCALL
       -DEFAULT
     -LOC
     +LOC

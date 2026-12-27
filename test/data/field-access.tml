@@ -20,22 +20,42 @@
     >ARG public
     +AST
       +DEF Data
-        +TYPE record
-          +PARAM a
-            =TYPE textual .std.system.Text
-          -PARAM
-          +PARAM b
-            =TYPE textual .std.system.Text
-          -PARAM
-        -TYPE
+        +RCALL
+          =SYMREF .std.system.Record
+          >ARG embed
+          +AST
+            +VARARGS
+            -VARARGS
+          -AST
+          >ARG abstract
+          =VOID
+          >ARG fields
+          +AST
+            +LOC
+              =LIT text "a"
+              =SYMREF .std.system.Text
+            -LOC
+            +LOC
+              =LIT text "b"
+              =SYMREF .std.system.Text
+            -LOC
+          -AST
+        -RCALL
       -DEF
       +DEF foo
-        +FUNC
-          +LOC
-            =TEXT Literal "data"
-            =SYMREF [0]Data
-          -LOC
-          +BODY
+        +RCALL
+          =SYMREF .std.system.func
+          >ARG return
+          =VOID
+          >ARG params
+          +AST
+            +LOC
+              =LIT text "data"
+              =SYMREF [0]Data
+            -LOC
+          -AST
+          >ARG body
+          +AST
             =LIT text "("
             +ACCESS
               >SUBJECT
@@ -51,8 +71,8 @@
               =LIT text "b"
             -ACCESS
             =LIT text ")"
-          -BODY
-        -FUNC
+          -AST
+        -RCALL
       -DEF
     -AST
     >ARG private

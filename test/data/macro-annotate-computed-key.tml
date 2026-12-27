@@ -1,0 +1,41 @@
+=== The parameter that annotate annotates can be given as a block name expression
+--- input
+\import(meta)
+
+\declare:
+  Ann = \Record[name: \Text]
+  S = \Record[c: \Text; d: \Text]
+  mark = \macro[T: \Ast; n: \Ast]:
+    \verse:
+      annotate(T) :(n) {
+        Ann("marked")
+      }
+    \end(verse)
+  \end(macro)
+  mark2 = \macro[T: \Ast; n: \Ast]:
+    \annotate(\T):
+    :(\n):
+      \Ann(marked2)
+    \end(annotate)
+  \end(macro)
+  names = \macro[e: \Ast]:
+    \verse:
+      unroll(params(typeOf(e))) |p| {
+        p.name() & ":"
+        unroll(Location.annotations(p)) |a| {
+          a.name
+        }
+        ","
+      }
+    \end(verse)
+  \end(macro)
+\end(declare)
+\mark(\S, c)
+\mark2(\S, d)
+\names(\S(1, 2))
+--- output
+
+
+
+c:marked,d:marked2,
+--- end-marker

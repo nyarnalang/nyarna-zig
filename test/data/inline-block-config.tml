@@ -48,13 +48,19 @@
     >ARG content
     +AST
       =LIT text "\\this is not a command "
-      +BRANCHES
-        =ENUM Bool "true"
-        >BRANCH 0
+      +RCALL
+        =SYMREF .std.system.if
+        >ARG condition
+        +AST
+          =LIT text "true"
+        -AST
+        >ARG then
+        +AST
+          =LIT text "but this is"
+        -AST
+        >ARG else
         =VOID
-        >BRANCH 1
-        =TEXT Literal "but this is"
-      -BRANCHES
+      -RCALL
     -AST
   -RCALL
 -PARA

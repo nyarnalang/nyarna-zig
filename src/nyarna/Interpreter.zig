@@ -4953,6 +4953,14 @@ pub fn tryInterpret(
         .ok => null,
       }
     ) else self.tryInterpretIntrinsicOp(no, stage, null),
+    .type_of           => |*to| self.tryInterpretTypeOf(input, to, stage),
+    .params            => |*pa| lib.meta.paramsOf(self, stage, input, pa),
+    .unroll            => |*un| self.tryInterpretUnroll(input, un, stage),
+    .annotate          => |*an| lib.meta.annotateOf(self, stage, input, an),
+    .location_annotations => |*la| (
+      lib.system.locationAnnotationsOf(self, stage, input, la)
+    ),
+    .annotation_of     => |*ao| self.tryInterpretAnnotationOf(input, ao, stage),
     .output            => |*ou| self.tryInterpretOutput(ou, stage),
     // relations are processed by \declare and never yield anything.
     .relations         => try self.ctx.createValueExpr(
@@ -5030,6 +5038,122 @@ pub fn tryInterpret(
       return expr;
     },
   };
+}
+
+fn poisonExpr(
+  self: *Interpreter,
+  pos : model.Position,
+) !*model.Expression {
+  return try self.ctx.createValueExpr(try self.ctx.values.poison(pos));
+}
+
+/// an `\unroll` that has been postponed since its input could not be
+/// interpreted when the keyword was called. The node is replaced by the
+/// generated content.
+fn tryInterpretUnroll(
+  self : *Interpreter,
+  input: *model.Node,
+  un   : *model.Node.Unroll,
+  stage: Stage,
+) nyarna.Error!?*model.Expression {
+  const expr = (
+    try self.tryInterpret(un.input, stage)
+  ) orelse {
+    if (stage.kind == .intermediate) return null;
+    self.ctx.logger.CannotResolveImmediately(un.input.pos);
+    input.data = .poison;
+    return try self.poisonExpr(input.pos);
+  };
+  const generated = try lib.system.unrollWith(
+    self, input.pos, input.level, expr, un.collector, un.body);
+  input.data = generated.data;
+  return try self.tryInterpret(input, stage);
+}
+
+/// `\typeOf`: the type of the expression as value. Until the type is known, the
+/// node waits (it may be in a macro template that has not been expanded).
+fn tryInterpretTypeOf(
+  self : *Interpreter,
+  input: *model.Node,
+  to   : *model.Node.TypeOf,
+  stage: Stage,
+) nyarna.Error!?*model.Expression {
+  const t = (
+    try self.probeType(to.expr, stage, false)
+  ) orelse {
+    if (stage.kind == .final or stage.kind == .keyword) {
+      self.ctx.logger.CannotResolveImmediately(to.expr.pos);
+      return try self.poisonExpr(input.pos);
+    }
+    return null;
+  };
+  if (t.isNamed(.poison)) return try self.poisonExpr(input.pos);
+  // a literal is text as far as the user is concerned.
+  const res = try self.ctx.types().withoutLiteral(t);
+  return try self.ctx.createValueExpr(
+    (try self.ctx.values.@"type"(input.pos, res)).value());
+}
+
+/// `\annotation`: see `Node.AnnotationOf`.
+fn tryInterpretAnnotationOf(
+  self : *Interpreter,
+  input: *model.Node,
+  ao   : *model.Node.AnnotationOf,
+  stage: Stage,
+) nyarna.Error!?*model.Expression {
+  const text_type = self.ctx.types().system.text;
+  const subject = (try self.tryInterpret(ao.subject, stage)) orelse null;
+  const name_expr = try self.associate(ao.name, text_type.predef(), stage);
+  const type_expr = try self.associate(
+    ao.@"type", self.ctx.types().@"type"().predef(), stage);
+  if (subject == null or name_expr == null or type_expr == null) {
+    if (stage.kind == .final or stage.kind == .keyword) {
+      self.ctx.logger.CannotResolveImmediately(input.pos);
+      return try self.poisonExpr(input.pos);
+    }
+    return null;
+  }
+  inline for (.{subject.?, name_expr.?, type_expr.?}) |expr| {
+    if (expr.containsNonStatic(self.ctx.logger)) {
+      return try self.poisonExpr(input.pos);
+    }
+  }
+  const value = try self.ctx.evaluate(subject.?);
+  const vt = try self.ctx.types().valueType(value);
+  if (vt.isNamed(.poison)) return try self.poisonExpr(input.pos);
+  if (!vt.isStruc(.callable)) {
+    self.ctx.logger.HasNoParameters(&.{vt.at(input.pos)});
+    return try self.poisonExpr(input.pos);
+  }
+  const pname = switch ((try self.ctx.evaluate(name_expr.?)).data) {
+    .text => |*txt| txt.content,
+    else  => return try self.poisonExpr(input.pos),
+  };
+  const rec = switch ((try self.ctx.evaluate(type_expr.?)).data) {
+    .@"type" => |tv| switch (tv.t) {
+      .named => |named| switch (named.data) {
+        .record => |*r| r,
+        else => null,
+      },
+      else => null,
+    },
+    else => return try self.poisonExpr(input.pos),
+  } orelse {
+    self.ctx.logger.AnnotationNotARecord(ao.@"type".pos);
+    return try self.poisonExpr(input.pos);
+  };
+  const loc = for (vt.structural.callable.locations) |loc| {
+    if (std.mem.eql(u8, loc.data.location.name.content, pname)) break loc;
+  } else {
+    self.ctx.logger.AnnotateNoParameters(ao.name.pos);
+    return try self.poisonExpr(input.pos);
+  };
+  const res_type = (try self.ctx.types().optional(rec.typedef())).?;
+  const res = if (loc.data.location.annotations.find(rec)) |ann| blk: {
+    ann.retain();
+    break :blk ann;
+  } else try self.ctx.values.void(input.pos);
+  return try self.ctx.createValueExprWithType(res, res_type);
 }
 
 /// the calculated result of a \mult or \div.
@@ -5998,6 +6122,35 @@ fn tryResolveIfCond(
         return .success;
       },
       .poison => {
+        // the capture variable is still established, with poison as type, so
+        // that references to it in the body don't cause follow-up errors.
+        lib.reportCaptures(self, ifn.then, 1);
+        if (ifn.then.capture.len > 0) {
+          const container =
+            try self.ctx.global().create(model.VariableContainer);
+          container.* = .{.num_values = 1};
+          const cap = ifn.then.capture[0];
+          const sym = try self.ctx.global().create(model.Symbol);
+          sym.* = .{
+            .defined_at = cap.pos,
+            .name       = cap.name,
+            .data       = .{.variable = .{
+              .spec       = self.ctx.types().poison().at(cap.pos),
+              .container  = container,
+              .offset     = 0,
+              .kind       = .given,
+              .template_dependent = ifn.depends_on_arg,
+            }},
+            .parent_type = null,
+            .level = ifn.then.root.level,
+          };
+          const mark = try self.markSyms();
+          defer self.resetSyms(mark);
+          if (try self.namespace(cap.ns).tryRegister(self, sym)) {
+            try Resolver.init(self, .{.kind = .intermediate}).resolve(
+              ifn.then.root);
+          }
+        }
         ifn.variable_state = .none;
         return .poison;
       },
@@ -6037,7 +6190,8 @@ pub fn probeType(
       return expr.expected_type;
     } else return null,
     .assign, .builtingen, .builtin_type, .@"for", .funcgen, .highlighter,
-    .import, .matcher, .root_def, .vt_setter =>
+    .import, .matcher, .root_def, .vt_setter, .type_of, .annotation_of, .params, .unroll, .annotate,
+    .location_annotations =>
       if (try self.tryInterpret(node, stage)) |expr| {
         node.data = .{.expression = expr};
         return expr.expected_type;
@@ -6617,7 +6771,8 @@ pub fn interpretWithTargetScalar(
   switch (input.data) {
     .assign, .backend, .builtingen, .builtin_type, .capture, .definition,
     .funcgen, .import, .location, .map, .match, .matcher, .intrinsic_op,
-    .output, .relations,
+    .type_of, .annotation_of, .params, .unroll, .annotate,
+    .location_annotations, .output, .relations,
     .macro_arg, .unrolled, .resolved_access, .resolved_symref, .resolved_call,
     .gen_concat, .gen_enum, .gen_intersection,
     .gen_list, .gen_map, .gen_dimension, .gen_numeric, .gen_optional,

@@ -36,9 +36,13 @@
     -LOC
     +LOC
       =LIT text "baked"
-      +TYPE List
-        =TYPE textual .std.system.Text
-      -TYPE
+      +RCALL
+        =SYMREF .std.system.List
+        >ARG Inner
+        +AST
+          =SYMREF .std.system.Text
+        -AST
+      -RCALL
       =FLAGS {varargs}
     -LOC
     +LOC
