@@ -50,6 +50,8 @@ pub const Kind = enum {
   string,
   dot, comma, lparen, rparen, lbracket, rbracket, lbrace, rbrace,
   amp, ampamp, pipepipe, assign, colon, colon_assign, semicolon, pipe, qmark, bang, caret,
+  /// `~` in front of the `{` of a sorter block.
+  tilde,
   plus, minus, star, slash, dslash,
   eqeq, neq, lt, gt, lte, gte,
   /// an unescaped newline, followed by `blank_lines` blank lines. Covers
@@ -433,6 +435,7 @@ pub fn next(self: *VerseLexer, expect: Expect) Token {
     '|' => self.pair(&tok, .pipe, '|', .pipepipe),
     '?' => self.single(&tok, .qmark),
     '^' => self.single(&tok, .caret),
+    '~' => self.single(&tok, .tilde),
     '+' => self.single(&tok, .plus),
     '*' => self.single(&tok, .star),
     '=' => self.pair(&tok, .assign, '=', .eqeq),

@@ -1,0 +1,45 @@
+=== Sorter block parameters declared in verse
+--- input:vl
+\verse:>
+  library()
+  declare {
+    Row = Record[t: Text {primary}]
+    Head = Record[t: Text {primary}]
+    Table = Record[rows: Concat(Row), {primary}:~; head: Optional(Head), {sortable}]
+  }
+--- input:Doc
+\standalone(schema=\import(Schema))
+\import(vl)
+
+\SchemaDef(root=\Table):
+\end(SchemaDef)
+--- input
+\standalone(schema=\import(Doc))
+\import(vl)
+
+\verse:
+  Table {
+    Row("a")
+    Head("h")
+    Row("b")
+  }
+\end(verse)
+--- document
++RECORD Table
+  >FIELD rows
+  +CONCAT Concat<Row>
+    +RECORD Row
+      >FIELD t
+      =TEXT Text "a"
+    -RECORD
+    +RECORD Row
+      >FIELD t
+      =TEXT Text "b"
+    -RECORD
+  -CONCAT
+  >FIELD head
+  +RECORD Head
+    >FIELD t
+    =TEXT Text "h"
+  -RECORD
+-RECORD

@@ -111,6 +111,17 @@ pub const ToSignature = struct {
   ns       : u15,
   /// used for arguments captured by varmap parameter
   last_key: *model.Node = undefined,
+  /// the items of the sorter block argument, if given.
+  sorter    : ?[]*model.Node = null,
+  sorter_pos: model.Position = undefined,
+
+  /// whether a sorter block can assign expressions to the parameter.
+  fn isPotential(self: *const @This(), index: usize) bool {
+    const param = &self.signature.parameters[index];
+    const primary = if (self.signature.primary) |pi| pi == index else false;
+    return (param.sortable or primary) and param.capture != .mut and
+      Types.SigBuilder.sortBase(param.spec.t) != null;
+  }
 
   pub fn init(
     intpr  : *Interpreter,
@@ -238,6 +249,18 @@ pub const ToSignature = struct {
           };
         }
         self.intpr.ctx.logger.UnknownParameter(pos, name);
+        return null;
+      },
+      .sorter => {
+        self.cur_pos = null;
+        for (self.signature.parameters, 0..) |_, i| {
+          if (self.isPotential(i)) return Cursor{
+            .param  = .{.kind = .sorter},
+            .config = false,
+            .direct = false,
+          };
+        }
+        self.intpr.ctx.logger.NoSortableParameters(pos);
         return null;
       },
       .primary => {
@@ -397,6 +420,16 @@ pub const ToSignature = struct {
     content: *model.Node,
   ) nyarna.Error!void {
     const self: *@This() = @fieldParentPtr("mapper", mapper);
+    if (at.param == .kind) {
+      // a sorter block: its items are assigned to parameters when their types
+      // are known.
+      self.sorter_pos = content.pos;
+      self.sorter = switch (content.data) {
+        .concat => |*con| con.items,
+        else => unreachable,
+      };
+      return;
+    }
     const param = &self.signature.parameters[at.param.index];
     const target_spec =
       if (at.direct) param.spec
@@ -472,6 +505,19 @@ pub const ToSignature = struct {
   fn finalize(mapper: *Self, pos: model.Position) nyarna.Error!*model.Node {
     const self: *@This() = @fieldParentPtr("mapper", mapper);
     var missing_param = false;
+    if (self.sorter != null) {
+      for (self.signature.parameters, 0..) |param, i| {
+        if (!self.isPotential(i)) continue;
+        if (self.filled[i]) {
+          self.intpr.ctx.logger.SorterExplicitArgument(
+            param.name, self.args[i].pos, self.sorter_pos);
+        } else {
+          // the argument is assigned when the call is interpreted.
+          self.args[i] = try self.intpr.node_gen.@"void"(pos);
+          self.filled[i] = true;
+        }
+      }
+    }
     for (self.signature.parameters, 0..) |param, i| {
       if (!self.filled[i]) {
         self.args[i] = if (param.default) |dexpr|
@@ -547,6 +593,8 @@ pub const ToSignature = struct {
         .target = self.subject,
         .args   = self.args,
         .sig    = self.signature,
+        .sorter = self.sorter,
+        .sorter_pos = if (self.sorter != null) self.sorter_pos else null,
       })).node();
   }
 };

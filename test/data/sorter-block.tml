@@ -1,0 +1,73 @@
+=== A sorter block assigns its expressions to parameters
+--- input:Doc2
+\standalone(schema=\import(Schema))
+
+\SchemaDef(root=\Table):
+  Col = \Record:
+    span: \Optional(\Natural)
+  \end(Record)
+  Colgroup = \Record:
+    cols: \Concat(\Col) {implicit}
+  \end(Record)
+  Tr = \Record:
+    x: \Text {implicit}
+  \end(Record)
+  Head = \Record:
+    t: \Text {implicit}
+  \end(Record)
+  Table = \Record:
+    class    : \Optional(\Text)
+    head     : \Optional(\Head) {sortable}
+    colgroups: \Concat(\Colgroup) {sortable}
+    rows     : \Concat(\Tr) {primary}:~
+  \end(Record)
+\end(SchemaDef)
+--- input
+\standalone(schema=\import(Doc2))
+
+\Table(class=data):
+  \var[n = 3]
+  \Head(h)
+  \Tr(\n)
+  \unroll(\List(\Text)(a, b)):|\i|
+    \Tr(\i)
+  \end(unroll)
+  \Colgroup(\Col(span=2))
+\end(Table)
+--- document
++RECORD Table
+  >FIELD class
+  =TEXT Text "data"
+  >FIELD head
+  +RECORD Head
+    >FIELD t
+    =TEXT Text "h"
+  -RECORD
+  >FIELD colgroups
+  +CONCAT Concat<Colgroup>
+    +RECORD Colgroup
+      >FIELD cols
+      +CONCAT Concat<Col>
+        +RECORD Col
+          >FIELD span
+          =NUM Natural 2
+        -RECORD
+      -CONCAT
+    -RECORD
+  -CONCAT
+  >FIELD rows
+  +CONCAT Concat<Tr>
+    +RECORD Tr
+      >FIELD x
+      =TEXT Text "3"
+    -RECORD
+    +RECORD Tr
+      >FIELD x
+      =TEXT Text "a"
+    -RECORD
+    +RECORD Tr
+      >FIELD x
+      =TEXT Text "b"
+    -RECORD
+  -CONCAT
+-RECORD

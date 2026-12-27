@@ -1,0 +1,45 @@
+=== Records inherit the sortable flags of embedded records
+--- input
+\declare:
+  A = \Record[x: \Text]
+  B = \Record[y: \Text]
+  C = \Record[z: \Text]
+
+  InnerA = \Record[a: \A {primary} = \A(x); b: \B {sortable} = \B(y)]
+  InnerB = \Record[c: \C {primary, sortable} = \C(z)]
+  InnerC = \Record[cc: \C {sortable} = \C(z)]
+  InnerD = \Record[aa: \A {sortable} = \A(x)]
+
+  Rone = \Record(\InnerA, \InnerB)
+  Rtwo = \Record(\InnerB, \InnerC)
+  Rthree = \Record(\InnerA, \InnerD)
+  Rfour = \Record(\InnerB, \InnerD)
+
+  t1 = \func[]:
+    \Rone:~
+      \B(1)
+      \C(2)
+    \end(Rone)
+  \end(func)
+  t2 = \func[]:
+    \Rtwo:~
+      \C(1)
+    \end(Rtwo)
+  \end(func)
+  t3 = \func[]:
+    \Rthree:~
+      \B(1)
+    \end(Rthree)
+  \end(func)
+  t4 = \func[]:
+    \Rfour:~
+      \C(1)
+      \A(2)
+    \end(Rfour)
+  \end(func)
+\end(declare)
+--- errors:expr
+14:10 - 14:35 warning SortableNotInherited
+15:12 - 15:37 warning SortableNotInherited
+31:7 - 31:12 SorterNoParameter
+  main = B

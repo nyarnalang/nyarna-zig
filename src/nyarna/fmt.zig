@@ -40,7 +40,7 @@ pub fn formatAdditionals(
 ) !void {
   try writer.writeByte('{');
   var first = true;
-  inline for ([_][]const u8{"primary", "implicit", "varargs", "varmap", "mut"}) |f| {
+  inline for ([_][]const u8{"primary", "implicit", "sortable", "varargs", "varmap", "mut"}) |f| {
     if (@field(self, f) != null) {
       if (first) first = false else try writer.writeAll(", ");
       try writer.writeAll(f);
@@ -114,6 +114,8 @@ pub fn formatBlockHeader(
     try if (swallow_depth > 0) (
       writer.print(":{}>", .{swallow_depth})
     ) else writer.writeAll(":>");
+  } else if (self.sorter) {
+    try writer.writeAll(":~");
   } else if (self.config == null) try writer.writeByte(':');
 }
 
@@ -449,6 +451,11 @@ pub fn IndentingFormatter(comptime T: type) type {
             try arg_lvl.child(rc.sig.parameters[i].name, a);
           }
           try arg_lvl.close();
+          if (rc.sorter) |items| {
+            var sorter_lvl = try lvl.innerLvl("sorter");
+            for (items) |item| try sorter_lvl.child(null, item);
+            try sorter_lvl.close();
+          }
         },
         .macro_arg => |ma| try lvl.arg(null, "{s}", .{ma.name}),
         .unrolled  => |un| try lvl.child(null, un.inner),
@@ -539,6 +546,7 @@ pub fn IndentingFormatter(comptime T: type) type {
             .named     => |named|  try arg_lvl.child(named, a.content),
             .direct    => |direct| try arg_lvl.child(direct, a.content),
             .primary   => try arg_lvl.child("[primary]", a.content),
+            .sorter    => try arg_lvl.child("[sorter]", a.content),
             .name_expr => |nnode| {
               var expr_lvl = try arg_lvl.innerLvl(null);
               try expr_lvl.id("", "expr");
@@ -635,10 +643,24 @@ pub fn IndentingFormatter(comptime T: type) type {
           try lvl.child("target", c.target);
           const sig = c.target.expected_type.structural.callable.sig;
           var arg_lvl = try lvl.innerLvl("args");
-          for (c.exprs, 0..) |aexpr, i| {
-            try arg_lvl.child(sig.parameters[i].name, aexpr);
-          }
+          for (c.args.items, 0..) |item, i| switch (item) {
+            .assigned => |aexpr| try arg_lvl.child(sig.parameters[i].name, aexpr),
+            .single_from_sorter, .concat_from_sorter => {
+              var s_lvl = try arg_lvl.innerLvl(sig.parameters[i].name);
+              try s_lvl.id("", "sorter");
+              try s_lvl.close();
+            },
+          };
           try arg_lvl.close();
+          if (c.args.sorter_entries.len > 0) {
+            var s_lvl = try lvl.innerLvl("sorter");
+            for (c.args.sorter_entries) |entry| {
+              try s_lvl.child(
+                if (entry.target) |t| sig.parameters[t].name else null,
+                entry.expr);
+            }
+            try s_lvl.close();
+          }
         },
         .concatenation => |c| for (c) |item| try lvl.child(null, item),
         .conversion => |c| {
@@ -765,7 +787,8 @@ pub fn IndentingFormatter(comptime T: type) type {
         .location => |loc| {
           try lvl.arg(null, "{f}", .{loc.spec.t.formatter()});
           inline for (
-            [_][]const u8{"primary", "implicit", "varargs", "varmap", "mut"}
+            [_][]const u8{
+              "primary", "implicit", "sortable", "varargs", "varmap", "mut"}
           ) |flag| {
             if (@field(loc, flag) != null) try lvl.arg(null, "{s}", .{flag});
           }

@@ -77,6 +77,8 @@ pub const Token = enum(u16) {
   diamond_close,
   /// '|' opening or closing capture parameters
   pipe,
+  /// '~' behind the colon of a block start, marking a sorter block
+  tilde,
   /// any special character inside a block with special syntax [7.12]
   special,
   /// a token of the verse lexer. Verse tokens are lexed by the verse parser

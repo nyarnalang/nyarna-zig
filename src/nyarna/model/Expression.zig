@@ -59,10 +59,56 @@ pub const Branches = struct {
 
 /// a call to a function or type constructor.
 pub const Call = struct {
+  pub const Arg = union(enum) {
+    /// this argument has been given as inline, block, or locations expression
+    assigned: *Expression,
+    /// this argument's parameter has a non-concat type and only a single
+    /// expression in the sorter entries will reference it.
+    single_from_sorter,
+    /// this argument's parameter has a concat type and any number of sorter
+    /// entries may reference it. each of the entries may either evaluate to a
+    /// concat value or an item, and either must be concatenated to the values
+    /// of the other entries referencing the same argument.
+    concat_from_sorter,
+  };
+
+  /// expression entry in the sorter block
+  pub const SorterEntry = struct {
+    /// index of the argument that collects the evaluated value of this entry.
+    /// not set for arguments of void or poison type, which are not collected.
+    target: ?u15,
+    /// the expression from the sorter block.
+    expr  : *Expression,
+  };
+
+  pub const Args = struct {
+    /// list of arguments, matches in lengh the parameters declared by the
+    /// callee.
+    items         : []Arg,
+    /// empty if the call doesn't have a sorter block argument.
+    sorter_entries: []SorterEntry,
+
+    /// arguments that have all been given as expressions.
+    pub fn fromExprs(
+      alloc: std.mem.Allocator,
+      exprs: []const *Expression,
+    ) std.mem.Allocator.Error!Args {
+      const items = try alloc.alloc(Arg, exprs.len);
+      for (exprs, items) |e, *item| item.* = .{.assigned = e};
+      return .{.items = items, .sorter_entries = &.{}};
+    }
+
+    /// the expression of an argument that has not been taken from the sorter
+    /// block.
+    pub fn at(self: Args, index: usize) *Expression {
+      return self.items[index].assigned;
+    }
+  };
+
   /// only set for calls to keywords, for which it may be relevant.
   ns    : u15,
   target: *Expression,
-  exprs : []*Expression,
+  args  : Args,
 
   pub fn expr(self: *@This()) *Expression {
     return Expression.parent(self);
@@ -333,7 +379,13 @@ fn nonStatic(
     },
     .call => |*call| {
       if (nonStatic(call.target, inner, logger)) found = true;
-      for (call.exprs) |e| if (nonStatic(e, inner, logger)) {found = true;};
+      for (call.args.items) |item| switch (item) {
+        .assigned => |e| if (nonStatic(e, inner, logger)) {found = true;},
+        .single_from_sorter, .concat_from_sorter => {},
+      };
+      for (call.args.sorter_entries) |entry| {
+        if (nonStatic(entry.expr, inner, logger)) found = true;
+      }
     },
     .concatenation => |items| {
       for (items) |e| if (nonStatic(e, inner, logger)) {found = true;};

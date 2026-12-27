@@ -167,6 +167,7 @@ pub const SigBuilder = struct {
         try self.ctx.global().dupe(u8, param.name)
       ),
       param.spec);
+    if (param.sortable) loc.sortable = param.pos;
     self.locations[self.next_param] = loc.value();
   }
 
@@ -232,6 +233,7 @@ pub const SigBuilder = struct {
         @as(@TypeOf(param.capture), .mut) else .default,
       .default = loc.default,
       .config  = if (loc.header) |bh| bh.config else null,
+      .sortable = loc.sortable != null,
     };
     self.locations[self.next_param] = loc.value();
     const t: model.Type =
@@ -250,6 +252,14 @@ pub const SigBuilder = struct {
         self.val.implicit = loc.implicit != null;
       }
     }
+    if (loc.header) |bh| if (bh.sorter) {
+      if (loc.implicit orelse loc.primary) |_| {
+        // a duplicate primary parameter has been reported above.
+        if (self.val.primary) |pindex| {
+          if (pindex == self.next_param) self.val.sorter = true;
+        }
+      } else self.ctx.logger.SorterIndicatorNotAllowed(bh.value().origin);
+    };
     if (loc.varmap) |v| {
       if (self.val.varmap) |vindex| {
         self.ctx.logger.DuplicateFlag(
@@ -293,8 +303,114 @@ pub const SigBuilder = struct {
     self.next_param += 1;
   }
 
+  /// the type of the parameter that a sorter block assigns expressions to: a
+  /// `Record` or `Intersection` type, which may be the inner type of a `Concat`
+  /// or `Optional`. Null if the parameter's type is none of these.
+  pub fn sortBase(t: model.Type) ?model.Type {
+    const base = switch (t) {
+      .structural => |strct| switch (strct.*) {
+        .concat   => |*con| con.inner,
+        .optional => |*opt| opt.inner,
+        else      => t,
+      },
+      .named => t,
+    };
+    return switch (base) {
+      .structural => |strct| switch (strct.*) {
+        .intersection => base,
+        else          => null,
+      },
+      .named => |named| switch (named.data) {
+        .record => base,
+        else    => null,
+      },
+    };
+  }
+
+  /// the records of a type returned by `sortBase`. `buf` holds the result for
+  /// a single record.
+  fn sortRecords(base: model.Type, buf: *[1]model.Type) []const model.Type {
+    return switch (base) {
+      .structural => |strct| strct.intersection.types,
+      .named      => blk: {
+        buf[0] = base;
+        break :blk buf[0..1];
+      },
+    };
+  }
+
+  /// whether the parameters of two types that `sortBase` returned can receive
+  /// the same expression: they share a record, or both a scalar.
+  pub fn sortOverlap(a: model.Type, b: model.Type) bool {
+    const a_scalar = switch (a) {
+      .structural => |strct| strct.intersection.scalar != null,
+      .named      => false,
+    };
+    const b_scalar = switch (b) {
+      .structural => |strct| strct.intersection.scalar != null,
+      .named      => false,
+    };
+    if (a_scalar and b_scalar) return true;
+    var abuf: [1]model.Type = undefined;
+    var bbuf: [1]model.Type = undefined;
+    for (sortRecords(a, &abuf)) |ra| for (sortRecords(b, &bbuf)) |rb| {
+      if (ra.eql(rb)) return true;
+    };
+    return false;
+  }
+
+  /// checks the parameters that sorter blocks can assign to (the `{sortable}`
+  /// ones and the primary one if the signature has the `:~` indicator, else
+  /// the primary one doesn't take part unless it conforms).
+  fn checkSortable(self: *Self) void {
+    const sig = self.val;
+    var any = sig.sorter;
+    for (sig.parameters) |param| if (param.sortable) {
+      any = true;
+    };
+    if (!any) return;
+    const logger = self.ctx.logger;
+    for (sig.parameters, 0..) |param, i| {
+      if (param.sortable) {
+        if (sortBase(param.spec.t) == null and !param.spec.t.isNamed(.poison)) {
+          logger.NotSortableType(&.{param.spec});
+        }
+        const swallows = if (sig.auto_swallow) |as| as.param_index == i else false;
+        if (param.config != null or swallows) {
+          logger.SortableWithBlockHeader(param.pos);
+        }
+        if (param.capture == .mut) logger.SortableMutParameter(param.pos);
+      }
+    }
+    if (sig.sorter) {
+      const pindex = sig.primary.?;
+      const param = sig.parameters[pindex];
+      if (sortBase(param.spec.t) == null and !param.spec.t.isNamed(.poison)) {
+        logger.NotSortableType(&.{param.spec});
+      }
+    }
+    // the parameters that conform must not receive the same type.
+    for (sig.parameters, 0..) |pa, i| {
+      const a_potential = pa.sortable or (
+        if (sig.primary) |pi| pi == i else false);
+      if (!a_potential) continue;
+      const a = sortBase(pa.spec.t) orelse continue;
+      for (sig.parameters[0..i], 0..) |pb, j| {
+        const b_potential = pb.sortable or (
+          if (sig.primary) |pi| pi == j else false);
+        if (!b_potential) continue;
+        const b = sortBase(pb.spec.t) orelse continue;
+        if (sortOverlap(a, b)) {
+          logger.SortableOverlap(pa.name, pa.pos, pb.pos);
+          break;
+        }
+      }
+    }
+  }
+
   pub fn finish(self: *Self) Result {
     std.debug.assert(self.next_param == self.val.parameters.len);
+    self.checkSortable();
     return Result{
       .sig       = self.val,
       .repr      = self.repr,

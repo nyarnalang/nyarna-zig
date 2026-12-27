@@ -97,9 +97,22 @@ pub const Command = struct {
     try self.mapper().push(cursor, arg);
   }
 
-  pub fn pushPrimary(self: *Command, pos: model.Position, config: bool) !void {
+  /// `explicit_header` is true if the block has a block header of its own
+  /// (which includes captures and swallowing). Returns true if the block is a
+  /// sorter block: its callee has the default header `:~` for its primary
+  /// parameter and the block has no header of its own.
+  pub fn pushPrimary(
+    self           : *Command,
+    pos            : model.Position,
+    config         : bool,
+    explicit_header: bool,
+  ) !bool {
+    const sorter = !explicit_header and switch (self.info) {
+      .resolved_call => |*rc| rc.signature.sorter,
+      else => false,
+    };
     self.cur_cursor = if (
-      try self.mapper().map(pos, .primary,
+      try self.mapper().map(pos, if (sorter) .sorter else .primary,
         if (config) .block_with_config else .block_no_config
     )) |cursor| .{
       .mapped = cursor,
@@ -108,6 +121,18 @@ pub const Command = struct {
       .resolved_call => |*rc| try rc.primaryStarted(),
       else => {},
     }
+    return sorter and self.cur_cursor == .mapped;
+  }
+
+  /// the block that has been started is a sorter block argument, given with
+  /// `~`. Returns whether the argument has been accepted.
+  pub fn pushSorter(self: *Command, pos: model.Position) !bool {
+    self.cur_cursor = if (
+      try self.mapper().map(pos, .sorter, .block_no_config)
+    ) |cursor| .{
+      .mapped = cursor,
+    } else .failed;
+    return self.cur_cursor == .mapped;
   }
 
   pub fn spyPrimary(self: *Command) Mapper.PrimarySpec {
@@ -251,6 +276,9 @@ changes: ?[]model.BlockConfig.Map = null,
 command: Command,
 /// whether this level has fullast semantics.
 fullast: bool,
+/// whether this level is the content of a sorter block argument: items are
+/// not collected in paragraphs, text and space are not content.
+sorter: bool = false,
 /// list of nodes in the current paragraph parsed at this content level.
 nodes: std.ArrayList(*model.Node) = .empty,
 /// finished sequence items at this content level.
@@ -291,6 +319,20 @@ pub fn append(
     const res = try proc.push(proc, item.pos, .{.node = item});
     std.debug.assert(res == .none);
   } else {
+    if (self.sorter) {
+      self.dangling = .none;
+      switch (item.data) {
+        .literal => |*lit| switch (lit.kind) {
+          .space => return,
+          .text => {
+            intpr.ctx.logger.SorterScalarContent(item.pos);
+            return;
+          },
+          .enum_literal => {},
+        },
+        else => {},
+      }
+    }
     switch (self.dangling) {
       .space  => |node|     try self.nodes.append(intpr.allocator(), node),
       .parsep => |newlines| try self.pushParagraph(intpr, newlines),
@@ -352,7 +394,14 @@ pub fn finalize(self: *ContentLevel, p: *Impl) !*model.Node {
   const alloc = p.allocator();
   const content_node = if (self.syntax_proc) |proc| (
     try proc.finish(proc, p.lexer.walker.source, self.start)
-  ) else if (self.seq.items.len == 0) (
+  ) else if (self.sorter) (
+    try ip.node_gen.concat(
+      if (self.nodes.items.len > 0) (
+        self.nodes.items[0].pos.span(last(self.nodes.items).*.pos)
+      ) else p.lexer.walker.source.at(self.start),
+      try alloc.dupe(*model.Node, self.nodes.items)
+    )
+  ).node() else if (self.seq.items.len == 0) (
     (
       try self.finalizeParagraph(p.intpr())
     ) orelse try ip.node_gen.void(p.lexer.walker.source.at(self.start))
@@ -382,6 +431,7 @@ pub fn pushParagraph(
   intpr   : *Interpreter,
   lf_after: usize,
 ) !void {
+  if (self.sorter) return;
   if (self.nodes.items.len > 0) {
     if (try self.finalizeParagraph(intpr)) |content| {
       try self.seq.append(intpr.allocator(), .{

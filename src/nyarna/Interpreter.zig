@@ -1238,12 +1238,216 @@ pub fn calledMacro(rc: *model.Node.ResolvedCall) ?*model.Function {
   };
 }
 
+/// the base type of the potential parameter at the given index for a sorter
+/// block, see `SigBuilder.sortBase`.
+fn sorterBase(sig: *const model.Signature, index: usize) ?model.Type {
+  const param = &sig.parameters[index];
+  const potential = param.sortable or (
+    if (sig.primary) |pi| pi == index else false);
+  // the argument of a `{mut}` parameter must be a place.
+  if (!potential or param.capture == .mut) return null;
+  return Types.SigBuilder.sortBase(param.spec.t);
+}
+
+/// whether a parameter with the given base type can receive a value of the
+/// record `rec` (or the scalar `scalar`) in a sorter block.
+fn sorterChooses(
+  self  : *Interpreter,
+  base  : model.Type,
+  record: ?model.Type,
+  scalar: ?model.Type,
+) bool {
+  switch (base) {
+    .named => return record != null and record.?.eql(base),
+    .structural => |strct| {
+      const inter = &strct.intersection;
+      if (record) |rec| {
+        for (inter.types) |t| if (t.eql(rec)) return true;
+        return false;
+      }
+      if (scalar) |sc| if (inter.scalar) |bs| {
+        return self.ctx.types().lesserEqual(sc, bs);
+      };
+      return false;
+    },
+  }
+}
+
+/// assigns the expressions of a sorter block to the potential parameters of the
+/// callee, by their types. Returns false if the type of an expression is not
+/// known yet. Else, the arguments of the parameters are set and the sorter is
+/// removed from the call.
+fn sortItems(
+  self   : *Interpreter,
+  rc     : *model.Node.ResolvedCall,
+  items  : []*model.Node,
+  stage  : Stage,
+  runtime: bool,
+) nyarna.Error!bool {
+  const sig = rc.sig;
+  const alloc = self.allocator();
+  const types = try alloc.alloc(model.Type, items.len);
+  for (items, 0..) |item, i| {
+    types[i] = (try self.probeType(item, stage, false)) orelse return false;
+  }
+  // the items that go to each parameter.
+  const assigned = try alloc.alloc(std.ArrayList(*model.Node), sig.parameters.len);
+  for (assigned) |*list| list.* = .empty;
+  const targets = try self.ctx.global().alloc(?u15, items.len);
+  for (targets) |*target| target.* = null;
+  var effects: std.ArrayList(*model.Node) = .empty;
+  var seen_poison = false;
+  for (items, 0..) |item, i| {
+    const t = types[i];
+    if (t.isNamed(.poison)) {
+      seen_poison = true;
+      continue;
+    }
+    if (t.isNamed(.void)) {
+      try effects.append(alloc, item);
+      continue;
+    }
+    // optional values and concatenations are assigned by their inner type.
+    const Outer = enum {plain, optional, concat};
+    var outer = Outer.plain;
+    const inner = switch (t) {
+      .structural => |strct| switch (strct.*) {
+        .optional => |*opt| blk: {
+          outer = .optional;
+          break :blk opt.inner;
+        },
+        .concat => |*con| blk: {
+          outer = .concat;
+          break :blk con.inner;
+        },
+        else => t,
+      },
+      .named => t,
+    };
+    // the records and the scalar that choose the parameter.
+    var chosen: ?usize = null;
+    var failed = false;
+    var buf: [1]model.Type = undefined;
+    const records: []const model.Type = switch (inner) {
+      .structural => |strct| switch (strct.*) {
+        .intersection => |*inter| inter.types,
+        else => &.{},
+      },
+      .named => |named| switch (named.data) {
+        .record => blk: {
+          buf[0] = inner;
+          break :blk buf[0..1];
+        },
+        else => &.{},
+      },
+    };
+    const scalar: ?model.Type = switch (inner) {
+      .structural => |strct| switch (strct.*) {
+        .intersection => |*inter| inter.scalar,
+        else => null,
+      },
+      .named => |named| switch (named.data) {
+        .record => null,
+        else => inner,
+      },
+    };
+    for (records) |rec| {
+      var found: ?usize = null;
+      for (sig.parameters, 0..) |_, pi| {
+        const base = sorterBase(sig, pi) orelse continue;
+        if (self.sorterChooses(base, rec, null)) found = pi;
+      }
+      if (found == null or (chosen != null and chosen.? != found.?)) {
+        failed = true;
+      } else chosen = found;
+    }
+    if (scalar) |sc| {
+      var found: ?usize = null;
+      for (sig.parameters, 0..) |_, pi| {
+        const base = sorterBase(sig, pi) orelse continue;
+        if (self.sorterChooses(base, null, sc)) found = pi;
+      }
+      if (found == null or (chosen != null and chosen.? != found.?)) {
+        failed = true;
+      } else chosen = found;
+    }
+    if (failed or chosen == null) {
+      self.ctx.logger.SorterNoParameter(&.{t.at(item.pos)});
+      seen_poison = true;
+      continue;
+    }
+    const target = &sig.parameters[chosen.?];
+    const takes_collection = switch (target.spec.t) {
+      .structural => |strct| switch (strct.*) {
+        .concat => true,
+        .optional => outer != .concat,
+        else => false,
+      },
+      .named => false,
+    };
+    const is_concat = target.spec.t.isStruc(.concat);
+    if (outer == .concat and !is_concat or
+        outer == .optional and !takes_collection) {
+      self.ctx.logger.SorterNeedsCollection(&.{t.at(item.pos)});
+      seen_poison = true;
+      continue;
+    }
+    targets[i] = @intCast(chosen.?);
+    try assigned[chosen.?].append(alloc, item);
+  }
+  // build the arguments.
+  const pos = rc.sorter_pos orelse rc.node().pos;
+  const kinds = try self.ctx.global().alloc(
+    model.Node.SorterPlan.Kind, sig.parameters.len);
+  for (kinds) |*kind| kind.* = .none;
+  if (!runtime and effects.items.len > 0) {
+    // the arguments of a keyword or macro are evaluated while the module is
+    // loaded, which statements are not.
+    self.ctx.logger.SorterStatementInStaticCall(effects.items[0].pos);
+  }
+  for (sig.parameters, 0..) |param, pi| {
+    _ = sorterBase(sig, pi) orelse continue;
+    const list = assigned[pi].items;
+    const is_concat = param.spec.t.isStruc(.concat);
+    const is_optional = param.spec.t.isStruc(.optional);
+    if (list.len > 1 and !is_concat) {
+      self.ctx.logger.DuplicateParameterArgument(
+        param.name, list[1].pos, list[0].pos);
+    }
+    if (runtime and list.len > 0) {
+      // the arguments are the expressions of the items, which are evaluated
+      // in source order, see `Expression.Call.Args`.
+      kinds[pi] = if (is_concat) .concat else .single;
+      continue;
+    }
+    rc.args[pi] = if (list.len == 0) blk: {
+      if (param.default) |dexpr| break :blk try self.node_gen.expression(dexpr);
+      if (is_concat or is_optional) break :blk try self.node_gen.@"void"(pos);
+      if (!seen_poison) {
+        self.ctx.logger.MissingParameterArgument(param.name, pos, param.pos);
+      }
+      break :blk try self.node_gen.poison(pos);
+    } else if (is_concat) (
+      try self.node_gen.concat(
+        list[0].pos.span(last(list).*.pos),
+        try self.ctx.global().dupe(*model.Node, list))
+    ).node() else list[0];
+  }
+  if (runtime) {
+    rc.sorted = .{.targets = targets, .kinds = kinds};
+  } else rc.sorter = null;
+  return true;
+}
+
 fn tryInterpretCall(
   self : *Interpreter,
   rc   : *model.Node.ResolvedCall,
   stage: Stage,
 ) nyarna.Error!?*model.Expression {
   const is_keyword = rc.sig.returns.isNamed(.ast);
+  if (rc.sorter) |items| if (rc.sorted == null) {
+    if (!try self.sortItems(rc, items, stage, !is_keyword)) return null;
+  };
   const macro = calledMacro(rc);
   // a macro whose definition is not finished cannot be expanded yet.
   if (macro) |m| if (m.data != .macro) return null;
@@ -1268,6 +1472,7 @@ fn tryInterpretCall(
   // compile-time functions. Therefore, we always copy call nodes that
   // originate from calls of compile-time functions.
   for (rc.args, 0..) |*arg, i| {
+    if (rc.sorted) |plan| if (plan.kinds[i] != .none) continue;
     if (arg.*.data != .expression) {
       const param = &rc.sig.parameters[i];
       // the type of a `{mut}` argument must be known before it is associated
@@ -1288,6 +1493,45 @@ fn tryInterpretCall(
     }
   }
 
+  // the expressions of the items of a sorter block. Each is converted to the
+  // type that its parameter takes.
+  var entries: []model.Expression.Call.SorterEntry = &.{};
+  if (rc.sorted) |plan| {
+    const items = rc.sorter.?;
+    entries = try cur_allocator.alloc(
+      model.Expression.Call.SorterEntry, items.len);
+    for (items, plan.targets, entries) |item, item_target, *entry| {
+      if (item.data != .expression) {
+        const interpreted = if (item_target) |ti| blk: {
+          const param = &rc.sig.parameters[ti];
+          const spec = if (plan.kinds[ti] == .concat) cspec: {
+            // an item that is a concatenation is concatenated as it is, any
+            // other is an item.
+            const t = (
+              try self.probeType(item, arg_stage, false)
+            ) orelse {
+              args_failed_to_interpret = true;
+              break :blk null;
+            };
+            break :cspec if (t.isStruc(.concat)) param.spec else (
+              param.spec.t.structural.concat.inner.at(param.spec.pos));
+          } else param.spec;
+          break :blk try self.associate(item, spec, arg_stage);
+        } else try self.tryInterpret(item, arg_stage);
+        if (interpreted) |e| {
+          item.data = .{.expression = e};
+        } else {
+          args_failed_to_interpret = true;
+          continue;
+        }
+      }
+      entry.* = .{
+        .target = item_target,
+        .expr   = item.data.expression,
+      };
+    }
+  }
+
   if (args_failed_to_interpret) {
     return if (
       is_keyword and
@@ -1300,6 +1544,7 @@ fn tryInterpretCall(
     *model.Expression, rc.sig.parameters.len);
   var seen_poison = false;
   for (rc.args, 0..) |arg, i| {
+    if (rc.sorted) |plan| if (plan.kinds[i] != .none) continue;
     args[i] = arg.data.expression;
     if (args[i].expected_type.isNamed(.poison)) seen_poison = true;
   }
@@ -1312,7 +1557,21 @@ fn tryInterpretCall(
         .call = .{
           .ns     = rc.ns,
           .target = rt_target,
-          .exprs  = args,
+          .args   = .{
+            .items = blk: {
+              const call_items = try cur_allocator.alloc(
+                model.Expression.Call.Arg, args.len);
+              for (call_items, args, 0..) |*item, arg, i| {
+                item.* = if (rc.sorted) |plan| switch (plan.kinds[i]) {
+                  .none   => .{.assigned = arg},
+                  .single => .single_from_sorter,
+                  .concat => .concat_from_sorter,
+                } else .{.assigned = arg};
+              }
+              break :blk call_items;
+            },
+            .sorter_entries = entries,
+          },
         },
       },
       .expected_type = rc.sig.returns,
@@ -4194,7 +4453,9 @@ fn tryGenRecord(
       // (or implicit) parameter of its embedded record if exactly one of them
       // has one of its own. Inherited fields are not own fields, so the
       // index is computed relative to the embedding record's fields.
-      var inherited: ?struct{index: u21, implicit: bool} = null;
+      var inherited: ?struct{
+        index: u21, implicit: bool, param: *const model.Signature.Parameter,
+      } = null;
       {
         var count: usize = 0;
         for (embed_list) |embed| {
@@ -4204,10 +4465,35 @@ fn tryGenRecord(
             inherited = .{
               .index    = @intCast(embed.first_field + pi - embed.t.first_own),
               .implicit = sig.implicit,
+              .param    = &sig.parameters[pi],
             };
           };
         }
         if (count != 1) inherited = null;
+      }
+      // the own locations are evaluated first: they determine whether the
+      // `{sortable}` flags of the embedded records can be inherited.
+      const own_vals = try self.allocator().alloc(
+        ?*model.Value.Location, res.locations.len);
+      for (res.locations, own_vals) |*loc, *val| {
+        val.* = switch (loc.*) {
+          .node => unreachable,
+          .expr => |expr| switch (
+            (try self.ctx.evaluate(expr)).data
+          ) {
+            .location => |*lval| lval,
+            .poison => null,
+            else => unreachable,
+          },
+          .value => |lval| lval,
+          .poison => null,
+        };
+        if (val.*) |lval| loc.* = .{.value = lval};
+      }
+      const inherit_sortable = sortableInheritable(
+        embed_list, own_vals, inherited);
+      if (!inherit_sortable) {
+        self.ctx.logger.SortableNotInherited(gr.node().pos);
       }
       // the signature differs from the one of other callables with the same
       // parameter types if it has a primary parameter or the embedded
@@ -4230,27 +4516,14 @@ fn tryGenRecord(
           // the parameter is pushed even if its name is a duplicate: the
           // signature's size and the callable's position in the type lattice
           // (`finder`) are based on all parameters. The error has been logged.
-          try b.pushParam(param);
+          var pushed = param;
+          if (!inherit_sortable) pushed.sortable = false;
+          try b.pushParam(pushed);
         }
       }
-      for (res.locations) |*loc| switch (loc.*) {
-        .node => unreachable,
-        .expr => |expr| switch (
-          (try self.ctx.evaluate(expr)).data
-        ) {
-          .location => |*lval| {
-            loc.* = .{.value = lval};
-            try self.checkFieldName(&names, lval);
-            try b.push(lval);
-          },
-          .poison => {},
-          else => unreachable,
-        },
-        .value => |lval| {
-          try self.checkFieldName(&names, lval);
-          try b.push(lval);
-        },
-        .poison => {},
+      for (own_vals) |maybe_val| if (maybe_val) |lval| {
+        try self.checkFieldName(&names, lval);
+        try b.push(lval);
       };
       if (b.val.primary == null) if (inherited) |inh| {
         b.val.primary  = inh.index;
@@ -4270,6 +4543,53 @@ fn tryGenRecord(
     }
   };
   return null;
+}
+
+/// whether the `{sortable}` flags of the parameters of the embedded records
+/// are inherited by a record: not if any of them could receive the same type
+/// in a sorter block as another one of them, a `{sortable}` or the primary
+/// parameter of the record itself, or the primary parameter that it inherits.
+/// (Conflicts between the record's own parameters are reported when its
+/// signature is built.)
+fn sortableInheritable(
+  embed_list: []const model.Type.Record.Embed,
+  own_vals  : []const ?*model.Value.Location,
+  inherited : anytype,
+) bool {
+  const SigBuilder = Types.SigBuilder;
+  // the inherited candidates against all others.
+  for (embed_list, 0..) |ea, ei| {
+    const pas = ea.t.constructor.sig.parameters[ea.t.first_own..];
+    for (pas, 0..) |pa, pai| {
+      if (!pa.sortable) continue;
+      const a = SigBuilder.sortBase(pa.spec.t) orelse continue;
+      // the other parameters of embedded records, each pair once.
+      for (embed_list[ei..], 0..) |eb, ebi| {
+        const pbs = eb.t.constructor.sig.parameters[eb.t.first_own..];
+        const from = if (ebi == 0) pai + 1 else 0;
+        for (pbs[from..]) |pb| {
+          if (!pb.sortable) continue;
+          const b = SigBuilder.sortBase(pb.spec.t) orelse continue;
+          if (SigBuilder.sortOverlap(a, b)) return false;
+        }
+      }
+      // the record's own parameters.
+      for (own_vals) |maybe| if (maybe) |lval| {
+        const own_potential =
+          lval.sortable != null or lval.primary != null or
+          lval.implicit != null;
+        if (!own_potential) continue;
+        const b = SigBuilder.sortBase(lval.spec.t) orelse continue;
+        if (SigBuilder.sortOverlap(a, b)) return false;
+      };
+      // the primary parameter of an embedded record.
+      if (inherited) |inh| if (inh.param != &pas[pai]) {
+        const b = SigBuilder.sortBase(inh.param.spec.t) orelse continue;
+        if (SigBuilder.sortOverlap(a, b)) return false;
+      };
+    }
+  }
+  return true;
 }
 
 /// records the name of a field of a record, and logs an error if another field

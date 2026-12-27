@@ -67,6 +67,7 @@ pub const SymbolDefs = struct {
   merge  : ?model.Position = null,
   primary: ?model.Position = null,
   implicit: ?model.Position = null,
+  sortable: ?model.Position = null,
   varargs: ?model.Position = null,
   varmap : ?model.Position = null,
   mut    : ?model.Position = null,
@@ -164,6 +165,7 @@ pub const SymbolDefs = struct {
     l.merge   = null;
     l.primary = null;
     l.implicit = null;
+    l.sortable = null;
     l.varargs = null;
     l.varmap  = null;
     l.mut     = null;
@@ -532,6 +534,7 @@ pub const SymbolDefs = struct {
           const target = switch (std.hash.Adler32.hash(id)) {
             std.hash.Adler32.hash("primary") => &self.primary,
             std.hash.Adler32.hash("implicit") => &self.implicit,
+            std.hash.Adler32.hash("sortable") => &self.sortable,
             std.hash.Adler32.hash("varargs") => &self.varargs,
             std.hash.Adler32.hash("mut")     => &self.mut,
             std.hash.Adler32.hash("varmap")  => &self.varmap,
@@ -1114,11 +1117,14 @@ pub const SymbolDefs = struct {
           break :blk self.genLineNode(
             name, line_pos, "location", "default", "additionals",
             &[_][]const u8{
-              "primary", "implicit", "varargs", "varmap", "mut", "header"},
+              "primary", "implicit", "sortable", "varargs", "varmap", "mut",
+              "header"},
             &[_][]const u8{"type"});
         },
         .defs => blk: {
-          inline for (.{"primary", "implicit", "varargs", "varmap", "mut"}) |item| {
+          inline for (.{
+            "primary", "implicit", "sortable", "varargs", "varmap", "mut",
+          }) |item| {
             if (@field(self, item)) |p|
               self.logger().NonDefinitionFlag(p);
           }

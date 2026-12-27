@@ -631,6 +631,10 @@ const AstEmitter = struct {
           try self.emitLine(">ARG {s}", .{rc.sig.parameters[i].name});
           try self.process(a);
         }
+        if (rc.sorter) |items| {
+          try self.emitLine(">SORTER", .{});
+          for (items) |item| try self.process(item);
+        }
         try rcall.pop();
       },
       .macro_arg => |ma| try self.emitLine("=MACRO_ARG {s}", .{ma.name}),
@@ -783,6 +787,7 @@ const AstEmitter = struct {
             .named     => |named| self.pushWithKey("PROTO", "name", named),
             .direct    => |direct| self.pushWithKey("PROTO", "direct", direct),
             .primary   => self.pushWithKey("PROTO", "primary", null),
+            .sorter    => self.pushWithKey("PROTO", "sorter", null),
             .name_expr => |node| blk: {
               const lvl = self.pushWithKey("PROTO", "name_expr", null);
               try self.emitLine(">KEY", .{});
@@ -904,9 +909,19 @@ const AstEmitter = struct {
         const c = try self.push("CALL");
         try self.processExpr(call.target);
         const sig = call.target.expected_type.structural.callable.sig;
-        for (call.exprs, 0..) |expr, i| {
+        for (call.args.items, 0..) |item, i| {
           try self.emitLine(">ARG {s}", .{sig.parameters[i].name});
-          try self.processExpr(expr);
+          switch (item) {
+            .assigned => |expr| try self.processExpr(expr),
+            .single_from_sorter  => try self.emitLine("=SORTED", .{}),
+            .concat_from_sorter  => try self.emitLine("=SORTED CONCAT", .{}),
+          }
+        }
+        for (call.args.sorter_entries) |entry| {
+          if (entry.target) |target| {
+            try self.emitLine(">SORTER {s}", .{sig.parameters[target].name});
+          } else try self.emitLine(">SORTER", .{});
+          try self.processExpr(entry.expr);
         }
         try c.pop();
       },

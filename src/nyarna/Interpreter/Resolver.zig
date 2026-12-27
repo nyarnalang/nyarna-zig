@@ -1074,6 +1074,21 @@ fn resolveScoped(self: Resolver, node: *model.Node) nyarna.Error!void {
   try self.resolve(node);
 }
 
+/// resolves nodes that share one scope, like the items of a sorter block.
+fn resolveScopedItems(self: Resolver, items: []*model.Node) nyarna.Error!void {
+  const frame = self.frame orelse {
+    for (items) |item| try self.resolve(item);
+    return;
+  };
+  const mark = try self.intpr.markSyms();
+  const live = frame.live;
+  defer {
+    self.intpr.resetSyms(mark);
+    frame.live = live;
+  }
+  for (items) |item| try self.resolve(item);
+}
+
 /// resolves a subtree that is the body of another frame. The variables in it
 /// are established by whatever owns that frame.
 fn resolveNested(self: Resolver, node: *model.Node) nyarna.Error!void {
@@ -1295,6 +1310,7 @@ pub fn resolve(
         if (param.spec.t.isNamed(.frame_root)) try self.resolveNested(arg)
         else try self.resolveScoped(arg);
       }
+      if (rcall.sorter) |items| try self.resolveScopedItems(items);
     },
     .resolved_access => {},
     .resolved_symref => |*rs| if (self.isCaptured(rs.ns, rs.sym.name)) {

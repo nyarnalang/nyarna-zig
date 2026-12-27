@@ -331,7 +331,7 @@ fn procBackend(
       .data = .{.call = .{
         .ns     = undefined,
         .target = try ctx.createValueExpr(target.value()),
-        .exprs  = &.{},
+        .args   = .{.items = &.{}, .sorter_entries = &.{}},
       }},
       .expected_type = ret_type,
     };

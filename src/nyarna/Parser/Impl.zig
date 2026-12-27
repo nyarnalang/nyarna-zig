@@ -1082,7 +1082,9 @@ fn procPossiblePrimary(self: *@This(), cur: model.TokenAt) !bool {
     },
     else => {
       const parent = &self.levels.items[self.levels.items.len - 2];
-      try parent.command.pushPrimary(self.source().at(cur.start), false);
+      const sorter = try parent.command.pushPrimary(
+        self.source().at(cur.start), false, false);
+      self.curLevel().sorter = sorter;
       self.state = .start;
       return false;
     },
@@ -1504,6 +1506,24 @@ fn procBlockHeaderStart(self: *@This(), cur: model.TokenAt) !bool {
         else     => {},
       }
       try self.finishBlockHeader(self.lexer.recent_end, 0);
+      return true;
+    },
+    .tilde => {
+      switch (self.block_header.context) {
+        .push_to_syntax => |bh| {
+          bh.sorter = true;
+          try self.finishBlockHeader(self.lexer.recent_end, null);
+        },
+        .primary => {
+          // a sorter block is the primary block of the call.
+          try self.finishSorterHeader();
+        },
+        .named, .verse, .ignored => {
+          self.logger().SorterIndicatorNotAllowed(
+            self.source().between(cur.start, self.lexer.recent_end));
+          try self.finishBlockHeader(self.lexer.recent_end, null);
+        },
+      }
       return true;
     },
     else => {
@@ -1954,6 +1974,18 @@ fn procBlockSwallowDepth(self: *@This(), cur: model.TokenAt) !bool {
   }
 }
 
+/// the header `~` of a primary block has been read: the block is a sorter
+/// block.
+fn finishSorterHeader(self: *@This()) !void {
+  const start = self.lexer.recent_end;
+  const parent = self.curLevel();
+  const accepted = try parent.command.pushSorter(self.source().at(start));
+  try self.pushLevel(parent.fullast);
+  self.curLevel().sorter = accepted;
+  self.curLevel().capture = &.{};
+  self.state = .start;
+}
+
 fn finishBlockHeader(
   self         : *@This(),
   start        : model.Cursor,
@@ -1963,8 +1995,8 @@ fn finishBlockHeader(
   switch (self.block_header.context) {
     .primary => |p| {
       if (p.guaranteed) {
-        try parent.command.pushPrimary(
-          self.source().at(start), self.block_header.config != null);
+        _ = try parent.command.pushPrimary(
+          self.source().at(start), self.block_header.config != null, true);
       } else {
         const cfg = parent.command.mapper().spyPrimary();
         try self.pushLevel(if (cfg.ast_node) false else parent.fullast);

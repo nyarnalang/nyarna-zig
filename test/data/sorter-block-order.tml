@@ -1,0 +1,60 @@
+=== The items of a sorter block are evaluated in source order
+--- input:Doc2
+\standalone(schema=\import(Schema))
+
+\SchemaDef(root=\Table):
+  Col = \Record:
+    span: \Optional(\Natural)
+  \end(Record)
+  Colgroup = \Record:
+    cols: \Concat(\Col) {implicit}
+  \end(Record)
+  Tr = \Record:
+    x: \Text {implicit}
+  \end(Record)
+  Head = \Record:
+    t: \Text {implicit}
+  \end(Record)
+  Table = \Record:
+    class    : \Optional(\Text)
+    head     : \Optional(\Head) {sortable}
+    colgroups: \Concat(\Colgroup) {sortable}
+    rows     : \Concat(\Tr) {primary}:~
+  \end(Record)
+\end(SchemaDef)
+--- input
+\standalone(schema=\import(Doc2))
+
+\Table(class=data):
+  \var[n = 1]
+  \Tr(\n)
+  \n:=(2)
+  \Tr(\n)
+  \n:=(3)
+  \Tr(\n)
+\end(Table)
+--- document
++RECORD Table
+  >FIELD class
+  =TEXT Text "data"
+  >FIELD head
+  =VOID
+  >FIELD colgroups
+  +CONCAT Concat<Colgroup>
+  -CONCAT
+  >FIELD rows
+  +CONCAT Concat<Tr>
+    +RECORD Tr
+      >FIELD x
+      =TEXT Text "1"
+    -RECORD
+    +RECORD Tr
+      >FIELD x
+      =TEXT Text "2"
+    -RECORD
+    +RECORD Tr
+      >FIELD x
+      =TEXT Text "3"
+    -RECORD
+  -CONCAT
+-RECORD

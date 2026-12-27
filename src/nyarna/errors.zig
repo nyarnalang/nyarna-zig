@@ -145,6 +145,10 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .SuspiciousNewlineConcatenation => self.renderWarning(
           "this line is concatenated to the previous one; escape the newline " ++
           "or use `&` if it is meant to continue it", .{}),
+        .SortableNotInherited => self.renderWarning(
+          "the `{{sortable}}` parameters of the embedded records are not " ++
+          "inherited, since they conflict with each other or with the " ++
+          "primary parameter", .{}),
       }
     }
 
@@ -318,6 +322,29 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .InvariantWrongReturnType => self.renderError("{s}", .{
           "`{invariant}` must return `Optional(Text)`: void if the value is " ++
           "valid, else a text that describes the violation"
+        }),
+        .SortableWithBlockHeader => self.renderError("{s}", .{
+          "a parameter that can receive the content of a sorter block cannot " ++
+          "have a block header or auto-swallow"
+        }),
+        .SorterIndicatorNotAllowed => self.renderError("{s}", .{
+          "`:~` is only allowed behind a `{primary}` or `{implicit}` flag"
+        }),
+        .SorterScalarContent => self.renderError("{s}", .{
+          "a sorter block cannot have text as content (use `\\block` to give a " ++
+          "text as expression)"
+        }),
+        .NoSortableParameters => self.renderError("{s}", .{
+          "the callee has no parameter that a sorter block can assign to"
+        }),
+        .SortableMutParameter => self.renderError("{s}", .{
+          "a parameter that can receive the content of a sorter block cannot " ++
+          "be `{mut}`"
+        }),
+        .SorterStatementInStaticCall => self.renderError("{s}", .{
+          "a sorter block of a keyword or macro call cannot contain " ++
+          "statements, since its arguments are evaluated when the module " ++
+          "is loaded"
         }),
         .NonDefinitionFlag => self.renderError("{s}", .{
           "this flag cannot be used on a definition"
@@ -590,6 +617,10 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .DuplicateMappingKey => " has been seen previously",
         .DuplicateSuffix     => " is already a suffix",
         .DuplicateMatchType  => " has been given previously",
+        .SortableOverlap     =>
+          " can receive the same type in a sorter block as another parameter",
+        .SorterExplicitArgument =>
+          " is given an argument although a sorter block assigns to it",
         .MergeSubjectsIncompatible => " is not the same kind as the merge target",
         .DuplicateProtosyms  => " already has its symbols declared",
         .RelationshipConflict =>
@@ -622,6 +653,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .DuplicateMappingKey => "key",
         .DuplicateSuffix     => "suffix",
         .DuplicateMatchType  => "type",
+        .SortableOverlap, .SorterExplicitArgument => "parameter",
         .MergeSubjectsIncompatible => "merge input",
         .DuplicateProtosyms  => "prototype",
         .RelationshipConflict, .OverrideInSameBlock, .OverriddenLivesShorter,
@@ -645,6 +677,8 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .MultipleModuleKinds => "set",
         .DuplicateSuffix     => "suffix defined",
         .DuplicateMatchType  => "here",
+        .SortableOverlap     => "other parameter",
+        .SorterExplicitArgument => "explicit argument",
         .MergeSubjectsIncompatible => "merge target",
         .DuplicateProtosyms  => "previous declaration",
         .RelationshipConflict, .OverrideInSameBlock,
@@ -763,6 +797,21 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .InvalidInnerSequenceType => {
           self.renderError(
             "invalid inner type for Sequence (must be record): '{f}'", .{main});
+        },
+        .NotSortableType => {
+          self.renderError(
+            "a parameter for a sorter block must have a Record or Intersection " ++
+            "type, or a Concat or Optional of one, not '{f}'", .{main});
+        },
+        .SorterNoParameter => {
+          self.renderError(
+            "no parameter can receive an expression of type '{f}' in a " ++
+            "sorter block", .{main});
+        },
+        .SorterNeedsCollection => {
+          self.renderError(
+            "an expression of type '{f}' needs a parameter that takes " ++
+            "Concat or Optional values", .{main});
         },
         .InvalidDirectSequenceType => {
           self.renderError("invalid direct type for Sequence: '{f}'", .{main});

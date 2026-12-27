@@ -816,7 +816,7 @@ fn startBlockExpr(self: *VerseParser, impl: *Impl, tok: Token) !void {
     .kind = .block_head, .open = tok, .vals_base = self.vals.items.len,
     .ops_base = self.ops.items.len, .block_expr = saved,
   });
-  try self.commitBlock(impl, null, null);
+  try self.commitBlock(impl, null, null, .{});
 }
 
 // ---------------------------------------------------------------------------
@@ -848,6 +848,7 @@ fn isSuffix(impl: *Impl, f: *const Frame, tok: Token) bool {
   return switch (tok.kind) {
     .lbracket => impl.curLevel().command.locationsParam() != null,
     .lbrace, .pipe => f.kind != .syntax_expr or f.after_args,
+    .tilde => f.kind != .syntax_expr,
     .colon => f.kind != .coll,
     else => false,
   };
@@ -900,8 +901,8 @@ fn operatorToken(self: *VerseParser, impl: *Impl, tok: Token) Error!bool {
   if (!f.call_open and self.vals.items.len == f.vals_base) {
     // there is no operand that the token could continue.
     switch (tok.kind) {
-      .dot, .dslash, .lparen, .lbracket, .lbrace, .pipe, .plus, .minus, .star,
-      .slash, .amp, .ampamp, .pipepipe, .caret, .eqeq, .neq, .lt, .gt, .lte,
+      .dot, .dslash, .lparen, .lbracket, .lbrace, .pipe, .tilde, .plus, .minus,
+      .star, .slash, .amp, .ampamp, .pipepipe, .caret, .eqeq, .neq, .lt, .gt, .lte,
       .gte => {
         self.unexpected(impl, tok);
         self.expect = .operand;
@@ -979,8 +980,25 @@ fn operatorToken(self: *VerseParser, impl: *Impl, tok: Token) Error!bool {
         .kind = .block_head, .open = tok, .vals_base = self.vals.items.len,
         .ops_base = self.ops.items.len,
       });
-      try self.commitBlock(impl, null, null);
+      try self.commitBlock(impl, null, null, .{
+        .explicit_header = tok.kind == .pipe,
+      });
       return false;
+    },
+    .tilde => {
+      // `~{` starts a sorter block.
+      if (!f.call_open) {
+        const subject = self.vals.pop().?.node;
+        self.startCommand(impl, subject);
+        try impl.startCall();
+        self.top().call_open = true;
+      }
+      try self.frames.append(impl.allocator(), .{
+        .kind = .block_head, .open = tok, .vals_base = self.vals.items.len,
+        .ops_base = self.ops.items.len,
+      });
+      try self.commitBlock(impl, null, null, .{.sorter = true});
+      return true;
     },
     .colon => {
       if (f.kind == .coll) return self.collSeparator(impl, tok);
@@ -1223,18 +1241,29 @@ fn commitBlock(
   impl     : *Impl,
   name     : ?BlockName,
   name_expr: ?*model.Node,
+  mode     : struct {
+    /// the block has captures, so it has a header of its own.
+    explicit_header: bool = false,
+    /// the block is a sorter block, given with `~`.
+    sorter: bool = false,
+  },
 ) !void {
   const f      = self.top();
   const parent = impl.curLevel();
+  var is_sorter = false;
   if (name) |n| {
     try parent.command.pushName(n.pos, n.name, false, .block_no_config);
   } else if (name_expr) |node| {
     try parent.command.pushNameExpr(node, false);
-  } else try parent.command.pushPrimary(self.posOf(f.open), false);
+  } else if (mode.sorter) {
+    is_sorter = try parent.command.pushSorter(self.posOf(f.open));
+  } else is_sorter = try parent.command.pushPrimary(
+    self.posOf(f.open), false, mode.explicit_header);
   const fullast =
     if (parent.command.choseAstNodeParam()) false else parent.fullast;
   const config = parent.implicitBlockConfig();
   try impl.pushLevel(fullast);
+  impl.curLevel().sorter = is_sorter;
   const nf = self.top();
   nf.level_pushed = true;
   nf.config       = config;
@@ -1267,7 +1296,7 @@ fn blockHeadToken(self: *VerseParser, impl: *Impl, tok: Token) !bool {
         .pos  = self.posOf(f.open).span(self.posOf(tok)),
         .name = self.lexer.text(tok),
       };
-      try self.commitBlock(impl, name, null);
+      try self.commitBlock(impl, name, null, .{});
       return true;
     },
     .start, .brace => switch (tok.kind) {
@@ -1496,6 +1525,7 @@ fn specialChars(kind: VerseLexer.Kind) []const u21 {
     .qmark     => &.{'?'},
     .bang      => &.{'!'},
     .caret     => &.{'^'},
+    .tilde     => &.{'~'},
     .plus      => &.{'+'},
     .minus     => &.{'-'},
     .star      => &.{'*'},
@@ -1866,7 +1896,7 @@ fn closeFrame(self: *VerseParser, impl: *Impl, forced: bool) !void {
       impl.intpr().resetSyms(lvl.sym_start);
       try self.commitBlock(
         impl, null,
-        node orelse try impl.intpr().node_gen.poison(open_pos));
+        node orelse try impl.intpr().node_gen.poison(open_pos), .{});
       self.expect = .operator;
     },
   }

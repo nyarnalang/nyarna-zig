@@ -273,6 +273,7 @@ pub const Location = struct {
   pub const Additionals = struct {
     primary : ?model.Position,
     implicit: ?model.Position,
+    sortable: ?model.Position,
     varargs: ?model.Position,
     varmap : ?model.Position,
     mut    : ?model.Position,
@@ -461,11 +462,40 @@ pub const ResolvedAccess = struct {
   }
 };
 
+/// the assignment of the items of a sorter block to the parameters of a call.
+pub const SorterPlan = struct {
+  pub const Kind = enum {
+    /// no item has been assigned to the parameter.
+    none,
+    /// one item has been assigned to the parameter.
+    single,
+    /// any number of items have been assigned to the parameter, which has a
+    /// concat type.
+    concat,
+  };
+  /// for each item, the index of the parameter that it has been assigned to.
+  /// null for items of type void or poison.
+  targets: []const ?u15,
+  /// for each parameter, how the items are assigned to it.
+  kinds  : []const Kind,
+};
+
 pub const ResolvedCall = struct {
   ns    : u15,
   target: *Node,
   args  : []*Node,
   sig   : *const model.Signature,
+  /// the expressions of a sorter block argument. They are assigned to the
+  /// potential parameters of `sig` by their types (which may not be known when
+  /// the call is parsed), see `Interpreter.sortItems`. The arguments of those
+  /// parameters are placeholders until then.
+  sorter: ?[]*Node = null,
+  /// the position of the sorter block.
+  sorter_pos: ?model.Position = null,
+  /// set when the items of the sorter block have been assigned to parameters
+  /// (`Interpreter.sortItems`), which is not possible before their types are
+  /// known.
+  sorted: ?SorterPlan = null,
 
   pub fn node(self: *@This()) *Node {
     return Node.parent(self);
@@ -544,6 +574,8 @@ pub const UnresolvedCall = struct {
     name_expr: *Node,
     primary,
     position,
+    /// a sorter block, see `ResolvedCall.sorter`.
+    sorter,
 
     pub fn isDirect(self: ArgKind) bool {
       return self == .direct or self == .primary;

@@ -225,6 +225,7 @@ declare {
     type    : Type;
     primary = false;
     implicit = false;
+    sortable = false;
     varargs = false;
     varmap  = false;
     mut     = false;

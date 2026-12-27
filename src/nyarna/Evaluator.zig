@@ -238,7 +238,7 @@ fn callWithValues(
   values  : []const *model.Value,
 ) !*model.Value {
   const arena = borrowed.allocator(self.ctx.data.backing_allocator);
-  const exprs = try arena.alloc(*model.Expression, values.len);
+  const items = try arena.alloc(model.Expression.Call.Arg, values.len);
   const saved = try arena.alloc(bool, values.len);
   for (values, 0..) |val, i| {
     // the values are not constants. Evaluating them must not give them a base
@@ -251,7 +251,7 @@ fn callWithValues(
       .data          = .{.value = val},
       .expected_type = try self.ctx.types().valueType(val),
     };
-    exprs[i] = expr;
+    items[i] = .{.assigned = expr};
   }
   defer for (values, 0..) |val, i| {
     val.constant = saved[i];
@@ -268,7 +268,10 @@ fn callWithValues(
   const call = try arena.create(model.Expression);
   call.* = .{
     .pos  = pos,
-    .data = .{.call = .{.ns = 0, .target = target, .exprs = exprs}},
+    .data = .{.call = .{
+      .ns = 0, .target = target,
+      .args = .{.items = items, .sorter_entries = &.{}},
+    }},
     .expected_type = func.sig().returns,
   };
   return try self.evalCall(self, &call.data.call);
@@ -291,27 +294,68 @@ fn applySetter(
 
 pub fn fillParameterStackFrame(
   self    : *Evaluator,
-  exprs   : []*model.Expression,
+  args    : model.Expression.Call.Args,
   params  : []const model.Signature.Parameter,
   frame   : [*]model.StackItem,
   borrowed: *Borrowed,
 ) !bool {
-  std.debug.assert(exprs.len == params.len);
+  std.debug.assert(args.items.len == params.len);
   var seen_poison = false;
   var mut_index: ?usize = null;
-  for (exprs, params, 0..) |expr, param, i| {
-    if (param.capture == .mut) {
-      mut_index = i;
-      continue;
+  // the collectors of the arguments that are taken from a sorter block and
+  // have a concat type.
+  const alloc = self.ctx.data.backing_allocator;
+  const collectors: []?ConcatBuilder = if (args.sorter_entries.len > 0) (
+    try alloc.alloc(?ConcatBuilder, params.len)
+  ) else &.{};
+  defer if (collectors.len > 0) alloc.free(collectors);
+  for (collectors) |*c| c.* = null;
+  for (args.items, params, 0..) |item, param, i| switch (item) {
+    .assigned => |expr| {
+      if (param.capture == .mut) {
+        mut_index = i;
+        continue;
+      }
+      // the evaluated value is owned. The parameter takes over that reference.
+      const val = try self.evaluate(expr);
+      frame[i] = .{.value = val};
+      if (val.data == .poison) seen_poison = true;
+    },
+    .single_from_sorter => {},
+    .concat_from_sorter => collectors[i] = ConcatBuilder.init(
+      self.ctx, model.Position.intrinsic(), param.spec.t),
+  };
+  // the entries of the sorter block are evaluated in source order, whichever
+  // argument they are collected by.
+  for (args.sorter_entries) |entry| {
+    const val = try self.evaluate(entry.expr);
+    if (entry.target) |target| {
+      switch (args.items[target]) {
+        .single_from_sorter => {
+          frame[target] = .{.value = val};
+          if (val.data == .poison) seen_poison = true;
+        },
+        .concat_from_sorter => {
+          if (val.data == .poison) seen_poison = true
+          else try collectors[target].?.push(val);
+          val.release();
+        },
+        .assigned => unreachable,
+      }
+    } else {
+      if (val.data == .poison) seen_poison = true;
+      val.release();
     }
-    // the evaluated value is owned. The parameter takes over that reference.
-    const val = try self.evaluate(expr);
-    frame[i] = .{.value = val};
-    if (val.data == .poison) seen_poison = true;
   }
+  for (collectors, 0..) |*maybe, i| if (maybe.*) |*collector| {
+    const val = try collector.finish();
+    val.retain();
+    frame[i] = .{.value = val};
+  };
   // the argument for the `{mut}` parameter is evaluated after all others.
   if (mut_index) |i| {
-    const val = try self.bindMutArgument(exprs[i], frame, params, i, borrowed);
+    const val = try self.bindMutArgument(
+      args.items[i].assigned, frame, params, i, borrowed);
     frame[i] = .{.value = val};
     if (val.data == .poison) seen_poison = true;
   }
@@ -456,14 +500,14 @@ fn callConstructor(
   self    : *Evaluator,
   impl_ctx: anytype,
   pos     : model.Position,
-  args    : []*model.Expression,
+  args    : model.Expression.Call.Args,
   constr  : Types.Constructor,
   t       : model.Type,
 ) nyarna.Error!RetTypeForCtx(@TypeOf(impl_ctx)) {
   const callable = constr.callable.?;
   const target_impl =
     self.registeredFnForCtx(@TypeOf(impl_ctx), constr.impl_index);
-  std.debug.assert(args.len == callable.sig.parameters.len);
+  std.debug.assert(args.items.len == callable.sig.parameters.len);
   var frame: ?[*]model.StackItem = try self.setupParameterStackFrame(
     callable.sig.parameters.len, false, null);
   defer self.resetStackFrame(&frame, callable.sig.parameters.len, false);
@@ -489,12 +533,12 @@ fn evalExtFuncCall(
   pos     : model.Position,
   func    : *model.Function,
   ns      : u15,
-  args    : []*model.Expression,
+  args    : model.Expression.Call.Args,
 ) nyarna.Error!RetTypeForCtx(@TypeOf(impl_ctx)) {
   const ef = &func.data.ext;
   const target_impl =
     self.registeredFnForCtx(@TypeOf(impl_ctx), ef.impl_index);
-  std.debug.assert(args.len == func.sig().parameters.len);
+  std.debug.assert(args.items.len == func.sig().parameters.len);
   const target_frame = try self.setupParameterStackFrame(
     func.variables.num_values, ef.ns_dependent, func.variables.cur_frame);
   var frame_ptr = func.argStart(target_frame);
@@ -544,7 +588,7 @@ fn evalHighlightCall(
   pos     : model.Position,
   func    : *model.Function,
   ret     : model.Type,
-  args    : []*model.Expression,
+  args    : model.Expression.Call.Args,
 ) nyarna.Error!*model.Value {
   const target_frame = try self.setupParameterStackFrame(
     func.variables.num_values, false, func.variables.cur_frame);
@@ -586,7 +630,7 @@ fn evalHighlightCall(
       target_frame[1] = .{
         .value = (
           try self.ctx.values.textScalar(
-            args[1].pos, self.ctx.types().system.text, code[0..item.length])
+            args.at(1).pos, self.ctx.types().system.text, code[0..item.length])
         ).value(),
       };
       code = code[item.length..];
@@ -615,7 +659,7 @@ fn evalCall(
     .funcref => |fr| {
       switch (fr.func.data) {
         .ext => return self.evalExtFuncCall(
-          impl_ctx, call.expr().pos, fr.func, call.ns, call.exprs),
+          impl_ctx, call.expr().pos, fr.func, call.ns, call.args),
         .ny => |*nf| {
           const target_frame = try self.setupParameterStackFrame(
             fr.func.variables.num_values, false, fr.func.variables.cur_frame);
@@ -629,7 +673,7 @@ fn evalCall(
           var borrowed = Borrowed{};
           defer borrowed.release(self);
           if (try self.fillParameterStackFrame(
-              call.exprs, fr.func.sig().parameters,
+              call.args, fr.func.sig().parameters,
               fr.func.argStart(target_frame), &borrowed)) {
             fr.func.variables.cur_frame = target_frame;
             // the arguments are all set, they can be shown if an error occurs.
@@ -660,7 +704,7 @@ fn evalCall(
         // macros are expanded when they are called, no call is generated.
         .macro => unreachable,
         .hl => return try self.evalHighlightCall(
-          call.expr().pos, fr.func, call.expr().expected_type, call.exprs),
+          call.expr().pos, fr.func, call.expr().expected_type, call.args),
       }
     },
     .@"type" => |tv| {
@@ -668,7 +712,7 @@ fn evalCall(
         .named => |named| switch (named.data) {
           .record => |*rec| {
             std.debug.assert(
-              call.exprs.len == rec.constructor.sig.parameters.len);
+              call.args.items.len == rec.constructor.sig.parameters.len);
             var frame: ?[*]model.StackItem =
               try self.setupParameterStackFrame(
                 rec.constructor.sig.parameters.len, false, null);
@@ -679,7 +723,7 @@ fn evalCall(
             defer borrowed.release(self);
             if (
               try self.fillParameterStackFrame(
-                call.exprs, rec.constructor.sig.parameters, frame.? + 1,
+                call.args, rec.constructor.sig.parameters, frame.? + 1,
                 &borrowed)
             ) {
               const ret = try self.ctx.values.record(call.expr().pos, rec);
@@ -701,7 +745,7 @@ fn evalCall(
       return try self.checkConstructed(
         impl_ctx,
         try self.callConstructor(
-          impl_ctx, call.expr().pos, call.exprs,
+          impl_ctx, call.expr().pos, call.args,
           try self.ctx.types().typeConstructor(tv.t), tv.t),
         tv.t, call.expr().pos);
     },
@@ -720,8 +764,10 @@ pub fn evaluateKeywordCall(
   pos   : model.Position,
   ns    : u15,
   target: *model.Symbol,
-  args  : []*model.Expression,
+  exprs : []*model.Expression,
 ) !*model.Node {
+  const args =
+    try model.Expression.Call.Args.fromExprs(intpr.allocator(), exprs);
   switch (target.data) {
     .func => |func| {
       return self.evalExtFuncCall(intpr, pos, func, ns, args);
@@ -807,7 +853,7 @@ fn walkPath(
 
 /// returns the function if the call is a call of a `{getter}` accessor.
 fn getterOf(call: *const model.Expression.Call) ?*model.Function {
-  if (call.exprs.len == 0) return null;
+  if (call.args.items.len == 0) return null;
   const func = switch (call.target.data) {
     .value => |val| switch (val.data) {
       .funcref => |fr| fr.func,
@@ -824,7 +870,7 @@ fn getterOf(call: *const model.Expression.Call) ?*model.Function {
 /// slots.
 fn isBuiltinGetterCall(call: *const model.Expression.Call) bool {
   const func = getterOf(call) orelse return false;
-  if (call.exprs.len != 2 or func.data != .ext) return false;
+  if (call.args.items.len != 2 or func.data != .ext) return false;
   return switch (func.name.?.parent_type orelse return false) {
     .structural => |strct| switch (strct.*) {
       .list, .concat, .hashmap, .sequence => true,
@@ -840,7 +886,7 @@ pub fn isChain(expr: *const model.Expression) bool {
   return switch (expr.data) {
     .var_retrieval => true,
     .access        => |a| isChain(a.subject),
-    .call          => |*c| getterOf(c) != null and isChain(c.exprs[0]),
+    .call          => |*c| getterOf(c) != null and isChain(c.args.at(0)),
     else           => false,
   };
 }
@@ -852,9 +898,9 @@ fn lowestUserParent(expr: *const model.Expression) ?*model.Expression {
   switch (expr.data) {
     .access => |a| return lowestUserParent(a.subject),
     .call   => |*c| {
-      if (c.exprs.len == 0) return null;
-      return lowestUserParent(c.exprs[0]) orelse (
-        if (getterOf(c) != null and !isBuiltinGetterCall(c)) c.exprs[0]
+      if (c.args.items.len == 0) return null;
+      return lowestUserParent(c.args.at(0)) orelse (
+        if (getterOf(c) != null and !isBuiltinGetterCall(c)) c.args.at(0)
         else null
       );
     },
@@ -884,7 +930,7 @@ fn chainSlot(
     },
     .call => |*call| {
       const parent = (
-        try self.chainSlot(call.exprs[0], mutate, collect, borrowed)
+        try self.chainSlot(call.args.at(0), mutate, collect, borrowed)
       ) orelse return null;
       if (mutate) try self.makeUnique(parent);
       if (collect) |list| {
@@ -894,7 +940,7 @@ fn chainSlot(
         if (!mutate) unreachable;
         return try self.userGetterStep(call, parent, borrowed.?);
       }
-      const index = try self.evaluate(call.exprs[1]);
+      const index = try self.evaluate(call.args.at(1));
       defer index.release();
       switch (parent.*.data) {
         .concat => |*con| {
@@ -910,7 +956,7 @@ fn chainSlot(
         },
         .hashmap => |*map| {
           if (map.items.getPtr(index)) |slot| return slot;
-          self.ctx.logger.IndexError(call.exprs[1].pos, "<HashMap>: key");
+          self.ctx.logger.IndexError(call.args.at(1).pos, "<HashMap>: key");
         },
         else => unreachable,
       }
@@ -938,9 +984,9 @@ fn userGetterStep(
   };
   const arena = borrowed.allocator(self.ctx.data.backing_allocator);
   const backing = self.ctx.data.backing_allocator;
-  const args = try arena.alloc(*model.Value, call.exprs.len - 1);
-  for (call.exprs[1..], 0..) |arg_expr, i| {
-    args[i] = try self.evaluate(arg_expr);
+  const args = try arena.alloc(*model.Value, call.args.items.len - 1);
+  for (call.args.items[1..], 0..) |arg_item, i| {
+    args[i] = try self.evaluate(arg_item.assigned);
     try borrowed.owned.append(backing, args[i]);
   }
   const values = try arena.alloc(*model.Value, args.len + 1);
@@ -1366,6 +1412,7 @@ fn evalLocation(
   loc_val.default = loc.default;
   loc_val.primary = if (loc.additionals) |add| add.primary else null;
   loc_val.implicit = if (loc.additionals) |add| add.implicit else null;
+  loc_val.sortable = if (loc.additionals) |add| add.sortable else null;
   loc_val.varargs = if (loc.additionals) |add| add.varargs else null;
   loc_val.varmap  = if (loc.additionals) |add| add.varmap  else null;
   loc_val.mut     = if (loc.additionals) |add| add.mut     else null;
@@ -1417,7 +1464,7 @@ const Caller = struct {
         .data = .{.call = .{
           .ns     = undefined,
           .target = t_val_expr,
-          .exprs  = undefined,
+          .args   = undefined,
         }},
         .expected_type = ret_type,
       };
@@ -1435,14 +1482,18 @@ const Caller = struct {
 
   fn call(self: @This(), input: *model.Expression, index: usize) !*model.Value {
     if (self.call_expr) |expr| {
-      var args: [2]*model.Expression = .{input, undefined};
-      expr.exprs = if (self.takes_index) blk: {
+      var args: [2]model.Expression.Call.Arg =
+        .{.{.assigned = input}, undefined};
+      const items = if (self.takes_index) blk: {
         const index_val = try self.eval.ctx.intValue(
           input.pos, &self.eval.ctx.types().system.positive.named.data.numeric,
           @as(i64, @intCast(index + 1)));
-        args[1] = try self.eval.ctx.createValueExpr(index_val.value());
+        args[1] = .{
+          .assigned = try self.eval.ctx.createValueExpr(index_val.value()),
+        };
         break :blk args[0..2];
       } else args[0..1];
+      expr.args = .{.items = items, .sorter_entries = &.{}};
       return try self.eval.evalCall(self.eval, expr);
     } else return try self.eval.evaluate(input);
   }
@@ -2273,7 +2324,7 @@ pub fn processBackends(
     .data = .{.call = .{
       .ns = 0,
       .target = undefined,
-      .exprs = undefined,
+      .args = undefined,
     }},
     .expected_type = undefined,
   };
@@ -2294,10 +2345,10 @@ pub fn processBackends(
       call.target = try self.ctx.createValueExpr((
         try self.ctx.values.funcRef(model.Position.intrinsic(), backend)
       ).value());
-      var args = [_]*model.Expression{
-        try self.ctx.createValueExpr(doc_val.value()),
+      var args = [_]model.Expression.Call.Arg{
+        .{.assigned = try self.ctx.createValueExpr(doc_val.value())},
       };
-      call.exprs = &args;
+      call.args = .{.items = &args, .sorter_entries = &.{}};
       call_expr.expected_type = backend.callable.sig.returns;
       const outputs = try self.evalCall(self, call);
 

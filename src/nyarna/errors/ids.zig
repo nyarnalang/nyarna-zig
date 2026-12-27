@@ -28,6 +28,10 @@ pub const Warning = enum {
   /// in front of a line that is indented more than the line before and starts
   /// with a structure that would continue that line if the newline was escaped.
   SuspiciousNewlineConcatenation,
+  /// a record that embeds records with `{sortable}` parameters cannot inherit
+  /// the flags, since they would conflict with each other or with the primary
+  /// parameter.
+  SortableNotInherited,
 };
 
 pub const GenericParserError = enum {
@@ -36,6 +40,8 @@ pub const GenericParserError = enum {
   AccessorMissingThisMutability, AccessorForbiddenMutability,
   AccessorParametersMismatch,
   InvariantParameterCount, InvariantWrongReturnType,
+  SortableWithBlockHeader, SorterIndicatorNotAllowed, SorterScalarContent,
+  NoSortableParameters, SorterStatementInStaticCall, SortableMutParameter,
   NonDefinitionFlag, BlockHeaderNotAllowedForDefinition, MissingSymbolName,
   MissingSymbolType, MissingSymbolEntity, PrefixedSymbolMustBeCalled,
   AstNodeInNonKeyword, CannotResolveImmediately, InvalidLvalue,
@@ -168,7 +174,7 @@ pub const PreviousOccurenceError = enum {
   DuplicateParameterArgument, MissingParameterArgument, DuplicateSymbolName,
   MissingEndCommand, CannotAssignToConst, DuplicateEnumValue,
   MultipleModuleKinds, DuplicateMappingKey, DuplicateSuffix,
-  DuplicateMatchType,
+  DuplicateMatchType, SortableOverlap, SorterExplicitArgument,
   MergeSubjectsIncompatible, DuplicateProtosyms, RelationshipConflict,
   OverrideInSameBlock, OverriddenLivesShorter, OutlivesHidingRelationship,
   ExportedRelationshipConflict,
@@ -201,6 +207,16 @@ pub const TypeError = enum {
    InvalidInnerListType,
    /// gives one type.
    InvalidInnerSequenceType,
+   /// gives one type: the type of a parameter that receives the content of a
+   /// sorter block but isn't a Record, an Intersection, or a Concat or
+   /// Optional of one.
+   NotSortableType,
+   /// gives one type: the type of an expression in a sorter block that no
+   /// parameter can receive.
+   SorterNoParameter,
+   /// gives one type: the type of an expression in a sorter block whose
+   /// parameter does not take optional values or concatenations.
+   SorterNeedsCollection,
    /// gives one type.
    InvalidDirectSequenceType,
    /// gives one type

@@ -1,0 +1,52 @@
+=== Sorter blocks in verse
+--- input:Doc
+\standalone(schema=\import(Schema))
+
+\SchemaDef(root=\Table):
+  Col = \Record:
+    span: \Optional(\Natural)
+  \end(Record)
+  Row = \Record:
+    t: \Text {implicit}
+  \end(Record)
+  Table = \Record:
+    cols: \Concat(\Col) {sortable}
+    rows: \Concat(\Row) {primary}:~
+  \end(Record)
+\end(SchemaDef)
+--- input
+\standalone(schema=\import(Doc))
+
+\verse:
+  Table ~{
+    Col(span=2)
+    Row("a")
+    Col()
+    Row("b")
+  }
+\end(verse)
+--- document
++RECORD Table
+  >FIELD cols
+  +CONCAT Concat<Col>
+    +RECORD Col
+      >FIELD span
+      =NUM Natural 2
+    -RECORD
+    +RECORD Col
+      >FIELD span
+      =VOID
+    -RECORD
+  -CONCAT
+  >FIELD rows
+  +CONCAT Concat<Row>
+    +RECORD Row
+      >FIELD t
+      =TEXT Text "a"
+    -RECORD
+    +RECORD Row
+      >FIELD t
+      =TEXT Text "b"
+    -RECORD
+  -CONCAT
+-RECORD

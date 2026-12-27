@@ -38,6 +38,9 @@ pub const Ast = struct {
 pub const BlockHeader = struct {
   config       : ?model.BlockConfig = null,
   swallow_depth: ?u21 = null,
+  /// set if the header is `~`, which makes the block a sorter block. Only
+  /// valid in the default header of a primary parameter.
+  sorter       : bool = false,
 
   pub fn value(self: *@This()) *Value {
     return Value.parent(self);
@@ -170,6 +173,7 @@ pub const Location = struct {
   default: ?*Expression    = null,
   primary: ?model.Position = null,
   implicit: ?model.Position = null,
+  sortable: ?model.Position = null,
   varargs: ?model.Position = null,
   varmap : ?model.Position = null,
   mut    : ?model.Position = null,

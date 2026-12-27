@@ -770,6 +770,12 @@ fn procAfterBlocksColon(self: *Lexer, cur: *u21) ?Token {
       self.recent_end = self.walker.before;
       return .pipe;
     },
+    '~' => {
+      self.state = self.afterHeaderState();
+      self.cur_stored = self.walker.nextInline();
+      self.recent_end = self.walker.before;
+      return .tilde;
+    },
     else => {
       self.state = self.afterHeaderState();
       return null;

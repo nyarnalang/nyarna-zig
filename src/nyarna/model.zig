@@ -470,6 +470,9 @@ pub const Signature = struct {
     capture: enum {default, varargs, mut},
     default: ?*Expression,
     config : ?BlockConfig,
+    /// whether the parameter has been flagged `{sortable}`: a sorter block
+    /// argument may assign expressions to it.
+    sortable: bool = false,
   };
 
   parameters  : []Parameter,
@@ -478,6 +481,9 @@ pub const Signature = struct {
   /// single unnamed argument is mapped to it, and arguments of other
   /// parameters must be named.
   implicit    : bool = false,
+  /// true iff the primary parameter has the default header `:~`: a primary
+  /// block that has no header of its own is a sorter block.
+  sorter      : bool = false,
   varmap      : ?u21,
   auto_swallow: ?struct{
     param_index: u21,

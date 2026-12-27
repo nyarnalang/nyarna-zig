@@ -343,6 +343,7 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         val.* = .{
           .primary  = src.primary,
           .implicit = src.implicit,
+          .sortable = src.sortable,
           .varargs = src.varargs,
           .varmap  = src.varmap,
           .mut     = src.mut,
@@ -409,6 +410,13 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
           .args   = args,
           .sig    = rc.sig,
           .ns     = rc.ns,
+          .sorter = if (rc.sorter) |items| blk: {
+            const copied = try self.allocator.alloc(*Node, items.len);
+            for (items, 0..) |item, i| copied[i] = try self.copy(item);
+            break :blk copied;
+          } else null,
+          .sorter_pos = rc.sorter_pos,
+          .sorted = rc.sorted,
         })
       ).node();
     },
@@ -465,6 +473,7 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
             .name_expr => |nexpr| .{.name_expr = try self.copy(nexpr)},
             .primary   => .primary,
             .position  => .position,
+            .sorter    => .sorter,
           },
           .content = try self.copy(arg.content),
           .had_explicit_block_config = arg.had_explicit_block_config,
@@ -844,12 +853,14 @@ pub fn locationFromValue(
   });
   if (
     value.primary != null or value.implicit != null or
+    value.sortable != null or
     value.varargs != null or value.varmap != null or value.mut != null or
     value.header != null
   ) {
     const add = try self.allocator.create(Node.Location.Additionals);
     inline for ([_][]const u8{
-        "primary", "implicit", "varargs", "varmap", "mut", "header"}) |field|
+        "primary", "implicit", "sortable", "varargs", "varmap", "mut",
+        "header"}) |field|
       @field(add, field) = @field(value, field);
     loc_node.additionals = add;
   }

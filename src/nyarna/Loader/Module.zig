@@ -470,7 +470,7 @@ pub const OptionRegistrar = struct {
       self.ml.loader.logger.NotAllowedForOption(header.value().origin);
     }
     for ([_]?model.Position{
-      loc.primary, loc.implicit, loc.varargs, loc.varmap}) |item| {
+      loc.primary, loc.implicit, loc.sortable, loc.varargs, loc.varmap}) |item| {
       if (item) |pos| self.ml.loader.logger.NotAllowedForOption(pos);
     }
     for (self.ml.options) |item| {

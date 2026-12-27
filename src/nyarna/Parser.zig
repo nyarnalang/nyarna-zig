@@ -435,7 +435,7 @@ fn tokenRole(self: *@This(), token: model.Token) ?SyntaxItem.Role {
     .escape  => .escape,
     .closer, .ns_char, .access, .assign, .list_start, .list_end, .comma,
     .bracket_open, .locations_end, .name_sep, .id_set, .blocks_sep, .block_name_sep, .diamond_open,
-    .diamond_close, .pipe, .special, .verse_host_end => .special,
+    .diamond_close, .pipe, .tilde, .special, .verse_host_end => .special,
     .symref => self.symrefRole(),
     .identifier, .call_id, .swallow_depth => .tag,
     .block_end_open => .keyword,
