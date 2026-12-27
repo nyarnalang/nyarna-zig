@@ -322,12 +322,12 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         },
         .unprocessed, .none => {},
       }
-      break :blk (
-        try self.@"if"(node.pos, try self.copy(ifn.condition),
-          try self.ctx.values.ast(try body_gen.copy(ifn.then.root), null, &.{},
-            try self.copyVarDefs(ifn.then.capture)),
-          if (ifn.@"else") |en| try self.copy(en) else null)
-      ).node();
+      const copied = try self.@"if"(node.pos, try self.copy(ifn.condition),
+        try self.ctx.values.ast(try body_gen.copy(ifn.then.root), null, &.{},
+          try self.copyVarDefs(ifn.then.capture)),
+        if (ifn.@"else") |en| try self.copy(en) else null);
+      copied.depends_on_arg = ifn.depends_on_arg;
+      break :blk copied.node();
     },
     .import  => unreachable, // not allowed inside of schemadef /extensiondef
     .literal => |*lit| blk: {

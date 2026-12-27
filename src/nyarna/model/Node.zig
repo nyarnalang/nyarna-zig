@@ -214,6 +214,9 @@ pub const If = struct {
     generated  : ?*Symbol.Variable,
     unprocessed, none
   } = .unprocessed,
+  /// set if the condition depends on a parameter of a template, see
+  /// `Node.arg_level`. The capture variable then does, too.
+  depends_on_arg: bool = false,
 
   pub fn node(self: *@This()) *Node {
     return Node.parent(self);
@@ -864,6 +867,81 @@ level: u16 = 0,
 /// if the subject contains such a node of its own template or of an enclosing
 /// one (`lib.system.match`), since the type depends on the argument.
 arg_level: u16 = 0,
+
+/// whether the node contains a replaced parameter of a template of the given
+/// level or below (see `model.Node.arg_level`). Only the kinds of nodes that
+/// make up expressions are searched.
+pub fn containsArgument(node: *Node, level: u16) bool {
+  if (node.arg_level != 0 and node.arg_level <= level) return true;
+  switch (node.data) {
+    .unresolved_call => |*uc| {
+      if (containsArgument(uc.target, level)) return true;
+      for (uc.proto_args) |arg| {
+        if (containsArgument(arg.content, level)) return true;
+      }
+    },
+    .resolved_call => |*rc| {
+      if (containsArgument(rc.target, level)) return true;
+      for (rc.args) |arg| if (containsArgument(arg, level)) return true;
+    },
+    .unresolved_access => |*ua| {
+      return containsArgument(ua.subject, level) or
+        containsArgument(ua.name, level);
+    },
+    .resolved_access => |*ra| return containsArgument(ra.base, level),
+    .concat => |*con| {
+      for (con.items) |item| if (containsArgument(item, level)) return true;
+    },
+    .seq => |*seq| {
+      for (seq.items) |item| {
+        if (containsArgument(item.content, level)) return true;
+      }
+    },
+    .intrinsic_op => |*op| {
+      for (op.operands) |operand| {
+        if (containsArgument(operand, level)) return true;
+      }
+    },
+    .list_literal => |*ll| {
+      for (ll.items) |item| if (containsArgument(item, level)) return true;
+    },
+    .map_literal => |*ml| {
+      for (ml.keys) |key| if (containsArgument(key, level)) return true;
+      for (ml.values) |value| if (containsArgument(value, level)) return true;
+    },
+    .varargs => |*va| {
+      for (va.content.items) |item| {
+        if (containsArgument(item.node, level)) return true;
+      }
+    },
+    .varmap => |*vm| {
+      for (vm.content.items) |item| {
+        switch (item.key) {
+          .node   => |key| if (containsArgument(key, level)) return true,
+          .direct => {},
+        }
+        if (containsArgument(item.value, level)) return true;
+      }
+    },
+    .unrolled => |*un| return containsArgument(un.inner, level),
+    // a capture variable of a conditional on a parameter.
+    .resolved_symref => |*rs| switch (rs.sym.data) {
+      .variable => |*v| return v.template_dependent,
+      else => {},
+    },
+    .expression => |expr| switch (expr.data) {
+      .var_retrieval => |*vr| return vr.variable.template_dependent,
+      // the argument of a keyword parameter of type `Ast`.
+      .value => |val| switch (val.data) {
+        .ast => |*ast| return containsArgument(ast.root, level),
+        else => {},
+      },
+      else => {},
+    },
+    else => {},
+  }
+  return false;
+}
 
 fn parent(it: anytype) *Node {
   const t = @typeInfo(@TypeOf(it)).pointer.child;

@@ -3170,6 +3170,14 @@ fn tryInterpretMatch(
   match: *model.Node.Match,
   stage: Stage,
 ) nyarna.Error!?*model.Expression {
+  var exact_scalars = false;
+  // a match inside of a template whose keyword has been executed when the
+  // template was defined: the subject depends on a parameter through the
+  // capture variable of a conditional, which is only known now.
+  if (
+    !match.allow_dead_branches and match.node().level != 0 and
+    model.Node.containsArgument(match.subject, match.node().level)
+  ) match.allow_dead_branches = true;
   if (match.allow_dead_branches) {
     // the subject depends on a parameter of a template, so its type is that of
     // the argument: branches for other types are dead and not interpreted.
@@ -3180,19 +3188,41 @@ fn tryInterpretMatch(
       .success    => {
         const subject_type =
           (try self.probeType(match.subject, stage, false)) orelse return null;
+        // a subject of a type that cannot be part of an intersection (e.g. an
+        // enum) is matched by the branch for exactly that type, all others
+        // are dead. If the subject has another type, the branches for such
+        // types are dead.
+        exact_scalars = IntersectionChecker.isNonIntersectable(subject_type);
         var live: usize = 0;
         for (match.cases) |case| {
           const branch = case.t.data.expression.data.value.data.@"type".t;
-          if (MatchBuilder.isReachable(subject_type, branch)) {
+          const reachable = if (exact_scalars)
+            branch.eql(subject_type)
+          else if (IntersectionChecker.isNonIntersectable(branch))
+            false
+          else MatchBuilder.isReachable(subject_type, branch);
+          if (reachable) {
             match.cases[live] = case;
             live += 1;
           }
         }
         match.cases = match.cases[0..live];
+        if (exact_scalars and live == 0) {
+          self.ctx.logger.UncoveredMatchType(
+            &.{subject_type.at(match.node().pos)});
+          const expr = try self.ctx.global().create(model.Expression);
+          expr.* = .{
+            .pos = match.node().pos,
+            .data = .poison,
+            .expected_type = self.ctx.types().poison(),
+          };
+          return expr;
+        }
       },
     }
   }
   var builder = try MatchBuilder.init(self, match.node().pos, match.cases.len);
+  builder.checker.exact_scalars = exact_scalars;
   switch (try self.tryInterpretMatchCases(match, stage, &builder)) {
     .poison => {
       const expr = try self.ctx.global().create(model.Expression);
@@ -5872,6 +5902,14 @@ fn tryResolveIfCond(
       return .poison;
     } else return .success;
   }
+  // an `\if` in a template is executed when the template is defined, so the
+  // condition is only known to depend on a parameter once the template has
+  // been applied.
+  const level = ifn.then.root.level;
+  if (
+    !ifn.depends_on_arg and level != 0 and
+    model.Node.containsArgument(ifn.condition, level)
+  ) ifn.depends_on_arg = true;
   const cond_expr = (
     if (ifn.condition.data == .literal) (
       try self.interpretWithTargetScalar(
@@ -5914,6 +5952,7 @@ fn tryResolveIfCond(
               .container  = container,
               .offset     = 0,
               .kind       = .given,
+              .template_dependent = ifn.depends_on_arg,
             }},
             .parent_type = null,
             .level = ifn.then.root.level,

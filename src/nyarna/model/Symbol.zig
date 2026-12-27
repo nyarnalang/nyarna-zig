@@ -33,6 +33,10 @@ pub const Variable = struct {
   /// the macro's parameter variables). References to it in the macro's body
   /// become `Node.MacroArg`.
   macro_param: ?u32 = null,
+  /// set for a capture variable whose value depends on a parameter of a
+  /// template (see `Node.arg_level`), so that `\match` on it can drop the
+  /// branches for other types.
+  template_dependent: bool = false,
 
   pub fn sym(self: *Variable) *Symbol {
     return Symbol.parent(self);

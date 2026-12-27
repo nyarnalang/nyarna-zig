@@ -17,11 +17,28 @@ const Result = struct {
 intpr  : *Interpreter,
 scalar : ?model.SpecType = null,
 unique : bool,
+/// if set, enum, numeric and dimension types are kept as they are instead of
+/// being refused (for `unique`) or converted to Text. This is for the
+/// branches of a `\match` in a template that has been selected for a subject
+/// of such a type, see `Interpreter.tryInterpretMatch`.
+exact_scalars: bool = false,
 
 pub fn init(intpr  : *Interpreter, unique : bool) IntersectionChecker {
   return .{
     .intpr   = intpr,
     .unique  = unique,
+  };
+}
+
+/// whether the type cannot be part of an intersection: it is a scalar that
+/// intersections only hold as Text.
+pub fn isNonIntersectable(t: model.Type) bool {
+  return switch (t) {
+    .named => |named| switch (named.data) {
+      .numeric, .dimension, .@"enum" => true,
+      else => false,
+    },
+    .structural => false,
   };
 }
 
@@ -42,7 +59,9 @@ pub fn push(
     },
     .named => |named| switch (named.data) {
       .textual, .space, .literal => Result{.scalar = t.*},
-      .numeric, .dimension, .@"enum" => if (self.unique) {
+      .numeric, .dimension, .@"enum" => if (self.exact_scalars) (
+        Result{.scalar = t.*}
+      ) else if (self.unique) {
         self.intpr.ctx.logger.InvalidMatchType(&.{t.at(pos)});
         return false;
       } else Result{.scalar = self.intpr.ctx.types().text()},

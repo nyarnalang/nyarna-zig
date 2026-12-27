@@ -1,0 +1,47 @@
+=== A match in a macro can have branches for types that intersections cannot hold
+--- input
+\import(meta)
+\declare:
+  Color = \Enum(red, green)
+  A = \Record:
+    x: \Text
+  \end(Record)
+  show = \macro[v: \Ast]:
+    \match(\v):
+    :(\Color):|\c|
+    color:\c
+    :(\Natural):|\n|
+    number:\n
+    :(\A):|\a|
+    A:\a::x
+    \end(match)
+  \end(macro)
+  Attrs = \Record:
+    c: \Optional(\Color)
+    n: \Optional(\Natural)
+    t: \Optional(\Text)
+  \end(Record)
+  attrs = \macro[e: \Ast]:
+    \unroll(\params(\typeOf(\e))):|\p|
+      \if(\access(\e, \p::name())):|\v|
+        \match(\v):
+        :(\Color):|\c|
+        <\p::name()=color \c>
+        :(\Natural):|\n|
+        <\p::name()=number \n>
+        :(\Text):|\t|
+        <\p::name()=text \t>
+        \end(match)
+      \end(if)
+    \end(unroll)
+  \end(macro)
+\end(declare)
+\show(\Color(red)) \show(\Natural(3)) \show(\A(a))
+\var[at = \Attrs(green, 4, some)]
+\attrs(\at)
+--- output
+
+
+color:red number:3 A:a
+
+<c=color green><n=number 4><t=text some>
