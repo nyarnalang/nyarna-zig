@@ -1,0 +1,43 @@
+=== An argument keeps its names when it is put into the body of an unroll
+--- input
+\import(meta)
+
+\declare:
+  Tag = \Record[v: \Text]
+  R = \Record[a: \Optional(\Text) {\Tag(alpha)}; b: \Optional(\Text)]
+  qual = \macro[e: \Ast; n: \Ast]:
+    \verse:
+      Type.name(typeOf(e)) & "." & (
+        \if(\annotation(\typeOf(e), n, \Tag)) |a| {
+          a.v
+        } :else {
+          n
+        }
+      )
+    \end(verse)
+  \end(macro)
+  show = \macro[e: \Ast]:
+    \verse:
+      unroll(params(typeOf(e))) |p| {
+        if(access(e, p.name())) |v| {
+          match(v) :(Text) |t| {
+            " " & qual(e, p.name()) & "=" & t
+          }
+        }
+      }
+    \end(verse)
+  \end(macro)
+  f = \func[x: \Intersection(\R, \Text)]:
+    \match(\x):
+    :(\Text):|\t|
+      \t
+    :(\R):|\t|
+      \show(\t)
+    \end(match)
+  \end(func)
+\end(declare)
+\f(\R(a=x, b=y))
+--- output
+
+ R.alpha=x R.b=y
+--- end-marker

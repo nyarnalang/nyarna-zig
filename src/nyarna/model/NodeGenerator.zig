@@ -38,6 +38,9 @@ substitution: ?*const Substitution = null,
 /// `Node.level`. 0 if copies are not part of an application: they keep the
 /// levels of the nodes they are copied from.
 level: u16 = 0,
+/// set by `copy` for the arguments of earlier applications that are copied
+/// as part of a template: their nodes keep their levels.
+keep_levels: bool = false,
 /// if set, `copy` gives the copies of nodes that own a stack frame (functions,
 /// loops, frame roots) frames of their own.
 ///
@@ -150,7 +153,15 @@ fn copyReplacement(
 /// is not 0), the copies get its level, and the copies of parameter references
 /// are the arguments, which are marked as such.
 pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
-  const ret = try self.copyNode(node);
+  // a node with `arg_level` is an argument of an earlier application that has
+  // been put into the template that is applied now (e.g. into the body of an
+  // `\unroll`). It and the nodes below it keep the levels of the application
+  // they come from, so that their names are looked up like at the caller. They
+  // may still contain references to parameters of this template, which are
+  // replaced.
+  var inner = self;
+  if (self.level != 0 and node.arg_level != 0) inner.keep_levels = true;
+  const ret = try inner.copyNode(node);
   if (node.data == .macro_arg and self.substitution != null) {
     // `ret` is the argument. It keeps its level, which is the one of the
     // application it was created in; it may have been replaced before, in
@@ -159,7 +170,8 @@ pub fn copy(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
       @min(ret.arg_level, self.level));
     return ret;
   }
-  ret.level     = if (self.level != 0) self.level else node.level;
+  ret.level =
+    if (self.level != 0 and !inner.keep_levels) self.level else node.level;
   ret.arg_level = node.arg_level;
   return ret;
 }
