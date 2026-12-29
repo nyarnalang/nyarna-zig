@@ -1,8 +1,7 @@
-=== A generic template for an enum subject needs a template
+=== A generic template needs a subject of a type that can be matched
 --- input
 \declare:
-  Dir = \Enum(ltr, rtl)
-  f = \func[x: \Dir]:
+  f = \func[x: \List(\Text)]:
     \match(\x):
     :generic:|\e|
       \e
@@ -10,5 +9,5 @@
   \end(func)
 \end(declare)
 --- errors:expr
-6:12 - 6:14 GenericSubjectType
-  main = Dir
+5:12 - 5:14 GenericSubjectType
+  main = List<Text>

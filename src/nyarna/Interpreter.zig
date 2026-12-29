@@ -3211,13 +3211,11 @@ fn expandGenericCases(
   const missing_opt: ?[]model.Type = if (
     IntersectionChecker.isNonIntersectable(subject_type)
   ) blk: {
-    // an enum, numeric or dimension type is matched by a branch for exactly
-    // that type, which is only possible in a template whose subject depends
-    // on a parameter (see `tryInterpretMatch`).
-    const in_template = match.allow_dead_branches or (
-      match.node().level != 0 and
-      model.Node.containsArgument(match.subject, match.node().level));
-    if (!in_template) break :blk null;
+    // an enum, numeric or dimension type cannot be part of an intersection, so
+    // the subject has exactly this type, which a branch for exactly that type
+    // accepts (`exact_scalars` in `tryInterpretMatch`). The branches of other
+    // such types are dead.
+    match.allow_dead_branches = true;
     for (branches) |branch| if (branch.eql(subject_type)) {
       break :blk &.{};
     };
@@ -3355,6 +3353,22 @@ fn tryInterpretMatch(
   } else return null;
 }
 
+/// calculates the input type of the matcher and gives its variable that type,
+/// which has to be done before the body is probed or interpreted, since a
+/// `generic` branch is instantiated for it. Returns null if it cannot be
+/// calculated yet.
+pub fn prepareMatcher(
+  self   : *Interpreter,
+  matcher: *model.Node.Matcher,
+  stage  : Stage,
+) nyarna.Error!?model.Type {
+  const input_type = (
+    try self.matcherInputType(matcher, stage)
+  ) orelse return null;
+  matcher.variable.spec = input_type.at(matcher.node().pos);
+  return input_type;
+}
+
 /// the type that a matcher accepts: the one given as `input`, or the
 /// intersection of the types of its cases. Returns null if it cannot be
 /// calculated yet.
@@ -3432,10 +3446,9 @@ pub fn tryPregenMatcherFunc(
 ) !?*model.Function {
   if (matcher.pregen) |pregen| return pregen;
   const input_type = (
-    try self.matcherInputType(matcher, stage)
+    try self.prepareMatcher(matcher, stage)
   ) orelse return null;
   if (input_type.isNamed(.poison)) return null;
-  matcher.variable.spec = input_type.at(matcher.node().pos);
 
   var finder = Types.CallableReprFinder.init(self.ctx.types());
   try finder.pushType(input_type, matcher.variable.sym().name);
@@ -3469,9 +3482,8 @@ pub fn tryInterpretMatcher(
     // the type of the subject must be known before the body is probed, since
     // a `generic` branch is instantiated for it.
     const input_type = (
-      try self.matcherInputType(matcher, stage)
+      try self.prepareMatcher(matcher, stage)
     ) orelse return null;
-    matcher.variable.spec = input_type.at(matcher.node().pos);
     if (input_type.isNamed(.poison)) {
       matcher.node().data = .poison;
       return null;
@@ -6730,6 +6742,17 @@ pub fn probeType(
       }
     },
     .match    => |*match| {
+      // the type of the match includes the types of the generated cases.
+      if (match.generic != null) switch (
+        try self.expandGenericCases(match, stage)
+      ) {
+        .unfinished => return null,
+        .poison     => {
+          node.data = .poison;
+          return self.ctx.types().poison();
+        },
+        .success    => {},
+      };
       switch (try self.ensureMatchTypesPresent(match.cases, stage)) {
         .unfinished => return null,
         .poison     => {

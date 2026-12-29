@@ -1,0 +1,35 @@
+=== A generic template is instantiated for an enum or numeric subject anywhere
+--- input
+\import(meta)
+
+\declare:
+  Dir = \Enum(ltr, rtl)
+  Count = \Numeric(\Number, min=1, exp=0)
+  dir = \func[x: \Dir]:
+    \match(\x):
+    :generic:|\e|
+      <\Type::name(\typeOf(\e)) \e>
+    \end(match)
+  \end(func)
+  count = \func[x: \Count]:
+    \match(\x):
+    :(\Dir):|\d|
+      never
+    :generic:|\e|
+      <\Type::name(\typeOf(\e)) \e>
+    \end(match)
+  \end(func)
+  flag = \func[x: \Bool]:
+    \match(\x):
+    :(\Bool):|\b|
+      explicit \b
+    :generic:|\e|
+      unused
+    \end(match)
+  \end(func)
+\end(declare)
+\dir(rtl) \count(3) \flag(true)
+--- output
+
+<Dir rtl> <Count 3> explicit true
+--- end-marker

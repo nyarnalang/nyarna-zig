@@ -1,7 +1,7 @@
 === A generic template needs a subject whose type is made of records
 --- input
 \declare:
-  f = \func[x: \Integer]:
+  f = \func[x: \List(\Text)]:
     \match(\x):
     :generic:|\e|
       \e
@@ -10,4 +10,4 @@
 \end(declare)
 --- errors:expr
 5:12 - 5:14 GenericSubjectType
-  main = Integer
+  main = List<Text>

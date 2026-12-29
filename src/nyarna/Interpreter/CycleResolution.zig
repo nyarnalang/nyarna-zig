@@ -255,6 +255,13 @@ const FixpointContext = struct {
   }
 
   fn probeMatcher(fc: *FixpointContext, matcher: *model.Node.Matcher) !bool {
+    // the type of the subject must be known for a `generic` branch.
+    const input_type = (
+      try fc.dres.intpr.prepareMatcher(matcher, .{
+        .kind = .intermediate, .resolve_ctx = &fc.ctx,
+      })
+    ) orelse return false;
+    if (input_type.isNamed(.poison)) return false;
     const new_type = if (
       try fc.dres.intpr.probeType(matcher.body.node(), .{
         .kind = .intermediate, .resolve_ctx = &fc.ctx,
