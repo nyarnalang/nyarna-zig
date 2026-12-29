@@ -1,0 +1,39 @@
+=== A generic template of match is instantiated for the types no branch accepts
+--- input
+\import(meta)
+
+\declare:
+  Em = \Record[body: \Text {primary}]
+  Strong = \Record[body: \Text {primary}]
+  P = \Record[body: \Text {primary}]
+  Inline = \Intersection(\Text, \Em, \Strong)
+  Any = \Intersection(\Inline, \P)
+  render = \func[x: \Any]:
+    \match(\x):
+    :generic:|\e|
+      <\Type::name(\typeOf(\e)) \e::body>
+    :(\Text):|\t|
+      \t
+    \end(match)
+  \end(func)
+  kind = \func[x: \Any]:
+    \match(\x):
+    :(\P):|\p|
+      block
+    :generic:|\e|
+      \match(\e):
+      :(\Inline):|\i|
+        inline
+      :(\P):|\a|
+        other
+      \end(match)
+    \end(match)
+  \end(func)
+\end(declare)
+\render(\Em(a)) \render(\Strong(b)) \render(c) \render(\P(d))
+\kind(\Em(a)) \kind(\P(a)) \kind(a)
+--- output
+
+<Em a> <Strong b> c <P d>
+inline block inline
+--- end-marker

@@ -136,6 +136,40 @@ pub fn isReachable(subject: model.Type, branch: model.Type) bool {
   return false;
 }
 
+/// given a list of branch types of a `match`, calculates and returns all types
+/// a subject value evaluated from an expression of the given type may have
+/// that is not covered by any branch type according to `match`'s semantics.
+/// a record value is covered by any of the record's embedded types on a
+/// branch, besides the record type itself.
+///
+/// returns null if the subject's type is not a record, textual or an
+/// intersection of those.
+pub fn uncovered(
+  alloc   : std.mem.Allocator,
+  subject : model.Type,
+  branches: []const model.Type,
+) std.mem.Allocator.Error!?[]model.Type {
+  const sp = subjectParts(&subject) orelse return null;
+  var res: std.ArrayList(model.Type) = .empty;
+  if (sp.scalar) |s| {
+    const covered = for (branches) |branch| {
+      if (branchParts(&branch).scalar) |bs| if (bs.eql(s)) break true;
+    } else false;
+    if (!covered) try res.append(alloc, s);
+  }
+  for (sp.records) |r| {
+    const rrec = &r.named.data.record;
+    var covered = false;
+    for (branches) |branch| {
+      for (branchParts(&branch).records) |b| {
+        if (rrec.isOrEmbeds(&b.named.data.record)) covered = true;
+      }
+    }
+    if (!covered) try res.append(alloc, r);
+  }
+  return res.items;
+}
+
 /// checks the branches against the type of the subject. Every value the
 /// subject may have must be accepted by a branch, and every branch must be
 /// able to receive a value. Returns false (after logging errors) if not.

@@ -1,0 +1,26 @@
+=== A generic template of match in verse and in a macro
+--- input
+\import(meta)
+
+\declare:
+  Em = \Record[body: \Text {primary}]
+  Strong = \Record[body: \Text {primary}]
+  Any = \Intersection(\Text, \Em, \Strong)
+  tag = \macro[v: \Ast]:
+    \verse:
+      match(v) :(Text) |t| {
+        t
+      } :generic |e| {
+        "<" & Type.name(typeOf(e)) & " " & e.body & ">"
+      }
+    \end(verse)
+  \end(macro)
+  render = \func[x: \Any]:
+    \tag(\x)
+  \end(func)
+\end(declare)
+\render(\Em(a)) \render(b) \render(\Strong(c))
+--- output
+
+<Em a> b <Strong c>
+--- end-marker

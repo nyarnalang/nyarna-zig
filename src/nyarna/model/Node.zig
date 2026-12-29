@@ -338,6 +338,9 @@ pub const Match = struct {
     /// whether the variables of the case have been established, which is done
     /// once its type is known.
     established: bool = false,
+    /// whether the case has been generated from the `generic` template. Its
+    /// capture variable is then template-dependent.
+    generated: bool = false,
   };
 
   subject: *Node,
@@ -346,6 +349,10 @@ pub const Match = struct {
   /// `Node.arg_level`. Branches that cannot be reached for the type of the
   /// subject are then dropped instead of being an error.
   allow_dead_branches: bool = false,
+  /// the template for the types of the subject that no case covers. Once the
+  /// type of the subject is known, a case is generated for each of those from
+  /// a copy of the template, and the field is set to null.
+  generic: ?*Value.Ast = null,
 
   pub fn node(self: *@This()) *Node {
     return Node.parent(self);

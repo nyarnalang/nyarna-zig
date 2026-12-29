@@ -969,6 +969,14 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         .HasNoParameters => {
           self.renderError("this type has no parameters: {f}", .{main});
         },
+        .TypeHasNoName => {
+          self.renderError("this type has no name: {f}", .{main});
+        },
+        .GenericSubjectType => {
+          self.renderError(
+            "a `generic` template needs a subject whose type is a record, " ++
+            "textual, or an intersection of those, got {f}", .{main});
+        },
       }
     }
 

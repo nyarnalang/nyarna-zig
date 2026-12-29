@@ -347,8 +347,13 @@ declare {
     body     : Ast            {primary}:<fullast>;
   ]
 
+  # `generic` is a template for the types of the subject that no case accepts.
+  # For each such type, a case is generated from a copy of the template, with
+  # the capture of `generic` as capture variable. Since the variable has the
+  # type of its case, the template can reflect on it, e.g. via `typeOf`.
   match = keyword[
     subject: Ast;
+    generic: Optional(Ast), {}:<fullast>;
     cases: HashMap(Type, FrameRoot), {primary, varmap};
   ]
 
@@ -662,6 +667,22 @@ declare(Bool) {
   nor  = builtin(Bool)[items: List(Bool), {varargs}]
   nand = builtin(Bool)[items: List(Bool), {varargs}]
   xor  = builtin(Bool)[self, other: Bool]
+}
+
+declare(Type) {
+  # the name of a named type. It is an error to ask for the name of a type
+  # that has none, e.g. a list type.
+  name = builtin(Text)[this: Type]
+  # comparison of types by their position in the type lattice: `a < b` iff a
+  # value of type `a` can be used where `b` is expected and the types are not
+  # equal. The lattice is a partial order: of two types, none of `<`, `==` and
+  # `>` may be true. A record that embeds another record is not lesser than it.
+  eq  = builtin(Bool)[self, other: Type]
+  neq = builtin(Bool)[self, other: Type]
+  lt  = builtin(Bool)[self, other: Type]
+  lte = builtin(Bool)[self, other: Type]
+  gt  = builtin(Bool)[self, other: Type]
+  gte = builtin(Bool)[self, other: Type]
 }
 
 declare(Location) {

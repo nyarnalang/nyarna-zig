@@ -39,6 +39,8 @@
   +AST
     =SYMREF [0]val
   -AST
+  >ARG generic
+  =VOID
   >ARG cases
   +AST
     +VARMAP

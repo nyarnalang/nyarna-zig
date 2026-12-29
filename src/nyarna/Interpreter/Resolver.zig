@@ -1278,6 +1278,7 @@ pub fn resolve(
         try self.resolveScoped(case.t);
         try self.resolveNested(case.content.root);
       }
+      if (mat.generic) |gen| try self.resolveAst(gen);
     },
     .matcher => |mtr| try self.resolve(mtr.body.node()),
     .type_of => |to| try self.resolveScoped(to.expr),

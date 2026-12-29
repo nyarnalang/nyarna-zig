@@ -3124,6 +3124,7 @@ pub fn ensureMatchTypesPresent(
             // the final slot is known when the body variables are established.
             .offset     = container.num_values,
             .kind       = .given,
+            .template_dependent = case.generated,
           }},
           .level = case.content.root.level,
         };
@@ -3178,11 +3179,75 @@ fn tryInterpretMatchCases(
   return CheckResult.success;
 }
 
+/// generates the cases for the types that the subject may have and no case
+/// accepts, from copies of the `generic` template. The variable that each
+/// case has is the capture variable of the template and has the type of the
+/// case. This requires the type of the subject, so it may have to wait.
+fn expandGenericCases(
+  self : *Interpreter,
+  match: *model.Node.Match,
+  stage: Stage,
+) nyarna.Error!CheckResult {
+  const generic = match.generic.?;
+  switch (try self.ensureMatchTypesPresent(match.cases, stage)) {
+    .unfinished => return .unfinished,
+    .poison     => return .poison,
+    .success    => {},
+  }
+  const subject_type = (
+    try self.probeType(match.subject, stage, false)
+  ) orelse return .unfinished;
+  if (subject_type.isNamed(.poison)) return .poison;
+  const branches =
+    try self.allocator().alloc(model.Type, match.cases.len);
+  for (match.cases, branches) |case, *dst| {
+    dst.* = case.t.data.expression.data.value.data.@"type".t;
+  }
+  const missing = (
+    try MatchBuilder.uncovered(self.allocator(), subject_type, branches)
+  ) orelse {
+    self.ctx.logger.GenericSubjectType(
+      &.{subject_type.at(match.subject.pos)});
+    match.generic = null;
+    return .poison;
+  };
+  const cases = try self.allocator().alloc(
+    model.Node.Match.Case, match.cases.len + missing.len);
+  @memcpy(cases[0..match.cases.len], match.cases);
+  var copier = self.node_gen;
+  copier.fresh_frames = true;
+  // the copies are template applications: references to their capture
+  // variable make code in them depend on the type of the case.
+  copier.level = match.node().level + 1;
+  const T = @FieldType(model.Node.Match.Case, "variable");
+  for (missing, cases[match.cases.len..]) |t, *case| {
+    const capture = try copier.copyVarDefs(generic.capture);
+    const container = try self.ctx.global().create(model.VariableContainer);
+    container.* = .{.num_values = 0};
+    case.* = .{
+      .t = try self.genValueNode(
+        (try self.ctx.values.@"type"(match.node().pos, t)).value()),
+      .content = try self.ctx.values.ast(
+        try copier.copy(generic.root), container, &.{}, capture),
+      .variable = if (capture.len == 0) .none else T{.def = capture[0]},
+      .generated = true,
+    };
+  }
+  match.cases   = cases;
+  match.generic = null;
+  return .success;
+}
+
 fn tryInterpretMatch(
   self : *Interpreter,
   match: *model.Node.Match,
   stage: Stage,
 ) nyarna.Error!?*model.Expression {
+  if (match.generic != null) switch (try self.expandGenericCases(match, stage)) {
+    .unfinished => return null,
+    .poison     => return try self.poisonExpr(match.node().pos),
+    .success    => {},
+  };
   var exact_scalars = false;
   // a match inside of a template whose keyword has been executed when the
   // template was defined: the subject depends on a parameter through the
@@ -5254,12 +5319,18 @@ fn comparisonPlan(
   var generic_type: ?model.Type = null;
   var first_generic: usize = 0;
   var first_numeric: ?usize = null;
+  // the index of the first operand that is a type.
+  var first_type: ?usize = null;
   for (operands, 0..) |op, i| {
     const t = (try self.probeType(op, stage, false)) orelse return null;
     dims[i] = number;
     kinds[i] = null;
     switch (t) {
       .named => |named| switch (named.data) {
+        .@"type" => {
+          kinds[i] = t;
+          if (first_type == null) first_type = i;
+        },
         .textual => {
           kinds[i] = t;
           text_type = if (text_type) |tt| try types.sup(tt, t) else t;
@@ -5307,6 +5378,14 @@ fn comparisonPlan(
           generic_type = if (generic_type) |gt| try types.sup(gt, t) else t;
           kinds[i] = t;
         },
+        // the constructor of a type is used as value of type `Type`.
+        .callable => |*c| if (c.kind == .@"type") {
+          kinds[i] = types.@"type"();
+          if (first_type == null) first_type = i;
+        } else {
+          self.ctx.logger.NotADimension(&.{t.at(op.pos)});
+          poison = true;
+        },
         else => {
           self.ctx.logger.NotADimension(&.{t.at(op.pos)});
           poison = true;
@@ -5315,6 +5394,27 @@ fn comparisonPlan(
     }
   }
   if (poison) return .poison;
+  // types are compared by their position in the type lattice.
+  if (first_type) |ft| {
+    const type_type = types.@"type"();
+    for (kinds, 0..) |k, i| {
+      const is_type = if (k) |kt| kt.eql(type_type) else false;
+      if (!is_type) {
+        self.ctx.logger.ExpectedExprOfTypeXGotY(&.{
+          type_type.at(operands[ft].pos),
+          (k orelse dims[i].typedef()).at(operands[i].pos)});
+        return .poison;
+      }
+    }
+    nop.operands = operands;
+    nop.resolved = .{
+      .result  = dims[0],
+      .dims    = dims,
+      .factors = &.{},
+      .common  = type_type,
+    };
+    return .{.ok = nop.resolved.?};
+  }
   if (generic_type) |gt| {
     if (nop.kind != .eq and nop.kind != .neq) {
       self.ctx.logger.NotADimension(&.{gt.at(nop.node().pos)});

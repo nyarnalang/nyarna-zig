@@ -826,6 +826,8 @@ fn supWithStructure(
           if (con.inner.eql(other)) struc.typedef() else self.poison(),
         .list => |*lst|
           if (lst.inner.eql(other)) struc.typedef() else self.poison(),
+        .optional => |*opt|
+          if (opt.inner.eql(other)) struc.typedef() else self.poison(),
         else => self.poison(),
       },
       .location, .definition, .output => return switch (struc.*) {
@@ -833,6 +835,8 @@ fn supWithStructure(
           if (con.inner.eql(other)) struc.typedef() else self.poison(),
         .list => |*lst|
           if (lst.inner.eql(other)) struc.typedef() else self.poison(),
+        .optional => |*opt|
+          if (opt.inner.eql(other)) struc.typedef() else self.poison(),
         else => self.poison(),
       },
       else => return self.poison(),

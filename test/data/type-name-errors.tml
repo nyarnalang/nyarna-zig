@@ -1,0 +1,11 @@
+=== The name of a type without one is an error
+--- input
+\import(meta)
+
+\declare:
+  Em = \Record[x: \Text]
+\end(declare)
+\Type::name(\typeOf(\listOf(1, 2)))
+--- errors:expr
+8:1 - 8:36 TypeHasNoName
+  main = List<Text>

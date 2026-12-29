@@ -397,6 +397,7 @@ pub fn IndentingFormatter(comptime T: type) type {
             try case_lvl.child("body", c.content.root);
             try case_lvl.close();
           }
+          if (m.generic) |g| try lvl.child("generic", g.root);
         },
         .matcher => |m| {
           for (m.body.cases) |c| {

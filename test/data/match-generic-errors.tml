@@ -1,0 +1,13 @@
+=== A generic template needs a subject whose type is made of records
+--- input
+\declare:
+  f = \func[x: \Integer]:
+    \match(\x):
+    :generic:|\e|
+      \e
+    \end(match)
+  \end(func)
+\end(declare)
+--- errors:expr
+5:12 - 5:14 GenericSubjectType
+  main = Integer

@@ -873,11 +873,13 @@ pub const Impl = lib.Provider.Wrapper(struct {
     intpr  : *Interpreter,
     pos    : model.Position,
     subject: *model.Node,
+    generic: ?*model.Value.Ast,
     cases  : *model.Node.Varmap,
   ) nyarna.Error!*model.Node {
     const call_level = intpr.call_level;
+    if (generic) |gen| lib.reportCaptures(intpr, gen, 1);
     const content = try createMatchCases(intpr, cases);
-    const ret = try intpr.node_gen.match(pos, subject, content);
+    const ret = try intpr.node_gen.match(pos, subject, content, generic);
     // a subject that depends on a parameter of the template that contains the
     // call, or of one that contains that template, is typed statically for
     // every application of the template, so branches for other types are dead.
@@ -910,7 +912,7 @@ pub const Impl = lib.Provider.Wrapper(struct {
       .name_pos = pos,
     });
 
-    const content = try match(intpr, pos, subject.node(), cases);
+    const content = try match(intpr, pos, subject.node(), null, cases);
 
     return (try intpr.node_gen.matcher(
       pos, &content.data.match, container, &sym.data.variable)).node();
@@ -1823,6 +1825,86 @@ pub const Impl = lib.Provider.Wrapper(struct {
     ) |expr| try intpr.node_gen.expression(expr) else node;
   }
 
+  pub fn @"Type::name"(
+    eval: *nyarna.Evaluator,
+    pos : model.Position,
+    this: *model.Value.TypeVal,
+  ) nyarna.Error!*model.Value {
+    const name: ?[]const u8 = switch (this.t) {
+      .named => |named| switch (named.name) {
+        .symbol  => |sym| sym.name,
+        .display => |d| d,
+        .none    => null,
+      },
+      .structural => null,
+    };
+    return if (name) |n| (
+      try eval.ctx.values.textScalar(
+        pos, eval.ctx.types().system.text, try eval.ctx.global().dupe(u8, n))
+    ).value() else blk: {
+      eval.ctx.logger.TypeHasNoName(&.{this.t.at(pos)});
+      break :blk try eval.ctx.values.poison(pos);
+    };
+  }
+
+  pub fn @"Type::eq"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    self : *model.Value.TypeVal,
+    other: *model.Value.TypeVal,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(eval, pos, self.t.eql(other.t));
+  }
+
+  pub fn @"Type::neq"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    self : *model.Value.TypeVal,
+    other: *model.Value.TypeVal,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(eval, pos, !self.t.eql(other.t));
+  }
+
+  pub fn @"Type::lt"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    self : *model.Value.TypeVal,
+    other: *model.Value.TypeVal,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(
+      eval, pos, eval.ctx.types().lesser(self.t, other.t));
+  }
+
+  pub fn @"Type::lte"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    self : *model.Value.TypeVal,
+    other: *model.Value.TypeVal,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(
+      eval, pos, eval.ctx.types().lesserEqual(self.t, other.t));
+  }
+
+  pub fn @"Type::gt"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    self : *model.Value.TypeVal,
+    other: *model.Value.TypeVal,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(
+      eval, pos, eval.ctx.types().greater(self.t, other.t));
+  }
+
+  pub fn @"Type::gte"(
+    eval : *nyarna.Evaluator,
+    pos  : model.Position,
+    self : *model.Value.TypeVal,
+    other: *model.Value.TypeVal,
+  ) nyarna.Error!*model.Value {
+    return try boolValue(
+      eval, pos, eval.ctx.types().greaterEqual(self.t, other.t));
+  }
+
   pub fn @"Location::type"(
     eval: *nyarna.Evaluator,
     pos : model.Position,
@@ -1956,6 +2038,13 @@ pub const Checker = struct {
     .{"Text",            .textual, .text},
     .{"Textual",         .prototype},
     .{"Type",            .@"type"},
+    .{"Type::eq",        .builtin},
+    .{"Type::gt",        .builtin},
+    .{"Type::gte",       .builtin},
+    .{"Type::lt",        .builtin},
+    .{"Type::lte",       .builtin},
+    .{"Type::name",      .builtin},
+    .{"Type::neq",       .builtin},
     .{"UnicodeCategory", .@"enum", .unicode_category},
     .{"Void",            .void},
     .{"add",             .keyword},

@@ -1,0 +1,19 @@
+=== Types have names and are compared by their position in the lattice
+--- input
+\import(meta)
+
+\declare:
+  Em = \Record[x: \Text]
+  Strong = \Record[x: \Text]
+  P = \Record[x: \Text]
+  Phr = \Intersection(\Text, \Em, \Strong)
+\end(declare)
+\Type::name(\typeOf(\Em(a)))
+\verse:
+  Type.name(typeOf(Em("a"))) & " " & (typeOf(Em("a")) < Phr) & " " & (typeOf(Em("a")) <= Em) & " " & (typeOf(P("a")) < Phr) & " " & (Phr > typeOf(Strong("a"))) & " " & (Em == Em) & " " & (Em != P) & " " & (Phr > Phr) & " " & (Phr >= Phr)
+\end(verse)
+--- output
+
+Em
+Em true true false true true true false true
+--- end-marker

@@ -86,7 +86,7 @@ fn copyContainerOpt(
   return if (c) |container| try self.copyContainer(container) else null;
 }
 
-fn copyVarDefs(self: Self, defs: []Value.Ast.VarDef) ![]Value.Ast.VarDef {
+pub fn copyVarDefs(self: Self, defs: []Value.Ast.VarDef) ![]Value.Ast.VarDef {
   const ret = try self.allocator.alloc(Value.Ast.VarDef, defs.len);
   // no need to copy name, it's allocated in global storage.
   for (defs, 0..) |def, i| ret[i] = def;
@@ -379,6 +379,7 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
           .content = try self.ctx.values.ast(
             try self.copy(case.content.root), case.content.container,
             inner_syms, cpt),
+          .generated = case.generated,
           .variable = switch (case.variable) {
             .def => |def| .{.def = Value.Ast.VarDef{
               .ns   = def.ns,
@@ -390,7 +391,11 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
           },
         };
       }
-      const ret = try self.match(node.pos, try self.copy(mat.subject), cases);
+      const generic = if (mat.generic) |gen| try self.ctx.values.ast(
+        try self.copy(gen.root), null, &.{},
+        try self.copyVarDefs(gen.capture)) else null;
+      const ret = try self.match(
+        node.pos, try self.copy(mat.subject), cases, generic);
       ret.allow_dead_branches = mat.allow_dead_branches;
       return ret.node();
     },
@@ -917,10 +922,12 @@ pub fn match(
   pos    : Position,
   subject: *Node,
   cases  : []Node.Match.Case,
+  generic: ?*Value.Ast,
 ) !*Node.Match {
   return &(try self.newNode(pos, .{.match = .{
     .subject = subject,
     .cases   = cases,
+    .generic = generic,
   }})).data.match;
 }
 

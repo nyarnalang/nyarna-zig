@@ -265,6 +265,11 @@ pub const TypeError = enum {
    InvalidEmbed,
    /// gives one type.
    HasNoParameters,
+   /// gives one type: the type whose name has been requested.
+   TypeHasNoName,
+   /// gives one type: the type of the subject of a `\match` with a `generic`
+   /// template, which is not a record, textual, or an intersection of those.
+   GenericSubjectType,
    /// gives one type.
    NotADimension,
    /// gives two types: the dimensions for which no relation exists.
