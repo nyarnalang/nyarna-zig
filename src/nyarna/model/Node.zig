@@ -448,6 +448,20 @@ pub const Params = struct {
   }
 };
 
+/// `\when(condition) then :else: else`: one of the branches is selected
+/// statically, the other one is dropped without being resolved or interpreted.
+/// The node is replaced by the content of the branch as soon as the condition
+/// can be evaluated.
+pub const When = struct {
+  condition: *Node,
+  then     : *Value.Ast,
+  @"else"  : ?*Value.Ast,
+
+  pub fn node(self: *@This()) *Node {
+    return Node.parent(self);
+  }
+};
+
 /// `\annotate(callable, param=annotations, …)`. Waits like `Params`.
 pub const Annotate = struct {
   callable   : *Node,
@@ -911,6 +925,7 @@ pub const Data = union(enum) {
   intrinsic_op     : IntrinsicOp,
   type_of          : TypeOf,
   params           : Params,
+  when             : When,
   annotate         : Annotate,
   location_annotations: LocationAnnotations,
   unroll           : Unroll,
@@ -996,6 +1011,8 @@ pub fn containsArgument(node: *Node, level: u16) bool {
         if (containsArgument(operand, level)) return true;
       }
     },
+    // the branches are not searched, since only one of them is kept.
+    .when => |*wh| if (containsArgument(wh.condition, level)) return true,
     .annotate => |*an| {
       for ([_]*Node{an.callable, an.annotations}) |operand| {
         if (containsArgument(operand, level)) return true;
@@ -1073,6 +1090,7 @@ fn parent(it: anytype) *Node {
     IntrinsicOp      => @alignCast(@fieldParentPtr("intrinsic_op", it)),
     TypeOf           => @alignCast(@fieldParentPtr("type_of", it)),
     Params           => @alignCast(@fieldParentPtr("params", it)),
+    When             => @alignCast(@fieldParentPtr("when", it)),
     Annotate         => @alignCast(@fieldParentPtr("annotate", it)),
     LocationAnnotations => @alignCast(@fieldParentPtr("location_annotations", it)),
     Unroll           => @alignCast(@fieldParentPtr("unroll", it)),

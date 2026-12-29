@@ -1287,6 +1287,19 @@ pub fn resolve(
       try self.resolveScoped(pa.include);
       try self.resolveScoped(pa.exclude);
     },
+    // the branches are not resolved if one of them has been selected: the other
+    // one may be invalid. If the condition cannot be evaluated yet, e.g.
+    // in a template, both are resolved, so that references to the parameters
+    // of the template are known when it is applied.
+    .when => |wh| switch (try self.intpr.decideWhen(node, self.stage)) {
+      .decided => try self.resolve(node),
+      .poison  => {},
+      .waiting => {
+        try self.resolveScoped(wh.condition);
+        try self.resolveAst(wh.then);
+        if (wh.@"else") |en| try self.resolveAst(en);
+      },
+    },
     .annotate => |an| {
       try self.resolveScoped(an.callable);
       try self.resolveScoped(an.annotations);

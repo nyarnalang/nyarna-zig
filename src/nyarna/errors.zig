@@ -346,6 +346,10 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           "statements, since its arguments are evaluated when the module " ++
           "is loaded"
         }),
+        .WhenCaptureOnBool => self.renderError("{s}", .{
+          "the `then` branch of a `when` with a `Bool` condition cannot have " ++
+          "a capture variable"
+        }),
         .AnnotationNotACall => self.renderError("{s}", .{
           "an annotation must be a call of a record type"
         }),
@@ -968,6 +972,11 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
         },
         .HasNoParameters => {
           self.renderError("this type has no parameters: {f}", .{main});
+        },
+        .WhenConditionType => {
+          self.renderError(
+            "the condition of `when` must be a Bool, or its type must be " ++
+            "optional or usable inside of an optional, got {f}", .{main});
         },
         .TypeHasNoName => {
           self.renderError("this type has no name: {f}", .{main});

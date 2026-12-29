@@ -795,6 +795,26 @@ pub const Impl = lib.Provider.Wrapper(struct {
     return ret;
   }
 
+  pub fn when(
+    intpr    : *Interpreter,
+    pos      : model.Position,
+    condition: *model.Node,
+    then     : *model.Value.Ast,
+    @"else"  : ?*model.Value.Ast,
+  ) nyarna.Error!*model.Node {
+    lib.reportCaptures(intpr, then, 1);
+    if (@"else") |en| lib.reportCaptures(intpr, en, 0);
+    const node = (
+      try intpr.node_gen.when(pos, condition, then, @"else")
+    ).node();
+    // the branch is selected right away if possible. Otherwise, the node waits,
+    // e.g. in a template whose condition depends on a parameter.
+    return switch (try intpr.decideWhen(node, .{.kind = .intermediate})) {
+      .decided, .waiting => node,
+      .poison  => try intpr.node_gen.poison(pos),
+    };
+  }
+
   pub fn import(
     intpr  : *Interpreter,
     pos    : model.Position,
@@ -2074,6 +2094,7 @@ pub const Checker = struct {
     .{"sub",             .keyword},
     .{"unroll",          .keyword},
     .{"verse",           .keyword},
+    .{"when",            .keyword},
   });
 
   data  : ExpectedDataInst.Array,

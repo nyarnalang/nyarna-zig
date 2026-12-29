@@ -42,7 +42,7 @@ pub const GenericParserError = enum {
   InvariantParameterCount, InvariantWrongReturnType,
   SortableWithBlockHeader, SorterIndicatorNotAllowed, SorterScalarContent,
   NoSortableParameters, SorterStatementInStaticCall, SortableMutParameter,
-  AnnotationNotACall, AnnotationOnDefinition, AnnotationNotARecord,
+  WhenCaptureOnBool, AnnotationNotACall, AnnotationOnDefinition, AnnotationNotARecord,
   DuplicateAnnotation, AnnotateInheritedParameter, AnnotateKeyNotText,
   AnnotateValueNotRecords, AnnotateNoParameters,
   NonDefinitionFlag, BlockHeaderNotAllowedForDefinition, MissingSymbolName,
@@ -265,6 +265,9 @@ pub const TypeError = enum {
    InvalidEmbed,
    /// gives one type.
    HasNoParameters,
+   /// gives one type: the type of the condition of a `\when`, which is neither
+   /// `Bool` nor can be the inner type of an optional.
+   WhenConditionType,
    /// gives one type: the type whose name has been requested.
    TypeHasNoName,
    /// gives one type: the type of the subject of a `\match` with a `generic`

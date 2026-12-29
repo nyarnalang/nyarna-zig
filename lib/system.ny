@@ -323,10 +323,43 @@ declare {
     params : Optional(Ast), {}:<syntax locations>;
   ]
 
+  # a conditional expression that evaluates the condition at runtime and
+  # returns either the `then` branch or the `else` branch. Only the chosen
+  # branch is evaluated at runtime.
+  #
+  # If the condition has type `Bool`, the `then` branch is returned if it is
+  # true, and the `else` branch if not.
+  #
+  # If the condition has an `Optional` type, the `then` branch may have a
+  # capture variable whose type is the inner type of that `Optional` type.
+  # if the condition is not `Void`, the `then` branch is then evaluated and
+  # returned with the capture variable holding the condition value; if the
+  # condition is `Void`, the `else` branch is evaluated and returned instead.
+  #
+  # A missing `else` branch will return `Void()` when selected.
   if = keyword[
     condition: Ast;
     then     : Ast            {primary};
     else     : Optional(Ast);
+  ]
+
+  # selects one of its branches at compile time. The condition must be
+  # evaluable statically.
+  #
+  # A `Bool` condition will select the `then` branch if it is true; the `else`
+  # branch if not. A non-`Bool` condition will select the `then` branch unless
+  # it is `Void`, in which case it will select the `else` branch. Non-`Bool`
+  # conditions allow a capture variable on `then` which holds the condition.
+  # Apart from `Bool` and `Void`, only conditions are accepted whose type can
+  # be the inner type of `Optional`.
+  #
+  # The branch that is not selected is dropped without being interpreted and
+  # may be semantically invalid. A missing `else` branch will return `Void()`
+  # when selected.
+  when = keyword[
+    condition: Ast;
+    then     : Ast            {primary}:<fullast>;
+    else     : Optional(Ast), {}:<fullast>;
   ]
 
   map = keyword[

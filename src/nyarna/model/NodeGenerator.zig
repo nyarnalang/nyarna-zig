@@ -580,6 +580,15 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
         node.pos, try self.copy(pa.callable), try self.copy(pa.include),
         try self.copy(pa.exclude))
     ).node(),
+    .when => |*wh| (
+      try self.when(
+        node.pos, try self.copy(wh.condition),
+        try self.ctx.values.ast(try self.copy(wh.then.root), null, &.{},
+          try self.copyVarDefs(wh.then.capture)),
+        if (wh.@"else") |en| try self.ctx.values.ast(
+          try self.copy(en.root), null, &.{},
+          try self.copyVarDefs(en.capture)) else null)
+    ).node(),
     .annotate => |*an| (
       try self.annotate(
         node.pos, try self.copy(an.callable), try self.copy(an.annotations))
@@ -1008,6 +1017,20 @@ pub fn paramsOf(
     .include  = include,
     .exclude  = exclude,
   }})).data.params;
+}
+
+pub fn when(
+  self     : Self,
+  pos      : Position,
+  condition: *Node,
+  then     : *Value.Ast,
+  @"else"  : ?*Value.Ast,
+) !*Node.When {
+  return &(try self.newNode(pos, .{.when = .{
+    .condition = condition,
+    .then      = then,
+    .@"else"   = @"else",
+  }})).data.when;
 }
 
 pub fn annotate(

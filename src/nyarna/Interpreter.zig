@@ -5021,6 +5021,7 @@ pub fn tryInterpret(
     .type_of           => |*to| self.tryInterpretTypeOf(input, to, stage),
     .params            => |*pa| lib.meta.paramsOf(self, stage, input, pa),
     .unroll            => |*un| self.tryInterpretUnroll(input, un, stage),
+    .when              => self.tryInterpretWhen(input, stage),
     .annotate          => |*an| lib.meta.annotateOf(self, stage, input, an),
     .location_annotations => |*la| (
       lib.system.locationAnnotationsOf(self, stage, input, la)
@@ -5110,6 +5111,166 @@ fn poisonExpr(
   pos : model.Position,
 ) !*model.Expression {
   return try self.ctx.createValueExpr(try self.ctx.values.poison(pos));
+}
+
+pub const WhenResult = enum {
+  /// the node has been replaced by the selected branch.
+  decided,
+  /// errors have been logged, the node has been replaced by poison.
+  poison,
+  /// the condition cannot be evaluated yet.
+  waiting,
+};
+
+/// selects the branch of a `\when` node if its condition can be evaluated, and
+/// replaces the node by the content of the branch (void if there is none). The
+/// other branch is never looked at.
+///
+/// For a `Bool` condition, `then` is selected if it is true, else `else`. For
+/// a condition of any other type (which can be the inner type of an optional,
+/// or is optional), `else` is selected if its value is void. Otherwise, `then`
+/// is selected, and its capture variable, if any, is replaced by the value.
+pub fn decideWhen(
+  self : *Interpreter,
+  node : *model.Node,
+  stage: Stage,
+) nyarna.Error!WhenResult {
+  const wh = &node.data.when;
+  const types = self.ctx.types();
+  const cond_type = (
+    try self.probeType(wh.condition, stage, false)
+  ) orelse return .waiting;
+  if (cond_type.isNamed(.poison)) {
+    node.data = .poison;
+    return .poison;
+  }
+  const is_bool = cond_type.eql(types.system.boolean) or
+    cond_type.isNamed(.literal);
+  if (is_bool) {
+    if (wh.then.capture.len > 0) {
+      self.ctx.logger.WhenCaptureOnBool(wh.then.capture[0].pos);
+      node.data = .poison;
+      return .poison;
+    }
+    // comparisons are not interpreted in the intermediate stage (generating
+    // their call is deferred until an expected type is known), but the result
+    // is needed now.
+    const cond = (
+      if (wh.condition.data == .intrinsic_op) (
+        try self.tryInterpretIntrinsicOp(
+          &wh.condition.data.intrinsic_op, stage, null)
+      ) else try self.associate(
+        wh.condition, types.system.boolean.predef(), stage)
+    ) orelse return .waiting;
+    if (
+      cond.expected_type.isNamed(.poison) or
+      cond.containsNonStatic(self.ctx.logger)
+    ) {
+      node.data = .poison;
+      return .poison;
+    }
+    const truth = switch ((try self.ctx.evaluate(cond)).data) {
+      .@"enum" => |*ev| ev.index == 1,
+      else => {
+        node.data = .poison;
+        return .poison;
+      },
+    };
+    const chosen: ?*model.Value.Ast = if (truth) wh.then else wh.@"else";
+    node.data = if (chosen) |ast| ast.root.data else .void;
+    return .decided;
+  }
+  const optionable = cond_type.isNamed(.@"void") or switch (cond_type) {
+    .structural => |strct| strct.* == .optional,
+    .named => false,
+  } or (try types.optional(cond_type)) != null;
+  if (!optionable) {
+    self.ctx.logger.WhenConditionType(&.{cond_type.at(wh.condition.pos)});
+    node.data = .poison;
+    return .poison;
+  }
+  const cond = (
+    try self.tryInterpret(wh.condition, stage)
+  ) orelse return .waiting;
+  if (
+    cond.expected_type.isNamed(.poison) or
+    cond.containsNonStatic(self.ctx.logger)
+  ) {
+    node.data = .poison;
+    return .poison;
+  }
+  const value = try self.ctx.evaluate(cond);
+  switch (value.data) {
+    .poison => {
+      node.data = .poison;
+      return .poison;
+    },
+    .void => node.data = if (wh.@"else") |ast| ast.root.data else .void,
+    else  => node.data = (
+      try self.instantiateWhenBranch(node.level, wh.then, value)
+    ).data,
+  }
+  return .decided;
+}
+
+/// the content of the `then` branch of a `\when` whose condition has the given
+/// value, with the references to the capture variable replaced by the value.
+fn instantiateWhenBranch(
+  self : *Interpreter,
+  level: u16,
+  ast  : *model.Value.Ast,
+  value: *model.Value,
+) nyarna.Error!*model.Node {
+  if (ast.capture.len == 0) return ast.root;
+  // like in `\unroll`: the capture is a parameter of a template, so references
+  // to it become `MacroArg` nodes when the template is resolved.
+  const cap = ast.capture[0];
+  const mark = try self.markSyms();
+  defer self.resetSyms(mark);
+  const container = try self.ctx.global().create(model.VariableContainer);
+  container.* = .{.num_values = 0};
+  const sym = try self.ctx.global().create(model.Symbol);
+  sym.* = .{
+    .defined_at = cap.pos,
+    .name       = cap.name,
+    .data       = .{.variable = .{
+      .spec        = self.ctx.types().every().at(cap.pos),
+      .container   = container,
+      .offset      = 0,
+      .kind        = .given,
+      .macro_param = 0,
+    }},
+    .level = level,
+  };
+  if (!try self.namespace(cap.ns).tryRegister(self, sym)) {
+    return try self.node_gen.poison(ast.root.pos);
+  }
+  const template = try self.node_gen.copy(ast.root);
+  try Resolver.init(self, .{.kind = .intermediate}).resolve(template);
+  var copier = self.node_gen;
+  copier.fresh_frames = true;
+  copier.level = level + 1;
+  var items = [1]*model.Node{try self.genValueNode(value)};
+  var subst = model.NodeGenerator.Substitution{.nodes = &items};
+  copier.substitution = &subst;
+  return try copier.copy(template);
+}
+
+fn tryInterpretWhen(
+  self : *Interpreter,
+  input: *model.Node,
+  stage: Stage,
+) nyarna.Error!?*model.Expression {
+  return switch (try self.decideWhen(input, stage)) {
+    .decided => try self.tryInterpret(input, stage),
+    .poison  => try self.poisonExpr(input.pos),
+    .waiting => if (stage.kind == .intermediate) null else blk: {
+      self.ctx.logger.CannotResolveImmediately(
+        input.data.when.condition.pos);
+      input.data = .poison;
+      break :blk try self.poisonExpr(input.pos);
+    },
+  };
 }
 
 /// an `\unroll` that has been postponed since its input could not be
@@ -6291,7 +6452,7 @@ pub fn probeType(
     } else return null,
     .assign, .builtingen, .builtin_type, .@"for", .funcgen, .highlighter,
     .import, .matcher, .root_def, .vt_setter, .type_of, .annotation_of, .params, .unroll, .annotate,
-    .location_annotations =>
+    .location_annotations, .when =>
       if (try self.tryInterpret(node, stage)) |expr| {
         node.data = .{.expression = expr};
         return expr.expected_type;
@@ -6872,7 +7033,7 @@ pub fn interpretWithTargetScalar(
     .assign, .backend, .builtingen, .builtin_type, .capture, .definition,
     .funcgen, .import, .location, .map, .match, .matcher, .intrinsic_op,
     .type_of, .annotation_of, .params, .unroll, .annotate,
-    .location_annotations, .output, .relations,
+    .location_annotations, .when, .output, .relations,
     .macro_arg, .unrolled, .resolved_access, .resolved_symref, .resolved_call,
     .gen_concat, .gen_enum, .gen_intersection,
     .gen_list, .gen_map, .gen_dimension, .gen_numeric, .gen_optional,

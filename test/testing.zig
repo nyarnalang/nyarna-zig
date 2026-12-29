@@ -592,6 +592,13 @@ const AstEmitter = struct {
         try self.process(pa.exclude);
         try lvl.pop();
       },
+      .when => |wh| {
+        const lvl = try self.push("WHEN");
+        try self.process(wh.condition);
+        try self.process(wh.then.root);
+        if (wh.@"else") |en| try self.process(en.root);
+        try lvl.pop();
+      },
       .annotate => |an| {
         const lvl = try self.push("ANNOTATE");
         try self.process(an.callable);

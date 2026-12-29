@@ -421,6 +421,11 @@ pub fn IndentingFormatter(comptime T: type) type {
           try lvl.child("include", pa.include);
           try lvl.child("exclude", pa.exclude);
         },
+        .when => |wh| {
+          try lvl.child("condition", wh.condition);
+          try lvl.child("then", wh.then.root);
+          if (wh.@"else") |en| try lvl.child("else", en.root);
+        },
         .annotate => |an| {
           try lvl.child("callable", an.callable);
           try lvl.child("annotations", an.annotations);
