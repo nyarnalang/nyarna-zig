@@ -1,0 +1,25 @@
+=== Flags are given in brackets behind a comma
+--- input
+\declare:
+  typed = \func[a: \Text, [primary]; b: \List(\Text), [varargs]]:
+    \a
+  \end(func)
+  untyped = \func[a, [primary] = x; b = y]:
+    \a\b
+  \end(func)
+  nested = \func[a: \List(\Text), [mut]; b: \Text, []:<off>]:
+    \b
+  \end(func)
+  viaBlock = \func:
+  :params:
+    a: \Text
+    b, [primary] = c
+  :body:
+    \a
+  \end(func)
+\end(declare)
+\typed(a) \untyped() \untyped(b=z) \viaBlock(q)
+--- output
+
+a xy xz q
+--- end-marker

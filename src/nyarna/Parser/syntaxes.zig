@@ -94,8 +94,7 @@ pub const SymbolDefs = struct {
   // -------------------------
 
   const after_name_items_arr = [_]errors.WrongItemError.ItemDescr{
-    .{.character = ','}, .{.character = '{'}, .{.character = '='},
-    .{.character = ':'}
+    .{.character = ','}, .{.character = '='}, .{.character = ':'},
   };
   const at_end_items_arr = [_]errors.WrongItemError.ItemDescr{
     .{.character = ';'}, .{.token = .ws_break},
@@ -107,7 +106,7 @@ pub const SymbolDefs = struct {
 
   fn afterNameItems(self: *@This()) []const errors.WrongItemError.ItemDescr {
     return after_name_items_arr[
-      0..if (self.variant == .locs) @as(usize, 4) else 3];
+      0..if (self.variant == .locs) @as(usize, 3) else 2];
   }
 
   pub fn locations() SpecialSyntax {
@@ -231,9 +230,8 @@ pub const SymbolDefs = struct {
         return .none;
       },
       .special_char => |c| switch (c) {
-        // a comma behind a name may also precede the flags, which is the
-        // same as having no comma.
-        '{' => if (self.variant == .locs and self.names.items.len > 0) {
+        // the comma behind a name precedes the flags.
+        '[' => if (self.names.items.len > 0) {
           self.state = flags;
           return .none;
         } else {
@@ -243,6 +241,11 @@ pub const SymbolDefs = struct {
             .{.character = c});
           self.state = afterName;
           return null;
+        },
+        '{' => {
+          self.logger().FlagsInBraces(pos);
+          self.state = skipBraces;
+          return .none;
         },
         '|', '=' => {
           self.logger().PrematureToken(
@@ -329,8 +332,16 @@ pub const SymbolDefs = struct {
             pos, self.afterNameItems(), .{.character = c});
           return .none;
         },
-        '{' => {
+        '[' => {
+          self.logger().MissingToken(
+            pos.before(), &[_]errors.WrongItemError.ItemDescr{.{.character = ','}},
+            .{.character = '['});
           self.state = flags;
+          return .none;
+        },
+        '{' => {
+          self.logger().FlagsInBraces(pos);
+          self.state = skipBraces;
           return .none;
         },
         '=' => {
@@ -451,11 +462,19 @@ pub const SymbolDefs = struct {
         return .none;
       },
       .special_char => |c| switch (c) {
-        '{' => {
+        '[' => {
+          self.logger().MissingToken(
+            pos.before(), &[_]errors.WrongItemError.ItemDescr{.{.character = ','}},
+            .{.character = '['});
           self.state = flags;
           return .none;
         },
-        // the comma is optional and may be given to explicitly end the type.
+        '{' => {
+          self.logger().FlagsInBraces(pos);
+          self.state = skipBraces;
+          return .none;
+        },
+        // the comma ends the type and precedes the flags.
         ',' => {
           self.state = beforeFlags;
           return .none;
@@ -500,13 +519,17 @@ pub const SymbolDefs = struct {
   ) std.mem.Allocator.Error!?Processor.Action {
     switch (item) {
       .space => return .none,
-      .special_char => |c| if (c == '{') {
+      .special_char => |c| if (c == '[') {
         self.state = flags;
+        return .none;
+      } else if (c == '{') {
+        self.logger().FlagsInBraces(pos);
+        self.state = skipBraces;
         return .none;
       },
       .newlines => {
         self.logger().PrematureToken(
-          pos, &[_]errors.WrongItemError.ItemDescr{.{.character = '{'}},
+          pos, &[_]errors.WrongItemError.ItemDescr{.{.character = '['}},
           .{.token = .ws_break});
         self.state = atEnd;
         return null;
@@ -521,7 +544,27 @@ pub const SymbolDefs = struct {
       else          => unreachable,
     };
     self.logger().IllegalItem(
-      pos, &[_]errors.WrongItemError.ItemDescr{.{.character = '{'}}, got);
+      pos, &[_]errors.WrongItemError.ItemDescr{.{.character = '['}}, got);
+    return .none;
+  }
+
+  /// skips the flags that have been given in braces, which is the old syntax
+  /// (error has been reported).
+  fn skipBraces(
+    self: *SymbolDefs,
+    _   : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    switch (item) {
+      .special_char => |c| if (c == '}') {
+        self.state = afterFlags;
+      },
+      .newlines => {
+        self.state = atEnd;
+        return null;
+      },
+      else => {},
+    }
     return .none;
   }
 
@@ -558,26 +601,26 @@ pub const SymbolDefs = struct {
       },
       .escaped => {
         self.logger().IllegalItem(pos, &[_]errors.WrongItemError.ItemDescr{
-            .{.token = .identifier}, .{.character = '}'},
+            .{.token = .identifier}, .{.character = ']'},
           }, .{.token = .escape});
         return .none;
       },
       .special_char => |c| switch (c) {
-        '}' => {
+        ']' => {
           self.state = afterFlags;
           return .none;
         },
         ',' => {
           self.logger().PrematureToken(
             pos, &[_]errors.WrongItemError.ItemDescr{
-              .{.token = .identifier}, .{.character = '}'},
+              .{.token = .identifier}, .{.character = ']'},
             }, .{.character = ','});
           return .none;
         },
         ';' => {
           self.logger().PrematureToken(
             pos, &[_]errors.WrongItemError.ItemDescr{
-              .{.token = .identifier}, .{.character = '}'},
+              .{.token = .identifier}, .{.character = ']'},
             }, .{.character = ';'});
           self.state = atEnd;
           return null;
@@ -585,7 +628,7 @@ pub const SymbolDefs = struct {
         else => {
           self.logger().IllegalItem(
             pos, &[_]errors.WrongItemError.ItemDescr{
-              .{.token = .identifier}, .{.character = '}'},
+              .{.token = .identifier}, .{.character = ']'},
             }, .{.character = c});
           return .none;
         }
@@ -606,7 +649,7 @@ pub const SymbolDefs = struct {
       .newlines => {
         self.logger().PrematureToken(
           pos, &[_]errors.WrongItemError.ItemDescr{
-            .{.token = .identifier}, .{.character = '}'},
+            .{.token = .identifier}, .{.character = ']'},
           }, .{.token = .ws_break});
         self.state = atEnd;
         return null;
@@ -624,13 +667,13 @@ pub const SymbolDefs = struct {
       .space => return .none,
       .literal => {
         self.logger().IllegalItem(pos, &[_]errors.WrongItemError.ItemDescr{
-            .{.character = ','}, .{.character = '}'},
+            .{.character = ','}, .{.character = ']'},
           }, .{.token = .identifier});
         return .none;
       },
       .escaped => {
         self.logger().IllegalItem(pos, &[_]errors.WrongItemError.ItemDescr{
-            .{.character = ','}, .{.character = '}'}
+            .{.character = ','}, .{.character = ']'}
           }, .{.token = .escape});
         return .none;
       },
@@ -639,14 +682,14 @@ pub const SymbolDefs = struct {
           self.state = flags;
           return .none;
         },
-        '}' => {
+        ']' => {
           self.state = afterFlags;
           return .none;
         },
         ';' => {
           self.logger().PrematureToken(
             pos, &[_]errors.WrongItemError.ItemDescr{
-              .{.character = ','}, .{.character = '}'}
+              .{.character = ','}, .{.character = ']'}
             }, .{.character = ';'});
           self.state = atEnd;
           return null;
@@ -654,21 +697,21 @@ pub const SymbolDefs = struct {
         else => {
           self.logger().IllegalItem(
             pos, &[_]errors.WrongItemError.ItemDescr{
-              .{.character = ','}, .{.character = '}'}
+              .{.character = ','}, .{.character = ']'}
             }, .{.character = c});
           return .none;
         }
       },
       .node => {
         self.logger().IllegalItem(pos, &[_]errors.WrongItemError.ItemDescr{
-            .{.character = ','}, .{.character = '}'}
+            .{.character = ','}, .{.character = ']'}
           }, .node);
         return .none;
       },
       .newlines => {
         self.logger().PrematureToken(
           pos, &[_]errors.WrongItemError.ItemDescr{
-            .{.character = ','}, .{.character = '}'}
+            .{.character = ','}, .{.character = ']'}
           }, .{.character = ';'});
         self.state = atEnd;
         return null;
@@ -716,7 +759,7 @@ pub const SymbolDefs = struct {
           self.state = atEnd;
           return null;
         },
-        '{' => {
+        '[' => {
           self.surplus_flags_start = pos;
           self.state = flags;
           return .none;
@@ -1318,7 +1361,7 @@ pub const RelationDefs = struct {
         1 => &.{.{.character = '='}},
         2 => &.{.{.character = '*'}},
         else => &.{
-          .{.character = '*'}, .{.character = '/'}, .{.character = '{'},
+          .{.character = '*'}, .{.character = '/'}, .{.character = ','},
           .{.token = .ws_break},
         },
       };
@@ -1342,11 +1385,19 @@ pub const RelationDefs = struct {
           self.state = atFactor;
           return .none;
         },
-        '{' => if (self.num_sides == 3) {
+        '[' => if (self.num_sides == 3) {
+          self.logger().MissingToken(
+            pos.before(), &[_]errors.WrongItemError.ItemDescr{.{.character = ','}},
+            .{.character = '['});
           self.state = flags;
           return .none;
         },
-        // the comma is optional and may be given before the flags.
+        '{' => if (self.num_sides == 3) {
+          self.logger().FlagsInBraces(pos);
+          self.state = skipBraces;
+          return .none;
+        },
+        // the comma precedes the flags.
         ',' => if (self.num_sides == 3) {
           self.state = beforeFlags;
           return .none;
@@ -1376,13 +1427,37 @@ pub const RelationDefs = struct {
   ) std.mem.Allocator.Error!?Processor.Action {
     switch (item) {
       .space => return .none,
-      .special_char => |c| if (c == '{') {
+      .special_char => |c| if (c == '[') {
         self.state = flags;
+        return .none;
+      } else if (c == '{') {
+        self.logger().FlagsInBraces(pos);
+        self.state = skipBraces;
         return .none;
       },
       else => {},
     }
-    return self.illegal(pos, &.{.{.character = '{'}}, item);
+    return self.illegal(pos, &.{.{.character = '['}}, item);
+  }
+
+  /// skips the flags that have been given in braces, which is the old syntax
+  /// (error has been reported).
+  fn skipBraces(
+    self: *RelationDefs,
+    _   : model.Position,
+    item: SpecialSyntax.Item,
+  ) std.mem.Allocator.Error!?Processor.Action {
+    switch (item) {
+      .special_char => |c| if (c == '}') {
+        self.state = afterFlags;
+      },
+      .newlines => {
+        try self.finishLine();
+        self.state = initial;
+      },
+      else => {},
+    }
+    return .none;
   }
 
   fn atFactor(
@@ -1394,13 +1469,23 @@ pub const RelationDefs = struct {
       .space => return .none,
       .literal => {},
       .special_char => |c| switch (c) {
-        '{', ',', ';' => {
+        '[', '{', ',', ';' => {
           if (self.factor_start == null) {
             return self.illegal(
               pos, &.{.{.token = .identifier}}, item);
           }
           switch (c) {
-            '{' => self.state = flags,
+            '[' => {
+              self.logger().MissingToken(
+                pos.before(),
+                &[_]errors.WrongItemError.ItemDescr{.{.character = ','}},
+                .{.character = '['});
+              self.state = flags;
+            },
+            '{' => {
+              self.logger().FlagsInBraces(pos);
+              self.state = skipBraces;
+            },
             ',' => self.state = beforeFlags,
             else => {
               try self.finishLine();
@@ -1456,7 +1541,7 @@ pub const RelationDefs = struct {
       },
       .special_char => |c| switch (c) {
         ',' => return .none,
-        '}' => {
+        ']' => {
           self.state = afterFlags;
           return .none;
         },
@@ -1465,7 +1550,7 @@ pub const RelationDefs = struct {
       else => {},
     }
     return self.illegal(
-      pos, &.{.{.token = .identifier}, .{.character = '}'}}, item);
+      pos, &.{.{.token = .identifier}, .{.character = ']'}}, item);
   }
 
   fn afterFlags(

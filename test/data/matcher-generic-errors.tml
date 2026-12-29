@@ -1,8 +1,8 @@
 === The input of a matcher must fit its branches
 --- input
 \declare:
-  Em = \Record[body: \Text {primary}]
-  Strong = \Record[body: \Text {primary}]
+  Em = \Record[body: \Text, [primary]]
+  Strong = \Record[body: \Text, [primary]]
   Both = \Intersection(\Em, \Strong)
   one = \matcher(input=\Both):
   :(\Em):|\e|

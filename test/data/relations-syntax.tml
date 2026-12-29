@@ -4,8 +4,8 @@
 :relations:
   \A = \B * \C::Inverse * 10 / 36
   # comment
-  \A = \B*\C / 3 {override}
-  \A = \B * \B {private}
+  \A = \B*\C / 3, [override]
+  \A = \B * \B, [private]
 \end(declare)
 --- rawast
 +RCALL

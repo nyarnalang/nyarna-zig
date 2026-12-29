@@ -4,7 +4,7 @@
 
 \declare:
   Ann = \Record[name: \Text]
-  R = \Record[a: \Text {\Ann(x)}; b: \Text]
+  R = \Record[a: \Text, [\Ann(x)]; b: \Text]
   m = \macro[e: \Ast; n: \Ast]:
     \verse:
       \if(\annotation(\typeOf(e), n, \Ann)) |x| {

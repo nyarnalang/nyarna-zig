@@ -8,10 +8,10 @@
 \end(declare)
 
 \declare(\Box):
-  item {getter} = \func[this : \Box; first: \Bool]:
+  item, [getter] = \func[this : \Box; first: \Bool]:
     \if(\first, \this::a, \this::b)
   \end(func)
-  set {setter} = \func[this : \Box {mut}; first: \Bool; value: \Text]:
+  set, [setter] = \func[this : \Box, [mut]; first: \Bool; value: \Text]:
     \if(\first, \this::a:=(\value), \this::b:=(\value))
   \end(func)
 \end(declare)

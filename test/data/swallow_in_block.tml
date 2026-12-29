@@ -2,13 +2,13 @@
 --- input
 \declare:
   Split = \Record:
-    first: \Sequence(\Section) {primary}
+    first: \Sequence(\Section), [primary]
     second: \Sequence(\Section)
   \end(Record)
 
   Section = \Record:
     title  : \Text
-    content: \Text {primary}:1>
+    content: \Text, [primary]:1>
   \end(Record)
 \end(declare)
 

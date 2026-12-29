@@ -5,7 +5,7 @@
     \Record:
       value: \inner
       extra: \Later
-      children: \List(\Tree(\inner)) {varargs}
+      children: \List(\Tree(\inner)), [varargs]
     \end(Record)
   \end(macro)
   Later = \Record:

@@ -1,16 +1,16 @@
 === Implicit parameter errors
 --- input
 \declare:
-  f = \func[a: \Text; b: \Text {implicit}]:
+  f = \func[a: \Text; b: \Text, [implicit]]:
     \a\b
   \end(func)
-  g = \func[a: \Text {primary}; b: \Text {implicit}]:
+  g = \func[a: \Text, [primary]; b: \Text, [implicit]]:
     \a\b
   \end(func)
-  h = \func[a: \Text {implicit}; b: \Text {primary}]:
+  h = \func[a: \Text, [implicit]; b: \Text, [primary]]:
     \a\b
   \end(func)
-  i = \func[a: \List(\Text) {implicit, varargs}]:
+  i = \func[a: \List(\Text), [implicit, varargs]]:
     \a
   \end(func)
 \end(declare)
@@ -19,15 +19,15 @@
   z
 \end(f)
 --- errors:expr
-7:43 - 7:51 DuplicateFlag
+7:45 - 7:53 DuplicateFlag
   repr = implicit
   previous = input(7:13)
-10:44 - 10:51 DuplicateFlag
+10:46 - 10:53 DuplicateFlag
   repr = primary
   previous = input(10:13)
-13:30 - 13:38 IncompatibleFlag
+13:31 - 13:39 IncompatibleFlag
   repr = implicit
-  previous = input(13:40)
+  previous = input(13:41)
 17:12 - 17:13 DuplicateParameterArgument
   repr = b
   previous = input(17:9)

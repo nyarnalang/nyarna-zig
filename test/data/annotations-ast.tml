@@ -1,6 +1,6 @@
 === Annotations in the raw AST
 --- input
-\func[a: \Text {\Ann(x)}]:
+\func[a: \Text, [\Ann(x)]]:
   \a
 \end(func)
 --- rawast

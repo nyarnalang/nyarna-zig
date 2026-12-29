@@ -5,10 +5,10 @@
   B = \Record[y: \Text]
   C = \Record[z: \Text]
 
-  InnerA = \Record[a: \A {primary} = \A(x); b: \B {sortable} = \B(y)]
-  InnerB = \Record[c: \C {primary, sortable} = \C(z)]
-  InnerC = \Record[cc: \C {sortable} = \C(z)]
-  InnerD = \Record[aa: \A {sortable} = \A(x)]
+  InnerA = \Record[a: \A, [primary] = \A(x); b: \B, [sortable] = \B(y)]
+  InnerB = \Record[c: \C, [primary, sortable] = \C(z)]
+  InnerC = \Record[cc: \C, [sortable] = \C(z)]
+  InnerD = \Record[aa: \A, [sortable] = \A(x)]
 
   Rone = \Record(\InnerA, \InnerB)
   Rtwo = \Record(\InnerB, \InnerC)

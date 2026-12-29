@@ -5,7 +5,7 @@
 \SchemaDef(root=\Root):
   Root = \Record:
     title: \Text
-    body : \Sequence(\Text) {implicit}:>
+    body : \Sequence(\Text), [implicit]:>
   \end(Record)
 \end(SchemaDef)
 --- input

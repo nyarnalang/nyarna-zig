@@ -1,6 +1,6 @@
 === Swallowed Paragraphs
 --- input
-\func[items : \Sequence(\Text) {primary}]:
+\func[items : \Sequence(\Text), [primary]]:
   \items[2]
 \end(func):>
 

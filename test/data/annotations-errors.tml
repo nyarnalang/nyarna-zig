@@ -6,14 +6,14 @@
   Ann = \Record[val: \Text]
   Other = \Record[val: \Text]
   Base = \Record[a: \Text]
-  Derived = \Record(\Base)[c: \Text {\Ann(x), \Ann(y)}]
-  Bad = \Record[d: \Text {\Text}]
+  Derived = \Record(\Base)[c: \Text, [\Ann(x), \Ann(y)]]
+  Bad = \Record[d: \Text, [\Text]]
 \end(declare)
 
 \annotate(\Derived, a=\Ann(x))
 \annotate(\Derived, nothing=\Ann(x))
 --- errors:expr
-10:27 - 10:32 AnnotationNotACall
-9:47 - 9:54 DuplicateAnnotation
+10:28 - 10:33 AnnotationNotACall
+9:48 - 9:55 DuplicateAnnotation
 13:21 - 13:22 AnnotateInheritedParameter
 14:21 - 14:28 AnnotateNoParameters

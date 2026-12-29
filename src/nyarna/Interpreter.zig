@@ -6183,8 +6183,8 @@ fn establishRelation(
   for (operands) |operand| if (operand.sym) |sym| {
     anchor = @max(anchor, self.symbolScopeDepth(sym));
   };
-  // relationships are exported unless they are flagged. `{override}` implies
-  // `{private}`.
+  // relationships are exported unless they are flagged. `[override]` implies
+  // `[private]`.
   const exported = item.flag == null;
   const established = try self.relationships.establish(self, rel, .{
     .override = if (item.flag) |f| (

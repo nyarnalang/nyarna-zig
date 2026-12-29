@@ -2,7 +2,7 @@
 --- input
 \declare:
   warbl = \func[
-    content : \Text {primary}:<off #>
+    content : \Text, [primary]:<off #>
   ]:
     \content
   \end(func)

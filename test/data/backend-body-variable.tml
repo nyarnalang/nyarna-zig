@@ -5,7 +5,7 @@
 \SchemaDef(root=\Sequence(\Section)):
   Section = \Record:
     title: \Text
-    content: \Sequence(\Text) {primary}:1>
+    content: \Sequence(\Text), [primary]:1>
   \end(Record)
 :backends:|\doc|
   markdown = \backend:

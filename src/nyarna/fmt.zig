@@ -38,7 +38,7 @@ pub fn formatAdditionals(
   self  : *const Node.Location.Additionals,
   writer: *std.Io.Writer,
 ) !void {
-  try writer.writeByte('{');
+  try writer.writeByte('[');
   var first = true;
   inline for ([_][]const u8{"primary", "implicit", "sortable", "varargs", "varmap", "mut"}) |f| {
     if (@field(self, f) != null) {
@@ -46,7 +46,7 @@ pub fn formatAdditionals(
       try writer.writeAll(f);
     }
   }
-  try writer.writeAll("}");
+  try writer.writeAll("]");
   if (self.header) |h| try formatBlockHeader(h, writer);
 }
 

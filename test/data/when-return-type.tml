@@ -3,7 +3,7 @@
 \import(meta)
 
 \declare:
-  Em = \Record[body: \Text {primary}]
+  Em = \Record[body: \Text, [primary]]
   Table = \Record[rows: \Text]
   Inline = \Intersection(\Text, \Em)
   Any = \Intersection(\Inline, \Table)

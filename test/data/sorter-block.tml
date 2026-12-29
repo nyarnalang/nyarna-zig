@@ -7,19 +7,19 @@
     span: \Optional(\Natural)
   \end(Record)
   Colgroup = \Record:
-    cols: \Concat(\Col) {implicit}
+    cols: \Concat(\Col), [implicit]
   \end(Record)
   Tr = \Record:
-    x: \Text {implicit}
+    x: \Text, [implicit]
   \end(Record)
   Head = \Record:
-    t: \Text {implicit}
+    t: \Text, [implicit]
   \end(Record)
   Table = \Record:
     class    : \Optional(\Text)
-    head     : \Optional(\Head) {sortable}
-    colgroups: \Concat(\Colgroup) {sortable}
-    rows     : \Concat(\Tr) {primary}:~
+    head     : \Optional(\Head), [sortable]
+    colgroups: \Concat(\Colgroup), [sortable]
+    rows     : \Concat(\Tr), [primary]:~
   \end(Record)
 \end(SchemaDef)
 --- input

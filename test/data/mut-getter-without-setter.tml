@@ -4,12 +4,12 @@
   Getonly = \Record:
     a: \List(\Text)
   \end(Record)
-  fill = \func[l: \List(\Text) {mut}]:
+  fill = \func[l: \List(\Text), [mut]]:
   \end(func)
 \end(declare)
 
 \declare(\Getonly):
-  item {getter} = \func[this: \Getonly; index: \Integer]:
+  item, [getter] = \func[this: \Getonly; index: \Integer]:
     \this::a
   \end(func)
 \end(declare)

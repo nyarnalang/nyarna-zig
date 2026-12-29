@@ -4,11 +4,11 @@
   FlowSeq = \Sequence(\Div, auto=\P)
 
   P = \Record:
-    content: \Text {primary}
+    content: \Text, [primary]
   \end(Record)
 
   Div = \Record:
-    content: \FlowSeq {primary}:>
+    content: \FlowSeq, [primary]:>
   \end(Record)
 \end(declare)
 

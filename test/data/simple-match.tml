@@ -2,7 +2,7 @@
 --- input
 \declare:
   Bold = \Record:
-    content: \Text {primary}
+    content: \Text, [primary]
   \end(Record)
 
   typeOf = \func[input: \Intersection(\Text, \Bold)]:

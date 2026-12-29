@@ -12,7 +12,7 @@
   \Area = \Length * \Length
   # exported although Hidden has no exported symbol
   \Hidden = \Length * \Area
-  \Secret = \Area * \Area {private}
+  \Secret = \Area * \Area, [private]
 \end(declare)
 --- input
 \import(units)

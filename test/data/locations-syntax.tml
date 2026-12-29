@@ -2,13 +2,13 @@
 --- input
 \block:<syntax locations>
   spam : \Text
-  egg, sausage = \Integer(42); baked : \List(\Text) {varargs};
-  beans {primary}= \if(true):
+  egg, sausage = \Integer(42); baked : \List(\Text), [varargs];
+  beans, [primary]= \if(true):
     warbl
   :else:
     wirbl
   \end(if) # comment
-  schwurbl : \Bool {}:<syntax locations>:3>
+  schwurbl : \Bool, []:<syntax locations>:3>
 \end(block)
 --- rawast
 +RCALL
@@ -50,12 +50,12 @@
           =SYMREF .std.system.Text
         -AST
       -RCALL
-      =FLAGS {varargs}
+      =FLAGS [varargs]
     -LOC
     +LOC
       =LIT text "beans"
       =TYPE <none>
-      =FLAGS {primary}
+      =FLAGS [primary]
       +DEFAULT
         +RCALL
           =SYMREF .std.system.if
@@ -77,7 +77,7 @@
     +LOC
       =LIT text "schwurbl"
       =SYMREF .std.system.Bool
-      =FLAGS {}:<syntax locations>:3>
+      =FLAGS []:<syntax locations>:3>
     -LOC
   -AST
 -RCALL

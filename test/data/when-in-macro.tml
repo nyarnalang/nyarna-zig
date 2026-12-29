@@ -4,7 +4,7 @@
 
 \declare:
   Tag = \Record[v: \Text]
-  R = \Record[a: \Text {\Tag(alpha)}; b: \Text]
+  R = \Record[a: \Text, [\Tag(alpha)]; b: \Text]
   label = \macro[e: \Ast; n: \Ast]:
     \verse:
       when(annotation(typeOf(e), n, Tag)) |t| {

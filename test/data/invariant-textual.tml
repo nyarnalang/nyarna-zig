@@ -10,7 +10,7 @@
   \end(func)
 \end(declare)
 \declare(\Code):
-  check {invariant} = \func[c: \Code]:
+  check, [invariant] = \func[c: \Code]:
     \if(\c::eq(ABC)):
       ABC is reserved
     \end(if)

@@ -10,8 +10,8 @@
     n: \Integer
   \end(Record)
   R = \Record:
-    a: \Text {\Ann(xe)}
-    b: \Text {\Ann(xir), \Other(3)}
+    a: \Text, [\Ann(xe)]
+    b: \Text, [\Ann(xir), \Other(3)]
     c: \Text
   \end(Record)
 \end(declare)

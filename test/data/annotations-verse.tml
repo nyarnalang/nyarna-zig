@@ -5,8 +5,8 @@
 \verse:>
 declare {
   R = Record[
-    a: Text {\Ann("x")};
-    b: Text {\Ann("y"), \Later(3)};
+    a: Text, [\Ann("x")];
+    b: Text, [\Ann("y"), \Later(3)];
     c: Text
   ]
   Ann = Record[val: Text]

@@ -3,12 +3,12 @@
 \declare:
   Paragraph = \Record:
     id     : \Optional(\Identifier)
-    content: \Text                  {primary}
+    content: \Text, [primary]
   \end(Record)
 
   Section = \Record:
     title  : \Text
-    content: \Sequence(auto=\Paragraph) {primary}:>
+    content: \Sequence(auto=\Paragraph), [primary]:>
   \end(Record)
 \end(declare)
 

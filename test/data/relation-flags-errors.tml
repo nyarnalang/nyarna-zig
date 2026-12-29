@@ -1,0 +1,18 @@
+=== Relation flags need a comma and brackets
+--- input
+\declare:
+  Length = \Dimension(m=1u)
+  Duration = \Dimension(sec=1u)
+  Speed = \Dimension(mps=1u)
+  Area = \Dimension(sqm=1u)
+  Volume = \Dimension(cbm=1u)
+:relations:
+  \Length = \Speed * \Duration {private}
+  \Area = \Length * \Length * 2 [private]
+  \Volume = \Length * \Area, [private]
+\end(declare)
+--- errors:expr
+10:32 - 10:33 FlagsInBraces
+11:33 - 11:33 MissingToken
+  expected = {','}
+  got = '['

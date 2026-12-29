@@ -4,7 +4,7 @@
 
 \declare:
   Ann = \Record[name: \Text]
-  R = \Record[a: \Text {\Ann(x)}; b: \Text]
+  R = \Record[a: \Text, [\Ann(x)]; b: \Text]
 \end(declare)
 \when(\annotation(\R, a, \Ann)):|\x|
   [\x::name]

@@ -4,28 +4,28 @@
   Box = \Record:
     v: \Text
   \end(Record)
-  x {getter} = \Box
+  x, [getter] = \Box
 \end(declare)
 
 \declare(\Box):
-  item {getter} = \func[this : \Box; index: \Integer]:
+  item, [getter] = \func[this : \Box; index: \Integer]:
     \this::v
   \end(func)
-  second {getter} = \func[this : \Box]:
+  second, [getter] = \func[this : \Box]:
     \this::v
   \end(func)
-  both {getter, setter} = \func[this : \Box]:
+  both, [getter, setter] = \func[this : \Box]:
     \this::v
   \end(func)
 \end(declare)
 --- errors:expr
-7:6 - 7:12 AccessorOutsideType
-17:17 - 17:23 IncompatibleFlag
+7:7 - 7:13 AccessorOutsideType
+17:18 - 17:24 IncompatibleFlag
   repr = setter
-  previous = input(17:9)
-14:11 - 14:17 DuplicateAccessor
+  previous = input(17:10)
+14:12 - 14:18 DuplicateAccessor
   repr = second
   previous = input(11:3)
-17:9 - 17:15 DuplicateAccessor
+17:10 - 17:16 DuplicateAccessor
   repr = both
   previous = input(11:3)

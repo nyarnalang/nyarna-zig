@@ -1,7 +1,7 @@
 === Command in Flags
 --- input
-\func[foo : \Text {\if(true, primary)}]:
+\func[foo : \Text, [\if(true, primary)]]:
   \foo:,bar
 \end(func)(Um)
 --- errors:expr
-3:20 - 3:38 AnnotationNotACall
+3:21 - 3:39 AnnotationNotACall

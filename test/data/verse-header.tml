@@ -8,7 +8,7 @@
     "yes"
   }
   declare {<syntax definitions>
-    p = func[a: Integer {primary}:<off>; b: Integer = 2] {
+    p = func[a: Integer, [primary]:<off>; b: Integer = 2] {
       add(a, b)
     }
   }

@@ -7,11 +7,11 @@
     span: \Optional(\Natural)
   \end(Record)
   Row = \Record:
-    t: \Text {implicit}
+    t: \Text, [implicit]
   \end(Record)
   Table = \Record:
-    cols: \Concat(\Col) {sortable}
-    rows: \Concat(\Row) {primary}:~
+    cols: \Concat(\Col), [sortable]
+    rows: \Concat(\Row), [primary]:~
   \end(Record)
 \end(SchemaDef)
 --- input

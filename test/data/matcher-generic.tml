@@ -3,9 +3,9 @@
 \import(meta)
 
 \declare:
-  Em = \Record[body: \Text {primary}]
-  Strong = \Record[body: \Text {primary}]
-  P = \Record[body: \Text {primary}]
+  Em = \Record[body: \Text, [primary]]
+  Strong = \Record[body: \Text, [primary]]
+  P = \Record[body: \Text, [primary]]
   Inline = \Intersection(\Text, \Em, \Strong)
   Any = \Intersection(\Inline, \P)
   render = \matcher(input=\Any):

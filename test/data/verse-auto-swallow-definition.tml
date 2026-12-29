@@ -3,7 +3,7 @@
 \verse:>
   library()
   declare {
-    wrap = func[a: Text {primary}:<verse>:>] {
+    wrap = func[a: Text, [primary]:<verse>:>] {
       "[" & a & "]"
     }
   }

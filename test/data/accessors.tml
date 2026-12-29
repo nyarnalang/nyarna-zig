@@ -7,10 +7,10 @@
 \end(declare)
 
 \declare(\Box):
-  item {getter} = \func[this : \Box; index: \Integer]:
+  item, [getter] = \func[this : \Box; index: \Integer]:
     \this::v
   \end(func)
-  set {setter} = \func[this : \Box {mut}; index: \Integer; value: \Text]:
+  set, [setter] = \func[this : \Box, [mut]; index: \Integer; value: \Text]:
   \end(func)
 \end(declare)
 

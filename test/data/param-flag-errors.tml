@@ -1,9 +1,9 @@
 === Param Flag Errors
 --- input
-\func[foo : \Text {primary}; bar : \Text {primary}]:
+\func[foo : \Text, [primary]; bar : \Text, [primary]]:
   \foo\bar
 \end(func)(one, two)
 --- errors:expr
-3:43 - 3:50 DuplicateFlag
+3:45 - 3:52 DuplicateFlag
   repr = primary
   previous = input(3:7)

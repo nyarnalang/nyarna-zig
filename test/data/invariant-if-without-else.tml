@@ -6,11 +6,11 @@
   \end(Record)
   Cg = \Record:
     span: \Optional(\Natural)
-    cols: \Concat(\Col) {primary}
+    cols: \Concat(\Col), [primary]
   \end(Record)
 \end(declare)
 \declare(\Cg):
-  check {invariant} = \func[c: \Cg]:
+  check, [invariant] = \func[c: \Cg]:
     \verse:
       \if(c.span) |s| {
         \if(c.cols.len() > 0) {

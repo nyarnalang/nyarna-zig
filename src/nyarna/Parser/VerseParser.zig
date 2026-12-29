@@ -186,6 +186,8 @@ const Frame = struct {
   // .syntax
   /// inside of the flags `{…}` of an item.
   in_flags : bool = false,
+  /// the number of `[` of flag lists that are open (`SymbolDefs`).
+  flags_depth: u8 = 0,
   /// the index of the syntax in `Interpreter.syntax_registry`.
   variant  : u8 = 0,
   /// the kind of expression that starts at the next operand.
@@ -1580,7 +1582,9 @@ fn syntaxToken(self: *VerseParser, impl: *Impl, tok: Token) Error!bool {
   }
   // an annotation in the flags: a call that is introduced by a namespace
   // character. It is read like the sides of a relationship.
-  if (f.in_flags and tok.kind == .ns_identifier) {
+  if (
+    (f.in_flags or f.flags_depth > 0) and tok.kind == .ns_identifier
+  ) {
     f.want = .none;
     try self.frames.append(impl.allocator(), .{
       .kind = .syntax_expr, .open = tok, .vals_base = self.vals.items.len,
@@ -1609,7 +1613,7 @@ fn syntaxToken(self: *VerseParser, impl: *Impl, tok: Token) Error!bool {
       try self.closeFrame(impl, false);
       return true;
     },
-    .rbracket => if (!f.in_flags and f.inline_mode) {
+    .rbracket => if (f.flags_depth == 0 and !f.in_flags and f.inline_mode) {
       try self.closeFrame(impl, false);
       return true;
     },
@@ -1645,19 +1649,25 @@ fn syntaxToken(self: *VerseParser, impl: *Impl, tok: Token) Error!bool {
   switch (tok.kind) {
     .lbrace => f.in_flags = true,
     .rbrace => f.in_flags = false,
-    .colon => if (f.variant == 0 and !f.in_flags) {
+    .lbracket => f.flags_depth +|= 1,
+    .rbracket => f.flags_depth -|= 1,
+    .colon => if (f.variant == 0 and !f.in_flags and f.flags_depth == 0) {
       f.want = .expr;
     },
-    .assign => if (!f.in_flags) {
+    .assign => if (!f.in_flags and f.flags_depth == 0) {
       if (!relations) f.want = .expr
       else if (f.rel_sides == 1) f.want = .postfix;
     },
     .star => if (relations and f.rel_sides == 2 and !f.in_flags) {
       f.want = .postfix;
     },
-    .semicolon => if (relations) {
-      f.want = .postfix;
-      f.rel_sides = 0;
+    .semicolon => {
+      // an item ends: a list of flags that has not been closed ends, too.
+      f.flags_depth = 0;
+      if (relations) {
+        f.want = .postfix;
+        f.rel_sides = 0;
+      }
     },
     else => {},
   }

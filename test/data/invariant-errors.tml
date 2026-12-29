@@ -4,16 +4,16 @@
   Range = \Record:
     lo, hi: \Integer
   \end(Record)
-  shrink = \func[r: \Range {mut}; by: \Integer]:
+  shrink = \func[r: \Range, [mut]; by: \Integer]:
     \r::hi:=(\sub(\r::hi, \by))
   \end(func)
-  inner = \func[r: \Range {mut}]:
+  inner = \func[r: \Range, [mut]]:
     \shrink(\r, 100)
   \end(func)
 \end(declare)
 
 \declare(\Range):
-  check {invariant} = \func[r: \Range]:
+  check, [invariant] = \func[r: \Range]:
     \if(\r::lo::gt(\r::hi)):
       lo \r::lo > hi \r::hi
     \end(if)

@@ -1,0 +1,20 @@
+=== Flags in verse locations need a comma and brackets
+--- input
+\verse:>
+declare {
+  braces = func[a: Text {primary}] {
+    a
+  }
+  nocomma = func[a: List(Text) [varargs]] {
+    a
+  }
+  untyped = func[a {primary} = "x"] {
+    a
+  }
+}
+--- errors:expr
+5:25 - 5:26 FlagsInBraces
+8:21 - 8:41 MissingParameterArgument
+  repr = index
+  previous = .std.system
+11:20 - 11:21 FlagsInBraces

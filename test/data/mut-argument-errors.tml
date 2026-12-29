@@ -1,7 +1,7 @@
 === Mut Argument Errors
 --- input
 \declare:
-  fill = \func[l: \List(\Integer) {mut}]:
+  fill = \func[l: \List(\Integer), [mut]]:
   \end(func)
   Box = \Record:
     a: \List(\Integer)

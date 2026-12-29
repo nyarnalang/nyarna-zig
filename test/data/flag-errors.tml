@@ -3,24 +3,24 @@
 \func:
   \foo::add(\bar)
 :params:
-  foo : \Integer {primary herp}spameggsausage
-  bar : \Integer {derp}:>  {primary}
+  foo : \Integer, [primary herp]spameggsausage
+  bar : \Integer, [derp]:>  [primary]
 \end(func)(1, 2)
 \func:
 :params:
-  baz : \Text {
+  baz : \Text, [
 --- errors:expr
-6:27 - 6:31 IllegalItem
-  expected = {',', '}'}
+6:28 - 6:32 IllegalItem
+  expected = {',', ']'}
   got = identifier
-6:32 - 6:46 IllegalItem
+6:33 - 6:47 IllegalItem
   expected = {'=', ';', ':', ws_break}
   got = identifier
-7:19 - 7:23 UnknownFlag
+7:20 - 7:24 UnknownFlag
   repr = derp
-7:28 - 7:37 SurplusFlags
-11:16 - 12:1 PrematureToken
-  expected = {identifier, '}'}
+7:29 - 7:38 SurplusFlags
+11:17 - 12:1 PrematureToken
+  expected = {identifier, ']'}
   got = ws_break
 9:2 - 9:6 MissingEndCommand
   repr = func

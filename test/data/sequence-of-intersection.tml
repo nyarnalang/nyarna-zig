@@ -2,21 +2,21 @@
 --- input
 \declare:
   Span = \Record:
-    content: \Text {primary}
+    content: \Text, [primary]
   \end(Record)
 
   B = \Record:
-    content: \Text {primary}
+    content: \Text, [primary]
   \end(Record)
 
   P = \Record:
-    content: \Text {primary}
+    content: \Text, [primary]
   \end(Record)
 
   Flow = \Intersection(\Span, \B)
 
   Html = \Record:
-    content: \Sequence(\Flow, auto=\P) {primary}:>
+    content: \Sequence(\Flow, auto=\P), [primary]:>
   \end(Record)
 \end(declare)
 

@@ -346,6 +346,9 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           "statements, since its arguments are evaluated when the module " ++
           "is loaded"
         }),
+        .FlagsInBraces => self.renderError("{s}", .{
+          "flags are given in brackets, behind a comma: `, [primary]`"
+        }),
         .GenericNeedsInput => self.renderError("{s}", .{
           "a matcher with a `generic` branch needs an `input` type"
         }),
@@ -531,7 +534,7 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           "relationships on `Number` are implicit and cannot be defined"
         }),
         .NothingToOverride => self.renderError("{s}", .{
-          "`{override}` is given, but relationship doesn't override anything"
+          "`[override]` is given, but relationship doesn't override anything"
         }),
         .MultWithoutFactors => self.renderError("{s}", .{
           "`mult` needs at least one factor"

@@ -14,7 +14,7 @@
   \declare:
     L = \Length
   :relations:
-    \L = \Speed * \Duration * 1000 {override}
+    \L = \Speed * \Duration * 1000, [override]
   \end(declare)
   inner: \mult(\Speed(1mps), \Duration(2sec)) \div(\Length(10m), \Speed(5mps))
 \end(block)
@@ -22,13 +22,13 @@ outer: \mult(\Speed(1mps), \Duration(2sec)) \div(\Length(10m), \Speed(5mps))
 \declare:
 :relations:
   # hides all other relations of Length = Speed * Duration
-  \Length = \Speed * \Time {override}
+  \Length = \Speed * \Time, [override]
 \end(declare)
 \declare:
 :relations:
   # Speed * Duration is hidden, so this may be defined, but must not be
   # exported since it would outlive the overriding relationship.
-  \Area = \Speed * \Duration {private}
+  \Area = \Speed * \Duration, [private]
 \end(declare)
 hiding: \mult(\Speed(1mps), \Time(2s)) \mult(\Speed(2mps), \Duration(3sec))
 \mult(\Length(2m), \Length(3m))

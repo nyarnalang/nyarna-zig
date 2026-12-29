@@ -70,7 +70,7 @@ pub const Active = struct {
 };
 
 pub const Flags = struct {
-  /// position of `{override}`, if given.
+  /// position of `[override]`, if given.
   override    : ?model.Position = null,
   block       : ?u32 = null,
   anchor      : usize,

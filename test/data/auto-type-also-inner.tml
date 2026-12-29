@@ -2,15 +2,15 @@
 --- input
 \declare:
   Paragraph = \Record:
-    content: \Text {primary}
+    content: \Text, [primary]
   \end(Record)
 
   Box = \Record:
-    content: \Text {primary}
+    content: \Text, [primary]
   \end(Record)
 
   Section = \Record:
-    content: \Sequence(\Paragraph, \Box, auto=\Paragraph) {primary}:>
+    content: \Sequence(\Paragraph, \Box, auto=\Paragraph), [primary]:>
   \end(Record)
 \end(declare)
 

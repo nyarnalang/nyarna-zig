@@ -5,7 +5,7 @@
   \SchemaDef(\Sequence(\Section)):
     Section = \Record:
       title   : \Text
-      content : \Sequence(\Text) {primary}
+      content : \Sequence(\Text), [primary]
     \end(Record)
   \end(SchemaDef)
 \end(standalone)

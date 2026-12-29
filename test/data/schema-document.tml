@@ -10,12 +10,12 @@
 
   Chapter = \Record:
     title:   \Text
-    content: \Sequence(\Text) {primary}
+    content: \Sequence(\Text), [primary]
   \end(Record)
 
   Document = \Record:
     author: \Author
-    chapters: \Concat(\Chapter) {primary}
+    chapters: \Concat(\Chapter), [primary]
   \end(Record)
 \end(SchemaDef)
 --- input

@@ -8,21 +8,21 @@
   Area = \Dimension(sqm=1u)
 :relations:
   \Length = \Speed * \Duration
-  \Length = \Speed * \Time {override}
+  \Length = \Speed * \Time, [override]
   \Area = \Length * \Number
   \Length = \Length * \Speed
   \Length::Inverse = \Length * \Length
   \Area = \Length * \Text
   \Area = \Length * \Length * 0
   \Area = \Length * \Length * 2km
-  \Area = \Length * \Length {override}
+  \Area = \Length * \Length, [override]
   \Duration = \Length * \Speed::Inverse
-  \Area = \Length * \Length {private, override}
+  \Area = \Length * \Length, [private, override]
   \foo() = \Length * \Length
 \end(declare)
 \declare:
 :relations:
-  \Length = \Speed * \Time {override}
+  \Length = \Speed * \Time, [override]
   \Area = \Speed * \Duration
 \end(declare)
 \mult()
@@ -30,8 +30,8 @@
 \div(\Length(1m), \Duration(1sec))
 \mult(\Length(1m), x)
 --- errors:expr
-20:30 - 20:47 SurplusFlags
-11:3 - 11:38 OverrideInSameBlock
+20:31 - 20:48 SurplusFlags
+11:3 - 11:39 OverrideInSameBlock
   repr = Length = Speed * Time
   previous = input(10:3)
 12:3 - 12:28 RelationOnNumber
@@ -45,7 +45,7 @@
   repr = 0
 17:31 - 17:34 InvalidNumber
   repr = 2km
-18:30 - 18:38 NothingToOverride
+18:31 - 18:39 NothingToOverride
 19:3 - 19:40 RelationshipConflict
   repr = Duration = Length * Speed::Inverse
   previous = input(10:3)

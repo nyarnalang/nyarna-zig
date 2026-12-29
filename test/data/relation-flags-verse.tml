@@ -1,0 +1,13 @@
+=== Relation flags in verse
+--- input
+\verse:>
+declare {
+  Length = Dimension(m=1u)
+  Duration = Dimension(sec=1u)
+  Speed = Dimension(mps=1u)
+} :relations {
+  Length = Speed * Duration, [private]
+}
+"ok"
+--- output
+ok

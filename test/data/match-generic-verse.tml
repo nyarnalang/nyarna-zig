@@ -3,8 +3,8 @@
 \import(meta)
 
 \declare:
-  Em = \Record[body: \Text {primary}]
-  Strong = \Record[body: \Text {primary}]
+  Em = \Record[body: \Text, [primary]]
+  Strong = \Record[body: \Text, [primary]]
   Any = \Intersection(\Text, \Em, \Strong)
   tag = \macro[v: \Ast]:
     \verse:

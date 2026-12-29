@@ -197,7 +197,7 @@ const AdditionalsWithGlobal = struct {
     self  : AdditionalsWithGlobal,
     writer: *std.Io.Writer,
   ) !void {
-    try writer.writeByte('{');
+    try writer.writeByte('[');
     var first = true;
     inline for ([_][]const u8{"primary", "varargs", "varmap", "mut"}) |f| {
       if (@field(self.value, f) != null) {
@@ -205,7 +205,7 @@ const AdditionalsWithGlobal = struct {
         try writer.writeAll(f);
       }
     }
-    try writer.writeAll("}");
+    try writer.writeAll("]");
     if (self.value.header) |h|
       try (HeaderWithGlobal{.header = h, .data = self.data,}).format(
         writer);

@@ -11,7 +11,7 @@
   \end(Record)
 
   Doc = \Record:
-    item: \T {primary}
+    item: \T, [primary]
   \end(Record)
 
   attrs = \macro[e: \Ast; R: \Type]:

@@ -5,8 +5,8 @@
 \declare:
   R = \Record:
     a: \Text
-    b: \Text {primary}
-    c: \List(\Text) {varargs}
+    b: \Text, [primary]
+    c: \List(\Text), [varargs]
   \end(Record)
 \end(declare)
 

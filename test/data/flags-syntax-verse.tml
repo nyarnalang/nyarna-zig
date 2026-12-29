@@ -1,0 +1,14 @@
+=== Flags in verse locations are given behind a comma
+--- input
+\verse:>
+declare {
+  Row = Record[t: Text, [primary]]
+  Table = Record[rows: Concat(Row), [primary]:~; head: Optional(Row), [sortable]]
+  typed = func[a: Text, [primary]; b: List(Text), [varargs]] {
+    a
+  }
+  untyped = func[a, [primary] = "x"; b = "y"] {
+    a & b
+  }
+}
+typed("a") & untyped() & untyped(b="z")

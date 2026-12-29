@@ -2,16 +2,16 @@
 --- input
 \declare:
   a = \func[
-    b: \Optional(\Text) {varargs};
-    c {mut} = \Integer(42);
-    d: \List(\Integer) {varmap}
+    b: \Optional(\Text), [varargs];
+    c, [mut] = \Integer(42);
+    d: \List(\Integer), [varmap]
   ]:
   \end(func)
 \end(declare)
 --- errors:expr
 5:8 - 5:24 VarargsRequiresList
   main = Optional<Text>
-6:15 - 6:27 MutRequiresMutable
+6:16 - 6:28 MutRequiresMutable
   main = Integer
 7:8 - 7:23 VarmapRequiresMap
   main = List<Integer>

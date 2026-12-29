@@ -1,7 +1,7 @@
 === Inline locations syntax
 --- input
-\var[spam : \Text, {primary}; egg, sausage = \Integer(42);
-  baked : \List(\Text), {varargs}; beans {primary} = \Integer(1);]
+\var[spam : \Text, [primary]; egg, sausage = \Integer(42);
+  baked : \List(\Text), [varargs]; beans, [primary] = \Integer(1);]
 --- rawast
 +RCALL
   =SYMREF .std.system.var
@@ -10,7 +10,7 @@
     +LOC
       =LIT text "spam"
       =SYMREF .std.system.Text
-      =FLAGS {primary}
+      =FLAGS [primary]
     -LOC
     +LOC
       =LIT text "egg"
@@ -43,12 +43,12 @@
           =SYMREF .std.system.Text
         -AST
       -RCALL
-      =FLAGS {varargs}
+      =FLAGS [varargs]
     -LOC
     +LOC
       =LIT text "beans"
       =TYPE <none>
-      =FLAGS {primary}
+      =FLAGS [primary]
       +DEFAULT
         +RCALL
           =SYMREF .std.system.Integer

@@ -7,21 +7,21 @@
   Getonly = \Record:
     a: \Text
   \end(Record)
-  mutate = \func[t: \List(\Text) {mut}]:
+  mutate = \func[t: \List(\Text), [mut]]:
   \end(func)
 \end(declare)
 
 \declare(\Getonly):
-  item {getter} = \func[this: \Getonly; index: \Integer]:
+  item, [getter] = \func[this: \Getonly; index: \Integer]:
     \this::a
   \end(func)
 \end(declare)
 
 \declare(\Box):
-  item {getter} = \func[this: \Box; index: \Integer]:
+  item, [getter] = \func[this: \Box; index: \Integer]:
     \this::a
   \end(func)
-  set {setter} = \func[this: \Box {mut}; index: \Integer; value: \List(\Text)]:
+  set, [setter] = \func[this: \Box, [mut]; index: \Integer; value: \List(\Text)]:
   \end(func)
 \end(declare)
 

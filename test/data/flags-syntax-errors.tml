@@ -1,0 +1,25 @@
+=== Flags need a comma and brackets
+--- input
+\declare:
+  braces = \func[a: \Text {primary}]:
+    \a
+  \end(func)
+  nocomma = \func[a: \Text [primary]]:
+    \a
+  \end(func)
+  untypedbraces = \func[a {primary} = x]:
+    \a
+  \end(func)
+  untypednocomma = \func[a [primary] = x]:
+    \a
+  \end(func)
+\end(declare)
+--- errors:expr
+4:27 - 4:28 FlagsInBraces
+7:28 - 7:28 MissingToken
+  expected = {','}
+  got = '['
+10:27 - 10:28 FlagsInBraces
+13:28 - 13:28 MissingToken
+  expected = {','}
+  got = '['

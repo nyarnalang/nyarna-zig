@@ -1,7 +1,7 @@
 === Inline locations
 --- input
 \declare:
-  Rec = \Record[a: \Text, {primary}; b: \Natural]
+  Rec = \Record[a: \Text, [primary]; b: \Natural]
   Pair = \Record:
     x: \Text; y: \Text;
   \end(Record)

@@ -22,60 +22,60 @@
   Fine = \Record:
     n: \Integer
   \end(Record)
-  free {invariant} = \func(\Optional(\Text))[b: \Fine]:
+  free, [invariant] = \func(\Optional(\Text))[b: \Fine]:
     \Void()
   \end(func)
 \end(declare)
 
 \declare(\Dup):
-  one {invariant} = \func(\Optional(\Text))[b: \Dup]:
+  one, [invariant] = \func(\Optional(\Text))[b: \Dup]:
     \Void()
   \end(func)
-  two {invariant} = \func(\Optional(\Text))[b: \Dup]:
+  two, [invariant] = \func(\Optional(\Text))[b: \Dup]:
     \Void()
   \end(func)
 \end(declare)
 \declare(\Many):
-  many {invariant} = \func(\Optional(\Text))[b: \Many; c: \Many]:
+  many, [invariant] = \func(\Optional(\Text))[b: \Many; c: \Many]:
     \Void()
   \end(func)
 \end(declare)
 \declare(\Mutating):
-  mutating {invariant} = \func(\Optional(\Text))[b: \Mutating {mut}]:
+  mutating, [invariant] = \func(\Optional(\Text))[b: \Mutating, [mut]]:
     \Void()
   \end(func)
 \end(declare)
 \declare(\Wrong):
-  wrong {invariant} = \func(\Optional(\Text))[b: \Integer]:
+  wrong, [invariant] = \func(\Optional(\Text))[b: \Integer]:
     \Void()
   \end(func)
 \end(declare)
 \declare(\Count):
-  number {invariant} = \func[b: \Count]:
+  number, [invariant] = \func[b: \Count]:
     \Integer(3)
   \end(func)
 \end(declare)
 \declare(\Both):
-  both {getter, invariant} = \func(\Optional(\Text))[b: \Both]:
+  both, [getter, invariant] = \func(\Optional(\Text))[b: \Both]:
     \Void()
   \end(func)
 \end(declare)
 \declare(\Fine):
-  fine {invariant} = \func(\Optional(\Text))[b: \Fine]:
+  fine, [invariant] = \func(\Optional(\Text))[b: \Fine]:
     \Void()
   \end(func)
 \end(declare)
 --- errors:document
-25:9 - 25:18 AccessorOutsideType
-34:8 - 34:17 DuplicateAccessor
+25:10 - 25:19 AccessorOutsideType
+34:9 - 34:18 DuplicateAccessor
   repr = two
   previous = input(31:3)
-39:9 - 39:18 InvariantParameterCount
-44:50 - 44:68 AccessorForbiddenMutability
-49:47 - 49:58 AccessorWrongThisType
+39:10 - 39:19 InvariantParameterCount
+44:51 - 44:70 AccessorForbiddenMutability
+49:48 - 49:59 AccessorWrongThisType
   main = Integer
-  other = input(49:10) Wrong
-54:11 - 54:20 InvariantWrongReturnType
-59:17 - 59:26 IncompatibleFlag
+  other = input(49:11) Wrong
+54:12 - 54:21 InvariantWrongReturnType
+59:18 - 59:27 IncompatibleFlag
   repr = invariant
-  previous = input(59:9)
+  previous = input(59:10)

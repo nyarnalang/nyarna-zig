@@ -4,7 +4,7 @@
   Tree = \macro[inner: \Type]:
     \Record:
       value: \inner
-      children: \List(\Tree(\inner)) {varargs}
+      children: \List(\Tree(\inner)), [varargs]
     \end(Record)
   \end(macro)
 \end(declare)

@@ -3,7 +3,7 @@
 \verse:
   declare {
     Bold = Record() {
-      content: Text {primary}
+      content: Text, [primary]
     }
     typeOf = func[input: Intersection(Text, Bold)] {
       match(input) :(Text) |v| {

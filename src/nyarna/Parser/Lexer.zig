@@ -236,6 +236,10 @@ const Level = struct {
   /// the value of `paren_depth` outside of this level, i.e. when the command
   /// that owns the level started.
   parens     : u16 = 0,
+  /// the number of `[` of flag lists (see `SymbolDefs`) that are open in the
+  /// inline locations that this level is. A `]` that closes one is a normal
+  /// special character and does not end the locations.
+  flags_depth: u8 = 0,
 };
 
 /// describes where a modification was imposed
@@ -634,7 +638,7 @@ fn procArg(self: *Lexer, cur: *u21) !Token {
 }
 
 fn procLocations(self: *Lexer, cur: *u21) !Token {
-  if (cur.* == ']') {
+  if (cur.* == ']' and self.level.flags_depth == 0) {
     self.cur_stored = self.walker.nextInline();
     self.recent_end = self.walker.before;
     self.paren_depth -= 1;
@@ -644,6 +648,13 @@ fn procLocations(self: *Lexer, cur: *u21) !Token {
   }
   const res = try self.processContent(.locations, cur);
   self.recent_end = self.walker.before;
+  if (res.token) |t| if (t == .special) switch (self.code_point) {
+    '[' => self.level.flags_depth +|= 1,
+    ']' => self.level.flags_depth -|= 1,
+    // an item ends: a list of flags that has not been closed ends, too.
+    ';' => self.level.flags_depth = 0,
+    else => {},
+  };
   return if (res.token) |t| t else .ws_break;
 }
 
@@ -1759,6 +1770,7 @@ pub fn beginBracket(self: *Lexer, mode: BracketMode) !void {
     .locations => {
       if (!after_arglist) try self.pushLevel();
       self.level.special = .@"inline";
+      self.level.flags_depth = 0;
       self.paren_depth += 1;
       self.state = .in_locations;
     },

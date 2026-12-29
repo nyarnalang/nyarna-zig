@@ -3,9 +3,9 @@
 \verse:>
   library()
   declare {
-    Row = Record[t: Text {primary}]
-    Head = Record[t: Text {primary}]
-    Table = Record[rows: Concat(Row), {primary}:~; head: Optional(Head), {sortable}]
+    Row = Record[t: Text, [primary]]
+    Head = Record[t: Text, [primary]]
+    Table = Record[rows: Concat(Row), [primary]:~; head: Optional(Head), [sortable]]
   }
 --- input:Doc
 \standalone(schema=\import(Schema))

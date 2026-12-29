@@ -1,13 +1,13 @@
 === Implicit parameter
 --- input
 \declare:
-  link = \func[href: \Text; text: \Text {implicit}; title: \Text = none]:
+  link = \func[href: \Text; text: \Text, [implicit]; title: \Text = none]:
     <\text|\href|\title>
   \end(func)
 
   Base = \Record:
     id  : \Text = noid
-    body: \Text {implicit}
+    body: \Text, [implicit]
   \end(Record)
 
   Derived = \Record(\Base):

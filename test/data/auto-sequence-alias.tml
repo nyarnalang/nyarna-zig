@@ -2,15 +2,15 @@
 --- input
 \declare:
   Html = \Record:
-    content: \FlowSeq {primary}:>
+    content: \FlowSeq, [primary]:>
   \end(Record)
 
   Div = \Record:
-    content: \FlowSeq {primary}:>
+    content: \FlowSeq, [primary]:>
   \end(Record)
 
   P = \Record:
-    content: \Text {primary}
+    content: \Text, [primary]
   \end(Record)
 
   FlowSeq = \Sequence(\Div, auto=\P)

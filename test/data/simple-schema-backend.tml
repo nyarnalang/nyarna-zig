@@ -5,12 +5,12 @@
 \SchemaDef(root=\Sequence(\Section)):
   Section = \Record:
     title: \Text
-    content: \Sequence(\Subsection) {primary}:1>
+    content: \Sequence(\Subsection), [primary]:1>
   \end(Record)
 
   Subsection = \Record:
     title: \Text
-    content: \Sequence(\Text) {primary}:2>
+    content: \Sequence(\Text), [primary]:2>
   \end(Record)
 :backends:|\doc|
   markdown = \backend:

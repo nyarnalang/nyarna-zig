@@ -72,9 +72,9 @@ allNamespaces {
   # `*` and `/` / `//` operators.
   declare = keyword[
     namespace: Optional(Type);
-    public   : Optional(Ast), {primary}:<syntax definitions>;
-    private  : Optional(Ast), {}:<syntax definitions>;
-    relations: Optional(Ast), {}:<syntax relations>;
+    public   : Optional(Ast), [primary]:<syntax definitions>;
+    private  : Optional(Ast), []:<syntax definitions>;
+    relations: Optional(Ast), []:<syntax relations>;
   ]
 
   # This keyword defines a runtime function. The function's canonical name is
@@ -86,8 +86,8 @@ allNamespaces {
   # namespace from which `func` was called.
   func = keyword[
     return: Optional(Ast);
-    params: Optional(Ast), {}:<syntax locations>;
-    body  : FrameRoot {primary};
+    params: Optional(Ast), []:<syntax locations>;
+    body  : FrameRoot, [primary];
   ]
 
   # This keyword defines a macro. A macro's canonical name is defined like that
@@ -112,8 +112,8 @@ allNamespaces {
   # A macro is not a first-class value like functions and types are. Macros may
   # only be used as callee in a call, or as right-hand side of a definition.
   macro = keyword[
-    params: Optional(Ast), {}:<syntax locations>;
-    body  : Ast {primary}:<fullast>;
+    params: Optional(Ast), []:<syntax locations>;
+    body  : Ast, [primary]:<fullast>;
   ]
 
   # This keyword imports another module into the current one. All exported
@@ -125,7 +125,7 @@ allNamespaces {
   # The variable symbols will be visible until block surrounding the call to
   # `var` ends; the variables are established in the current FrameRoot (e.g. a
   # function body).
-  var = keyword[defs: Ast {primary}:<syntax locations>]
+  var = keyword[defs: Ast, [primary]:<syntax locations>]
 }
 
 # This initial `declare` block defines symbols whose block configurations must
@@ -155,7 +155,7 @@ declare {
   # a block with `fullast` header. The actual result of the evaluation will
   # replace the keyword call in the static Ast. Keywords may have side effects,
   # for example `declare` will establish symbols.
-  keyword = keyword[params: Ast {primary}:<syntax locations>]
+  keyword = keyword[params: Ast, [primary]:<syntax locations>]
 
   # This keyword defines a builtin function. It works like a function, but must
   # be backed by the implementation like a keyword, and may only be used
@@ -164,7 +164,7 @@ declare {
   # The `return` type must be explicitly given since it cannot be inferred.
   builtin = keyword[
     return: Ast;
-    params: Ast {primary}:<syntax locations>;
+    params: Ast, [primary]:<syntax locations>;
   ]
 }
 
@@ -179,16 +179,16 @@ declare {
   # given value will also be available inside the type's namespace, e.g.
   # `declare { Xers = Enum(.fae, .faer) }` would define `Xers.fae` and
   # `Xers.faer`.
-  Enum = prototype[values: List(Ast), {varargs}] :constructor {
-    input: Literal {primary}
+  Enum = prototype[values: List(Ast), [varargs]] :constructor {
+    input: Literal, [primary]
   }
 
   # This prototype defines a dimension type. Dimension types can hold numeric
   # values. Each dimension type may define any number of suffices, and each
   # suffix will have a factor. The suffixes may be used to write numeric
   # literals of the dimension type.
-  Dimension = prototype[suffixes: HashMap(Literal, Ast), {varmap}] :constructor {
-    input: Literal {primary}
+  Dimension = prototype[suffixes: HashMap(Literal, Ast), [varmap]] :constructor {
+    input: Literal, [primary]
   }
 
   # This prototype defines a numeric type. Numeric types have as `base` a
@@ -205,7 +205,7 @@ declare {
     min, max     : Optional(Ast);
     exp, rounding: Optional(Ast);
   ] :constructor {
-    input: Literal {primary}
+    input: Literal, [primary]
   }
 
   # A Type describes any Nyarna type. Types are first-class values.
@@ -231,9 +231,9 @@ declare {
     mut     = false;
     # annotations: record values (or concatenations of them) that are
     # statically evaluable.
-    annotations: List(Ast), {varargs};
+    annotations: List(Ast), [varargs];
     header  : Optional(BlockHeader);
-    default : Optional(Ast), {primary};
+    default : Optional(Ast), [primary];
   ]
 
   # A Definition describes a function or type symbol. It is usually defined
@@ -243,84 +243,84 @@ declare {
     name     : Literal;
     merge    = false;
     accessor = Accessor.none;
-    item     : Ast {primary};
+    item     : Ast, [primary];
   ]
 
   Schema = unique()
 
   SchemaDef = unique [
     root     : Ast;
-    public   : Optional(Ast), {primary}:<syntax definitions, fullast>;
-    private  : Optional(Ast), {}:<syntax definitions, fullast>;
-    relations: Optional(Ast), {}:<syntax relations, fullast>;
-    backends : Optional(Ast), {}:<syntax definitions>;
+    public   : Optional(Ast), [primary]:<syntax definitions, fullast>;
+    private  : Optional(Ast), []:<syntax definitions, fullast>;
+    relations: Optional(Ast), []:<syntax relations, fullast>;
+    backends : Optional(Ast), []:<syntax definitions>;
   ]
 
   SchemaExt = unique [
-    public   : Optional(Ast), {primary}:<syntax definitions, fullast>;
-    private  : Optional(Ast), {}:<syntax definitions, fullast>;
-    relations: Optional(Ast), {}:<syntax relations, fullast>;
-    backends : Optional(Ast), {}:<syntax definitions>;
+    public   : Optional(Ast), [primary]:<syntax definitions, fullast>;
+    private  : Optional(Ast), []:<syntax definitions, fullast>;
+    relations: Optional(Ast), []:<syntax relations, fullast>;
+    backends : Optional(Ast), []:<syntax definitions>;
   ]
 
   backend = keyword [
-    vars    : Optional(Ast), {primary}:<syntax locations>;
-    funcs   : Optional(Ast), {}:<syntax definitions, fullast>;
+    vars    : Optional(Ast), [primary]:<syntax locations>;
+    funcs   : Optional(Ast), []:<syntax definitions, fullast>;
     body    : Optional(FrameRoot);
   ]
 
   Output = unique [
     name  : Ast;
     schema: Optional(Ast);
-    body  : Ast            {primary};
+    body  : Ast, [primary];
   ]
 
-  Concat = prototype [inner: Ast {primary}]
+  Concat = prototype [inner: Ast, [primary]]
 
-  Optional = prototype[inner: \Ast {primary}]
+  Optional = prototype[inner: \Ast, [primary]]
 
-  List = prototype [Inner: \Ast {primary}] :constructor {
-    items: List(Inner), {varargs}
+  List = prototype [Inner: \Ast, [primary]] :constructor {
+    items: List(Inner), [varargs]
   }
 
   Sequence = prototype [
-    inner: List(Ast), {varargs};
+    inner: List(Ast), [varargs];
     direct, auto: Optional(Ast);
   ]
 
   HashMap = prototype[key, value: \Ast] :constructor {
-    items: HashMap(Key, Value), {varmap}
+    items: HashMap(Key, Value), [varmap]
   }
 
   Record = prototype [
-    embed    : List(Ast)    , {varargs};
+    embed    : List(Ast)    , [varargs];
     abstract : Optional(Ast);
-    fields   : Optional(Ast), {primary}:<syntax locations>;
+    fields   : Optional(Ast), [primary]:<syntax locations>;
   ]
 
-  Intersection = prototype [types: List(Ast), {varargs}]
+  Intersection = prototype [types: List(Ast), [varargs]]
 
   Textual = prototype [
-    cats            : List(Ast)    , {varargs};
+    cats            : List(Ast)    , [varargs];
     include, exclude: Optional(Ast);
   ] :constructor {
-    input: Literal {primary}
+    input: Literal, [primary]
   }
 
   library    = keyword[
-    options: Optional(Ast), {primary}:<syntax locations>
+    options: Optional(Ast), [primary]:<syntax locations>
   ]
 
   standalone = keyword[
-    options: Optional(Ast), {primary}:<syntax locations>;
-    params : Optional(Ast), {}:<syntax locations>;
+    options: Optional(Ast), [primary]:<syntax locations>;
+    params : Optional(Ast), []:<syntax locations>;
     schema : Optional(Ast);
   ]
 
   fragment = keyword[
     root   : Ast;
-    options: Optional(Ast), {primary}:<syntax locations>;
-    params : Optional(Ast), {}:<syntax locations>;
+    options: Optional(Ast), [primary]:<syntax locations>;
+    params : Optional(Ast), []:<syntax locations>;
   ]
 
   # a conditional expression that evaluates the condition at runtime and
@@ -339,7 +339,7 @@ declare {
   # A missing `else` branch will return `Void()` when selected.
   if = keyword[
     condition: Ast;
-    then     : Ast            {primary};
+    then     : Ast, [primary];
     else     : Optional(Ast);
   ]
 
@@ -358,12 +358,12 @@ declare {
   # when selected.
   when = keyword[
     condition: Ast;
-    then     : Ast            {primary}:<fullast>;
-    else     : Optional(Ast), {}:<fullast>;
+    then     : Ast, [primary]:<fullast>;
+    else     : Optional(Ast), []:<fullast>;
   ]
 
   map = keyword[
-    input    : Ast            {primary};
+    input    : Ast, [primary];
     func     : Optional(Ast);
     collector: Optional(Ast);
   ]
@@ -371,13 +371,13 @@ declare {
   for = keyword[
     input    : Ast;
     collector: Optional(Ast);
-    body     : FrameRoot      {primary};
+    body     : FrameRoot, [primary];
   ]
 
   unroll = keyword[
     input    : Ast;
     collector: Optional(Ast);
-    body     : Ast            {primary}:<fullast>;
+    body     : Ast, [primary]:<fullast>;
   ]
 
   # `generic` is a template for the types of the subject that no case accepts.
@@ -386,8 +386,8 @@ declare {
   # type of its case, the template can reflect on it, e.g. via `typeOf`.
   match = keyword[
     subject: Ast;
-    generic: Optional(Ast), {}:<fullast>;
-    cases: HashMap(Type, FrameRoot), {primary, varmap};
+    generic: Optional(Ast), []:<fullast>;
+    cases: HashMap(Type, FrameRoot), [primary, varmap];
   ]
 
   # A matcher is a function that dispatches on the type of its argument. Its
@@ -398,15 +398,15 @@ declare {
   # is optional and must equal the intersection of the case types.
   matcher = keyword[
     input  : Optional(Ast);
-    generic: Optional(Ast), {}:<fullast>;
-    cases  : HashMap(Type, FrameRoot), {primary, varmap};
+    generic: Optional(Ast), []:<fullast>;
+    cases  : HashMap(Type, FrameRoot), [primary, varmap];
   ]
 
   # adds values of the same dimension. The result has that dimension, or is of
   # the expected Numeric type if that is based on the dimension. It is an error
   # if the dimensions of the operands differ. Literals without a suffix have
   # the dimension Number.
-  add = keyword[summands: List(Ast), {varargs}]
+  add = keyword[summands: List(Ast), [varargs]]
 
   # subtracts values of the same dimension, see `add`.
   sub = keyword[minuend, subtrahend: Ast]
@@ -415,7 +415,7 @@ declare {
   # is calculated from the relationships between the factors' dimensions.
   # `exp` and `rounding` are forwarded to `scale` of the result.
   mult = keyword[
-    factors      : List(Ast)    , {varargs};
+    factors      : List(Ast)    , [varargs];
     exp, rounding: Optional(Ast);
   ]
 
@@ -440,10 +440,10 @@ declare {
 
   # literal list: the inner type is the intersection of the items' types unless
   # the context expects a list.
-  listOf = keyword[items: List(Ast), {varargs}]
+  listOf = keyword[items: List(Ast), [varargs]]
   # literal hashmap, see `listOf`. Keys are given as names (`\mapOf(a=1)`) or
   # as expressions in block names (`:(\expr):`).
-  mapOf = keyword[items: HashMap(Ast, Ast), {varmap}]
+  mapOf = keyword[items: HashMap(Ast, Ast), [varmap]]
 
   Bool = Enum(.false, .true)
   Accessor = Enum(.none, .getter, .setter, .invariant)
@@ -466,12 +466,12 @@ declare {
   Identifier = Textual(cats = .L, .Nd, include = "_")
   OutputName = \Textual(cats = .L, .Nd, include = "\\ /-_.!~*'()")
 
-  block = keyword[content: Ast {primary}]
-  verse = keyword[content: Ast {primary}:<verse>:>]
+  block = keyword[content: Ast, [primary]]
+  verse = keyword[content: Ast, [primary]:<verse>:>]
 
   # Returns a callable that can syntax highlight input of the given syntax.
   # The returned callable has the following signature:
-  #   content: Text            {primary}:<off>
+  #   content: Text, [primary]:<off>
   #   before : Optional(Text), {       }:<off>
   # `content` is the text to be highlighted, `before` can be additional text
   # that should be parsed before `content` to set up the correct syntax context.
@@ -484,7 +484,7 @@ declare {
     # will contain the rendered content of the entity that should be rendered.
     # The type of this capture will be the inferred return type of the
     # whole highlighting function.
-    renderers : HashMap(Literal, Ast), {varmap};
+    renderers : HashMap(Literal, Ast), [varmap];
   ]
 } :private {
   FrameRoot   = unique()
@@ -503,7 +503,7 @@ protosyms(Dimension) {
   # enum of the suffixes of this dimension and its inverse.
   Suffix  = builtinType(Enum)
 
-  add = builtin(This)[values: List(This), {varargs}]
+  add = builtin(This)[values: List(This), [varargs]]
   sub = builtin(This)[minuend, subtrahend: This]
   # multiplies the base value with each of the factors. If `exp` is given, or
   # the result is of a decimal Numeric type, the result is rounded via
@@ -511,7 +511,7 @@ protosyms(Dimension) {
   # result keeps the unit of `base` if it has the result's dimension.
   scale = builtin(This)[
     base    : This;
-    factors : List(Number) , {varargs};
+    factors : List(Number) , [varargs];
     exp     : Optional(Exp);
     rounding: Optional(RoundingPolicy);
   ]
@@ -549,12 +549,12 @@ protosyms(Dimension) {
 # that dimension so that a Numeric type's constraints are only checked on the
 # result.
 protosyms(Numeric) {
-  add = builtin(This)[values: List(Base), {varargs}]
+  add = builtin(This)[values: List(Base), [varargs]]
   sub = builtin(This)[minuend, subtrahend: Base]
   # see \Dimension::scale.
   scale = builtin(This)[
     base    : This;
-    factors : List(Number) , {varargs};
+    factors : List(Number) , [varargs];
     exp     : Optional(Exp);
     rounding: Optional(RoundingPolicy);
   ]
@@ -590,9 +590,9 @@ protosyms(Concat) {
   # equal if both have the same length and equal items at every position.
   eq  = builtin(Bool)[self, other: This]
   neq = builtin(Bool)[self, other: This]
-  item {getter} = builtin(Inner)[this : This; index: Positive]
-  set {setter} = builtin(Void)[
-    this : This {mut};
+  item, [getter] = builtin(Inner)[this : This; index: Positive]
+  set, [setter] = builtin(Void)[
+    this : This, [mut];
     index: Positive;
     value: Inner;
   ]
@@ -601,28 +601,28 @@ protosyms(Concat) {
 protosyms(List) {
   len           = builtin(Natural)[this: This]
   # appends the items.
-  push   = builtin(Void)[self: This {mut}; items: List(Inner), {varargs}]
+  push   = builtin(Void)[self: This, [mut]; items: List(Inner), [varargs]]
   # removes the last `amount` items.
-  pop    = builtin(Void)[self: This {mut}; amount = Natural(1)]
+  pop    = builtin(Void)[self: This, [mut]; amount = Natural(1)]
   # inserts the items in front of the item at index `before`. `before` may be
   # the list's length + 1, which appends.
   insert = builtin(Void)[
-    self  : This {mut};
+    self  : This, [mut];
     before: Positive;
-    items : List(Inner), {varargs};
+    items : List(Inner), [varargs];
   ]
   # removes `amount` items starting at index `start`.
   remove = builtin(Void)[
-    self  : This {mut};
+    self  : This, [mut];
     start : Positive;
     amount = Natural(1);
   ]
-  clear  = builtin(Void)[self: This {mut}]
+  clear  = builtin(Void)[self: This, [mut]]
   eq     = builtin(Bool)[self, other: This]
   neq    = builtin(Bool)[self, other: This]
-  item {getter} = builtin(Inner)[this : This; index: Positive]
-  set  {setter} = builtin(Void)[
-    this : This      {mut};
+  item, [getter] = builtin(Inner)[this : This; index: Positive]
+  set, [setter] = builtin(Void)[
+    this : This, [mut];
     index: Positive;
     value: Inner;
   ]
@@ -632,9 +632,9 @@ protosyms(Sequence) {
   len = builtin(Natural)[self: This]
   eq  = builtin(Bool)[self, other: This]
   neq = builtin(Bool)[self, other: This]
-  item {getter} = builtin(Inner)[this : This; index: Positive]
-  set  {setter} = builtin(Void)[
-    this : This      {mut};
+  item, [getter] = builtin(Inner)[this : This; index: Positive]
+  set, [setter] = builtin(Void)[
+    this : This, [mut];
     index: Positive;
     value: Inner
   ]
@@ -643,13 +643,13 @@ protosyms(Sequence) {
 protosyms(HashMap) {
   len    = builtin(Natural)[self: This]
   # removes the item with the given key. returns whether there was one.
-  remove = builtin(Bool)[self: This {mut}; key: Key]
+  remove = builtin(Bool)[self: This, [mut]; key: Key]
   # equal if both have the same keys, with equal values.
   eq     = builtin(Bool)[self, other: This]
   neq    = builtin(Bool)[self, other: This]
-  item {getter} = builtin(Value)[this: This; key: Key]
-  set  {setter} = builtin(Void)[
-    this: This {mut};
+  item, [getter] = builtin(Value)[this: This; key: Key]
+  set, [setter] = builtin(Void)[
+    this: This, [mut];
     key : Key;
     value: Value;
   ]
@@ -685,7 +685,7 @@ protosyms(Textual) {
     self: This;
     # these two lists must have the same size, and `old` must not contain
     # empty values.
-    old, new: List(This), {varargs};
+    old, new: List(This), [varargs];
   ]
 }
 
@@ -695,18 +695,18 @@ declare(SchemaDef) {
   use = keyword[
     base      : SchemaDef;
     backend   : Optional(Identifier);
-    extensions: List(SchemaExt),       {varargs};
+    extensions: List(SchemaExt), [varargs];
   ]
 }
 
 declare(Bool) {
   not  = builtin(Bool)[self: Bool]
   # true if at least one item is true. false for no items.
-  or   = builtin(Bool)[items: List(Bool), {varargs}]
+  or   = builtin(Bool)[items: List(Bool), [varargs]]
   # true if all items are true. true for no items.
-  and  = builtin(Bool)[items: List(Bool), {varargs}]
-  nor  = builtin(Bool)[items: List(Bool), {varargs}]
-  nand = builtin(Bool)[items: List(Bool), {varargs}]
+  and  = builtin(Bool)[items: List(Bool), [varargs]]
+  nor  = builtin(Bool)[items: List(Bool), [varargs]]
+  nand = builtin(Bool)[items: List(Bool), [varargs]]
   xor  = builtin(Bool)[self, other: Bool]
 }
 

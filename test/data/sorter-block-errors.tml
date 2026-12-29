@@ -5,24 +5,24 @@
   Row = \Record[x: \Text]
   Other = \Record[x: \Text]
   Table = \Record:
-    cols: \Concat(\Col) {sortable}
-    head: \Optional(\Row) {sortable}
-    body: \Other {primary}
+    cols: \Concat(\Col), [sortable]
+    head: \Optional(\Row), [sortable]
+    body: \Other, [primary]
     id  : \Text
   \end(Record)
 
   Bad = \Record:
-    text: \Text {sortable}
-    a   : \Optional(\Col) {sortable}
-    b   : \Concat(\Col) {sortable}
+    text: \Text, [sortable]
+    a   : \Optional(\Col), [sortable]
+    b   : \Concat(\Col), [sortable]
   \end(Record)
 
   Blocked = \Record:
-    a: \Concat(\Col) {sortable}:<fullast>
+    a: \Concat(\Col), [sortable]:<fullast>
   \end(Record)
 
   NotPrimary = \Record:
-    a: \Concat(\Col) {sortable}:~
+    a: \Concat(\Col), [sortable]:~
   \end(Record)
 \end(declare)
 
@@ -60,7 +60,7 @@
   repr = b
   previous = input(16:5)
 21:5 - 22:3 SortableWithBlockHeader
-25:32 - 25:34 SorterIndicatorNotAllowed
+25:33 - 25:35 SorterIndicatorNotAllowed
 32:14 - 34:11 SorterScalarContent
 35:7 - 35:14 DuplicateParameterArgument
   repr = head

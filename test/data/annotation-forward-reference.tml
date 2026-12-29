@@ -4,7 +4,7 @@
 
 \declare:
   t = \typeOf(\annotation(\R, a, \Ann))
-  R = \Record[a: \Text {\Ann(x)}]
+  R = \Record[a: \Text, [\Ann(x)]]
   Ann = \Record[name: \Text]
 \end(declare)
 \declare:

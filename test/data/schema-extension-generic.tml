@@ -8,12 +8,12 @@
 
   Chapter = \Record:
     title  : \Text
-    content: \Concat(\ChapterContent) {primary}
+    content: \Concat(\ChapterContent), [primary]
   \end(Record)
 
   Document = \Record:
     title   : \Text
-    chapters: \Sequence(\Chapter) {primary}
+    chapters: \Sequence(\Chapter), [primary]
   \end(Record)
 
   Node = \Intersection(\Document, \Chapter, \ChapterContent)

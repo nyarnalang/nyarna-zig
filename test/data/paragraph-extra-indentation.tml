@@ -2,15 +2,15 @@
 --- input
 \declare:
   Span = \Record:
-    content: \Text {primary}
+    content: \Text, [primary]
   \end(Record)
 
   P = \Record:
-    content: \Text {primary}
+    content: \Text, [primary]
   \end(Record)
 
   Html = \Record:
-    content: \Sequence(\Span, auto=\P) {primary}
+    content: \Sequence(\Span, auto=\P), [primary]
   \end(Record)
 \end(declare)
 

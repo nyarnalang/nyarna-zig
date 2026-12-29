@@ -42,7 +42,7 @@ pub const GenericParserError = enum {
   InvariantParameterCount, InvariantWrongReturnType,
   SortableWithBlockHeader, SorterIndicatorNotAllowed, SorterScalarContent,
   NoSortableParameters, SorterStatementInStaticCall, SortableMutParameter,
-  WhenCaptureOnBool, GenericNeedsInput, GenericNeverUsed, AnnotationNotACall, AnnotationOnDefinition, AnnotationNotARecord,
+  FlagsInBraces, WhenCaptureOnBool, GenericNeedsInput, GenericNeverUsed, AnnotationNotACall, AnnotationOnDefinition, AnnotationNotARecord,
   DuplicateAnnotation, AnnotateInheritedParameter, AnnotateKeyNotText,
   AnnotateValueNotRecords, AnnotateNoParameters,
   NonDefinitionFlag, BlockHeaderNotAllowedForDefinition, MissingSymbolName,

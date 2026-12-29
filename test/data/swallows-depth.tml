@@ -5,17 +5,17 @@
   \SchemaDef(root=\Concat(\Chapter)):
     Chapter = \Record:
       title: \Text
-      content: \Concat(\Section) {}:1>
+      content: \Concat(\Section), []:1>
     \end(Record)
 
     Section = \Record:
       title: \Text
-      content: \Concat(\Subsection) {}:<off :>:2>
+      content: \Concat(\Subsection), []:<off :>:2>
     \end(Record)
 
     Subsection = \Record:
       title: \Text
-      content: \Text {}:3>
+      content: \Text, []:3>
     \end(Record)
   \end(SchemaDef)
 \end(standalone)

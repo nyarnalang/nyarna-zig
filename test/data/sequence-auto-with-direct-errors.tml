@@ -2,19 +2,19 @@
 --- input
 \declare:
   Span = \Record:
-    content: \Text {primary}
+    content: \Text, [primary]
   \end(Record)
 
   P = \Record:
-    content: \Text {primary}
+    content: \Text, [primary]
   \end(Record)
 
   WithDirect = \Record:
-    content: \Sequence(\Span, direct=\Text, auto=\P) {primary}
+    content: \Sequence(\Span, direct=\Text, auto=\P), [primary]
   \end(Record)
 
   WithScalarIntersection = \Record:
-    content: \Sequence(\Intersection(\Text, \Span), auto=\P) {primary}
+    content: \Sequence(\Intersection(\Text, \Span), auto=\P), [primary]
   \end(Record)
 \end(declare)
 --- errors:expr

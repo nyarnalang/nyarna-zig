@@ -1,7 +1,7 @@
 === Multiple skipped end commands
 --- input
 \declare:
-  foo = \func[cond: \Bool {primary}]:
+  foo = \func[cond: \Bool, [primary]]:
     \if(\cond):
       foo
     :else:

@@ -3,7 +3,7 @@
 \import(meta)
 
 \declare:
-  R = \Record[a: \Text; b: \Text; c: \Text {primary}]
+  R = \Record[a: \Text; b: \Text; c: \Text, [primary]]
   m = \macro[e: \Ast]:
     \verse:
       unroll(listOf(e)) |x| {

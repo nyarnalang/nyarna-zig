@@ -5,7 +5,7 @@
     b = 1
   }
   declare {
-    c = func[x: Integer {foo}; y: Integer] {
+    c = func[x: Integer, [foo]; y: Integer] {
       x
     }
     d = func[x: Integer;
@@ -15,7 +15,7 @@
 4:33 - 4:41 VerseUnexpectedToken
 4:41 - 5:5 MissingSymbolEntity
 5:9 - 5:10 EntityCannotBeNamed
-8:26 - 8:29 UnknownFlag
+8:27 - 8:30 UnknownFlag
   repr = foo
 12:3 - 12:4 IllegalItem
   expected = {identifier}

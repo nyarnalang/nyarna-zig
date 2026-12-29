@@ -4,7 +4,7 @@
 
 \declare:
   Tag = \Record[v: \Text]
-  R = \Record[a: \Optional(\Text) {\Tag(alpha)}; b: \Optional(\Text)]
+  R = \Record[a: \Optional(\Text), [\Tag(alpha)]; b: \Optional(\Text)]
   qual = \macro[e: \Ast; n: \Ast]:
     \verse:
       Type.name(typeOf(e)) & "." & (
