@@ -1,0 +1,60 @@
+=== A generic branch of a matcher covers the types that a schema extension adds
+--- input:Document
+\import(meta)
+\standalone(schema=\import(Schema))
+
+\SchemaDef(root=\Document):
+  ChapterContent = \Intersection(\Text)
+
+  Chapter = \Record:
+    title  : \Text
+    content: \Concat(\ChapterContent) {primary}
+  \end(Record)
+
+  Document = \Record:
+    title   : \Text
+    chapters: \Sequence(\Chapter) {primary}
+  \end(Record)
+
+  Node = \Intersection(\Document, \Chapter, \ChapterContent)
+:backends:|\doc|
+  html = \backend:
+  :funcs:
+    process = \matcher(input=\Node):
+    :(\Text):|\txt|
+      \txt
+    :(\Document):|\root|
+      <html>\map(\root::chapters, \process, \Concat)</html>
+    :generic:|\e|
+      \when(\eq(\typeOf(\e), \Chapter)):
+        <section>\map(\e::content, \process, \Concat)</section>
+      :else:
+        [\Type::name(\typeOf(\e))]
+      \end(when)
+    \end(matcher)
+  :body:
+    \Output(\doc::name.html, body=\process(\doc::root))
+  \end(backend)
+\end(SchemaDef)
+--- input:Document-graphics
+\fragment(\SchemaExt)
+
+\SchemaExt:
+  Image = \Record:
+    path:    \Text
+  \end(Record)
+
+  ChapterContent |= \Intersection(\Image)
+\end(SchemaExt)
+--- input
+\standalone(
+  schema = \import(Document)::use(html, extensions=\import(Document-graphics))
+)
+
+\Document(Article):
+  \Chapter(One):
+    text \Image(a.png)
+  \end(Chapter)
+\end(Document)
+--- output:input.html
+<html><section>text [Image]</section></html>

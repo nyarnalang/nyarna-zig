@@ -42,7 +42,7 @@ pub const GenericParserError = enum {
   InvariantParameterCount, InvariantWrongReturnType,
   SortableWithBlockHeader, SorterIndicatorNotAllowed, SorterScalarContent,
   NoSortableParameters, SorterStatementInStaticCall, SortableMutParameter,
-  WhenCaptureOnBool, AnnotationNotACall, AnnotationOnDefinition, AnnotationNotARecord,
+  WhenCaptureOnBool, GenericNeedsInput, GenericNeverUsed, AnnotationNotACall, AnnotationOnDefinition, AnnotationNotARecord,
   DuplicateAnnotation, AnnotateInheritedParameter, AnnotateKeyNotText,
   AnnotateValueNotRecords, AnnotateNoParameters,
   NonDefinitionFlag, BlockHeaderNotAllowedForDefinition, MissingSymbolName,
@@ -196,6 +196,9 @@ pub const PositionChainError = enum {
 pub const TypeError = enum {
    /// gives two types: first actual, then expected type.
    ExpectedExprOfTypeXGotY,
+   /// gives two types: the `input` of a `\matcher` that has no `generic`
+   /// branch, then the intersection of its branch types, which it must equal.
+   MatcherInputMismatch,
    /// gives two scalar types: first actual, then expected type.
    ScalarTypesMismatch,
    /// gives two types: first the current, then the previous type.

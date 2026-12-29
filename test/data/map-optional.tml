@@ -1,0 +1,21 @@
+=== Optional values can be mapped over, and looped over
+--- input
+\declare:
+  R = \Record[a: \Optional(\Text); b: \Optional(\Integer)]
+  f = \func[t: \Text]:
+    <\t>
+  \end(func)
+  g = \func[r: \R]:
+    \map(\r::a, \f, \Concat)
+  \end(func)
+  h = \func[r: \R]:
+    \for(\r::b, collector=\Concat):|\i|
+      [\i]
+    \end(for)
+  \end(func)
+\end(declare)
+\g(\R(a=x))|\g(\R())|\h(\R(b=3))|\h(\R())|
+--- output
+
+<x>||[3]||
+--- end-marker

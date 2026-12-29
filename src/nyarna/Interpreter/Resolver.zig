@@ -1280,7 +1280,10 @@ pub fn resolve(
       }
       if (mat.generic) |gen| try self.resolveAst(gen);
     },
-    .matcher => |mtr| try self.resolve(mtr.body.node()),
+    .matcher => |mtr| {
+      try self.resolve(mtr.body.node());
+      if (mtr.input) |i| try self.resolveScoped(i);
+    },
     .type_of => |to| try self.resolveScoped(to.expr),
     .params => |pa| {
       try self.resolveScoped(pa.callable);

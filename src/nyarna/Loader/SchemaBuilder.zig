@@ -430,6 +430,24 @@ fn mergeOptionals(
   }
 }
 
+/// takes over the argument of an optional parameter of the extension's call, if
+/// the call that is extended has none. Both having one is an error.
+fn mergeOptionalArg(
+  intpr: *Interpreter,
+  target: *model.Node.ResolvedCall,
+  ext   : *model.Node.ResolvedCall,
+  index : usize,
+  name  : []const u8,
+) void {
+  const e_node = ext.args[index];
+  if (e_node.data == .void) return;
+  const t_node = target.args[index];
+  if (t_node.data == .void) {
+    target.args[index] = e_node;
+  } else intpr.ctx.logger.DuplicateParameterArgument(
+    name, e_node.pos, t_node.pos);
+}
+
 fn mergeNode(
   intpr : *Interpreter,
   target: *model.Node,
@@ -460,8 +478,15 @@ fn mergeNode(
     .func => |f| {
       const index = f.data.ext.impl_index;
       if (index == intpr.ctx.data.system_keywords.matcher) {
-        try getVarmap(tCall).content.appendSlice(
-          intpr.ctx.global(), getVarmap(eCall).content.items);
+        // arguments of \matcher: input, generic, cases.
+        const t_cases = &tCall.args[2].data.expression.data.value.data.ast.root
+          .data.varmap;
+        const e_cases = &eCall.args[2].data.expression.data.value.data.ast.root
+          .data.varmap;
+        t_cases.content.appendSlice(
+          intpr.ctx.global(), e_cases.content.items) catch |err| return err;
+        mergeOptionalArg(intpr, tCall, eCall, 0, "input");
+        mergeOptionalArg(intpr, tCall, eCall, 1, "generic");
         return;
       }
     },

@@ -1,0 +1,37 @@
+=== \when with an optional condition uses its value as capture
+--- input
+\import(meta)
+
+\declare:
+  Ann = \Record[name: \Text]
+  R = \Record[a: \Text {\Ann(x)}; b: \Text]
+\end(declare)
+\when(\annotation(\R, a, \Ann)):|\x|
+  [\x::name]
+:else:
+  none
+\end(when)
+\when(\annotation(\R, b, \Ann)):|\x|
+  [\x::name]
+:else:
+  none
+\end(when)
+\when(\annotation(\R, b, \Ann)):|\x|
+  [\x::name]
+\end(when)
+\when(\Text(abc)):|\v|
+  <\v>
+:else:
+  none
+\end(when)
+\when(\Text(abc)):
+  plain
+\end(when)
+--- output
+
+[x]
+none
+
+<abc>
+plain
+--- end-marker

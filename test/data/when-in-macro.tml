@@ -1,0 +1,29 @@
+=== \when with a capture in a macro that is called from an unroll in a macro
+--- input
+\import(meta)
+
+\declare:
+  Tag = \Record[v: \Text]
+  R = \Record[a: \Text {\Tag(alpha)}; b: \Text]
+  label = \macro[e: \Ast; n: \Ast]:
+    \verse:
+      when(annotation(typeOf(e), n, Tag)) |t| {
+        t.v
+      } :else {
+        n
+      }
+    \end(verse)
+  \end(macro)
+  names = \macro[e: \Ast]:
+    \verse:
+      unroll(params(typeOf(e))) |p| {
+        label(e, p.name()) & ","
+      }
+    \end(verse)
+  \end(macro)
+\end(declare)
+\names(\R(x, y))
+--- output
+
+alpha,b,
+--- end-marker

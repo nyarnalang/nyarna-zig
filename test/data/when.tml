@@ -1,0 +1,37 @@
+=== \when selects a branch statically and drops the other one
+--- input
+\import(meta)
+
+\declare:
+  Em = \Record[body: \Text {primary}]
+  Table = \Record[rows: \Text]
+  Inline = \Intersection(\Text, \Em)
+  Any = \Intersection(\Inline, \Table)
+  render = \func[x: \Any]:
+    \match(\x):
+    :(\Text):|\t|
+      \t
+    :generic:|\e|
+      \when(\lt(\typeOf(\e), \Inline)):
+        <em \e::body>
+      :else:
+        <table \e::rows>
+      \end(when)
+    \end(match)
+  \end(func)
+\end(declare)
+\when(true):
+  yes
+:else:
+  \notDefined
+\end(when)
+\when(false):
+  \notDefined
+\end(when)
+\render(\Em(a)) \render(\Table(b)) \render(c)
+--- output
+
+yes
+
+<em a> <table b> c
+--- end-marker

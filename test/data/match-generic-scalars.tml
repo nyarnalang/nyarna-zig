@@ -1,0 +1,29 @@
+=== A generic template is instantiated for the enum or numeric type of a subject in a template
+--- input
+\import(meta)
+
+\declare:
+  Dir = \Enum(ltr, rtl)
+  Count = \Numeric(\Number, min=1, exp=0)
+  R = \Record[flag: \Optional(\Bool); name: \Optional(\Text); dir: \Optional(\Dir); n: \Optional(\Count)]
+  attrs = \macro[e: \Ast]:
+    \verse:
+      unroll(params(typeOf(e))) |p| {
+        if(access(e, p.name())) |v| {
+          match(v) :(Bool) |b| {
+            " " & p.name()
+          } :(Text) |t| {
+            " " & p.name() & "=" & t
+          } :generic |x| {
+            " " & p.name() & "=" & Type.name(typeOf(x)) & ":" & x
+          }
+        }
+      }
+    \end(verse)
+  \end(macro)
+\end(declare)
+\attrs(\R(flag=true, name=a, dir=rtl, n=3))
+--- output
+
+ flag name=a dir=Dir:rtl n=Count:3
+--- end-marker

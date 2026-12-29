@@ -390,8 +390,16 @@ declare {
     cases: HashMap(Type, FrameRoot), {primary, varmap};
   ]
 
+  # A matcher is a function that dispatches on the type of its argument. Its
+  # input type is the intersection of the types of its cases. If `generic` is
+  # given (see `match`), `input` must be, and is the type that the matcher
+  # accepts: `generic` is instantiated for the types of `input` that no case
+  # accepts, and it is an error if there are none. Without `generic`, `input`
+  # is optional and must equal the intersection of the case types.
   matcher = keyword[
-    cases: HashMap(Type, FrameRoot), {primary, varmap};
+    input  : Optional(Ast);
+    generic: Optional(Ast), {}:<fullast>;
+    cases  : HashMap(Type, FrameRoot), {primary, varmap};
   ]
 
   # adds values of the same dimension. The result has that dimension, or is of

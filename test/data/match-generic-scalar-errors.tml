@@ -1,0 +1,14 @@
+=== A generic template for an enum subject needs a template
+--- input
+\declare:
+  Dir = \Enum(ltr, rtl)
+  f = \func[x: \Dir]:
+    \match(\x):
+    :generic:|\e|
+      \e
+    \end(match)
+  \end(func)
+\end(declare)
+--- errors:expr
+6:12 - 6:14 GenericSubjectType
+  main = Dir

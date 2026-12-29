@@ -1845,6 +1845,11 @@ fn inspectIterableInput(
     .structural => |strct| switch (strct.*) {
       .concat => |*con| IterableInput{.kind = .concat, .item_type = con.inner},
       .list   => |*lst| IterableInput{.kind = .list, .item_type = lst.inner},
+      // an optional has no or one item. The items of a loop or map form a
+      // concatenation.
+      .optional => |*opt| IterableInput{
+        .kind = .concat, .item_type = opt.inner,
+      },
       .sequence => |*seq| IterableInput{
         .kind = .sequence, .item_type = try self.ctx.types().seqInnerType(seq),
       },
@@ -3203,9 +3208,24 @@ fn expandGenericCases(
   for (match.cases, branches) |case, *dst| {
     dst.* = case.t.data.expression.data.value.data.@"type".t;
   }
-  const missing = (
-    try MatchBuilder.uncovered(self.allocator(), subject_type, branches)
-  ) orelse {
+  const missing_opt: ?[]model.Type = if (
+    IntersectionChecker.isNonIntersectable(subject_type)
+  ) blk: {
+    // an enum, numeric or dimension type is matched by a branch for exactly
+    // that type, which is only possible in a template whose subject depends
+    // on a parameter (see `tryInterpretMatch`).
+    const in_template = match.allow_dead_branches or (
+      match.node().level != 0 and
+      model.Node.containsArgument(match.subject, match.node().level));
+    if (!in_template) break :blk null;
+    for (branches) |branch| if (branch.eql(subject_type)) {
+      break :blk &.{};
+    };
+    const only = try self.allocator().alloc(model.Type, 1);
+    only[0] = subject_type;
+    break :blk only;
+  } else try MatchBuilder.uncovered(self.allocator(), subject_type, branches);
+  const missing = missing_opt orelse {
     self.ctx.logger.GenericSubjectType(
       &.{subject_type.at(match.subject.pos)});
     match.generic = null;
@@ -3335,6 +3355,75 @@ fn tryInterpretMatch(
   } else return null;
 }
 
+/// the type that a matcher accepts: the one given as `input`, or the
+/// intersection of the types of its cases. Returns null if it cannot be
+/// calculated yet.
+fn matcherInputType(
+  self   : *Interpreter,
+  matcher: *model.Node.Matcher,
+  stage  : Stage,
+) nyarna.Error!?model.Type {
+  if (matcher.input_type) |t| return t;
+  if (
+    (try self.ensureMatchTypesPresent(matcher.body.cases, stage)) != .success
+  ) return null;
+  const poison = self.ctx.types().poison();
+  const generic = matcher.body.generic;
+  const given: ?model.Type = if (matcher.input) |node| blk: {
+    const expr = (
+      try self.associate(node, self.ctx.types().@"type"().predef(), stage)
+    ) orelse return null;
+    switch ((try self.ctx.evaluate(expr)).data) {
+      .@"type" => |tv| break :blk tv.t,
+      else     => break :blk poison,
+    }
+  } else null;
+  const branches = try self.allocator().alloc(
+    model.Type, matcher.body.cases.len);
+  for (matcher.body.cases, branches) |case, *dst| {
+    dst.* = case.t.data.expression.data.value.data.@"type".t;
+  }
+  const result: model.Type = if (generic) |gen| blk: {
+    const input = given orelse {
+      self.ctx.logger.GenericNeedsInput(gen.root.pos);
+      break :blk poison;
+    };
+    if (input.isNamed(.poison)) break :blk poison;
+    const left = try MatchBuilder.uncovered(self.allocator(), input, branches);
+    if (left == null or left.?.len == 0) {
+      self.ctx.logger.GenericNeverUsed(gen.root.pos);
+      break :blk poison;
+    }
+    break :blk input;
+  } else blk: {
+    var builder = try Types.IntersectionBuilder.init(
+      matcher.body.cases.len, self.allocator());
+    var checker = IntersectionChecker.init(self, true);
+    var seen_failed = false;
+    for (matcher.body.cases) |case| {
+      const val = case.t.data.expression.data.value;
+      if (!(try checker.push(&builder, &val.data.@"type".t, val.origin))) {
+        seen_failed = true;
+      }
+    }
+    const inferred = if (seen_failed) poison else try checker.finish(&builder);
+    if (given) |input| {
+      if (
+        !inferred.isNamed(.poison) and !input.isNamed(.poison) and
+        !input.eql(inferred)
+      ) {
+        self.ctx.logger.MatcherInputMismatch(&.{
+          input.at(matcher.input.?.pos), inferred.at(matcher.node().pos)});
+        break :blk poison;
+      }
+      break :blk input;
+    }
+    break :blk inferred;
+  };
+  matcher.input_type = result;
+  return result;
+}
+
 pub fn tryPregenMatcherFunc(
   self    : *Interpreter,
   matcher : *model.Node.Matcher,
@@ -3342,48 +3431,33 @@ pub fn tryPregenMatcherFunc(
   stage   : Stage,
 ) !?*model.Function {
   if (matcher.pregen) |pregen| return pregen;
-  if (
-    (try self.ensureMatchTypesPresent(matcher.body.cases, stage)) == .success
-  ) {
-    const input_type = blk: {
-      var builder = try Types.IntersectionBuilder.init(
-        matcher.body.cases.len, self.allocator());
-      var checker = IntersectionChecker.init(self, true);
-      var seen_failed = false;
-      for (matcher.body.cases) |case| {
-        const val = case.t.data.expression.data.value;
-        if (!(try checker.push(&builder, &val.data.@"type".t, val.origin))) {
-          seen_failed = true;
-        }
-      }
-      break :blk if (seen_failed) (
-        self.ctx.types().poison()
-      ) else try checker.finish(&builder);
-    };
-    matcher.variable.spec = input_type.at(matcher.node().pos);
+  const input_type = (
+    try self.matcherInputType(matcher, stage)
+  ) orelse return null;
+  if (input_type.isNamed(.poison)) return null;
+  matcher.variable.spec = input_type.at(matcher.node().pos);
 
-    var finder = Types.CallableReprFinder.init(self.ctx.types());
-    try finder.pushType(input_type, matcher.variable.sym().name);
-    const finder_res = try finder.finish(ret_type, false);
-    var builder = try Types.SigBuilder.init(
-      self.ctx, 1, ret_type, finder_res.needs_different_repr);
-    try builder.pushUnwrapped(
-      matcher.node().pos, matcher.variable.sym().name, matcher.variable.spec);
-    builder.val.primary = 0;
-    const builder_res = builder.finish();
+  var finder = Types.CallableReprFinder.init(self.ctx.types());
+  try finder.pushType(input_type, matcher.variable.sym().name);
+  const finder_res = try finder.finish(ret_type, false);
+  var builder = try Types.SigBuilder.init(
+    self.ctx, 1, ret_type, finder_res.needs_different_repr);
+  try builder.pushUnwrapped(
+    matcher.node().pos, matcher.variable.sym().name, matcher.variable.spec);
+  builder.val.primary = 0;
+  const builder_res = builder.finish();
 
-    const ret = try self.ctx.global().create(model.Function);
-    ret.* = .{
-      .callable   =
-        try builder_res.createCallable(self.ctx.global(), .function),
-      .name       = null,
-      .defined_at = matcher.node().pos,
-      .data       = .{.ny = undefined},
-      .variables  = matcher.container,
-    };
-    matcher.pregen = ret;
-    return ret;
-  } else return null;
+  const ret = try self.ctx.global().create(model.Function);
+  ret.* = .{
+    .callable   =
+      try builder_res.createCallable(self.ctx.global(), .function),
+    .name       = null,
+    .defined_at = matcher.node().pos,
+    .data       = .{.ny = undefined},
+    .variables  = matcher.container,
+  };
+  matcher.pregen = ret;
+  return ret;
 }
 
 pub fn tryInterpretMatcher(
@@ -3391,6 +3465,18 @@ pub fn tryInterpretMatcher(
   matcher: *model.Node.Matcher,
   stage  : Stage,
 ) nyarna.Error!?*model.Function {
+  if (matcher.pregen == null) {
+    // the type of the subject must be known before the body is probed, since
+    // a `generic` branch is instantiated for it.
+    const input_type = (
+      try self.matcherInputType(matcher, stage)
+    ) orelse return null;
+    matcher.variable.spec = input_type.at(matcher.node().pos);
+    if (input_type.isNamed(.poison)) {
+      matcher.node().data = .poison;
+      return null;
+    }
+  }
   const pregen_func = if (matcher.pregen) |pregen| pregen else (
     if (try self.probeType(matcher.body.node(), stage, false)) |body_type| (
       if (body_type.isNamed(.poison)) {
@@ -3403,6 +3489,16 @@ pub fn tryInterpretMatcher(
     ) else return null
   );
 
+  if (matcher.body.generic != null) {
+    switch (try self.expandGenericCases(matcher.body, stage)) {
+      .unfinished => return null,
+      .poison => {
+        matcher.node().data = .poison;
+        return null;
+      },
+      .success => {},
+    }
+  }
   var mb = try MatchBuilder.init(
     self, matcher.body.node().pos, matcher.body.cases.len);
   const match_expr = switch (

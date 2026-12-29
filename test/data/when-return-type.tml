@@ -1,0 +1,25 @@
+=== The return type of a function can be inferred through \when with a comparison
+--- input
+\import(meta)
+
+\declare:
+  Em = \Record[body: \Text {primary}]
+  Table = \Record[rows: \Text]
+  Inline = \Intersection(\Text, \Em)
+  Any = \Intersection(\Inline, \Table)
+  render = \func[x: \Any]:
+    \verse:
+      match(x) :(Text) |t| {
+        t
+      } :generic |e| {
+        "<" & Type.name(typeOf(e)) & when(typeOf(e) < Inline) { ">" } :else { ">\n" }
+      }
+    \end(verse)
+  \end(func)
+\end(declare)
+\render(\Em(a))\render(\Table(b))\render(c)
+--- output
+
+<Em><Table>
+c
+--- end-marker

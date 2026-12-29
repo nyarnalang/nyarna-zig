@@ -1,0 +1,10 @@
+=== A capture of \when needs a condition that is not a Bool
+--- input
+\declare:
+  Ann = \Record[name: \Text]
+\end(declare)
+\when(true):|\x|
+  yes
+\end(when)
+--- errors:expr
+6:14 - 6:16 WhenCaptureOnBool

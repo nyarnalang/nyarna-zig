@@ -346,6 +346,13 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
           "statements, since its arguments are evaluated when the module " ++
           "is loaded"
         }),
+        .GenericNeedsInput => self.renderError("{s}", .{
+          "a matcher with a `generic` branch needs an `input` type"
+        }),
+        .GenericNeverUsed => self.renderError("{s}", .{
+          "no type of the `input` is left for the `generic` branch, since " ++
+          "the other branches accept all of them"
+        }),
         .WhenCaptureOnBool => self.renderError("{s}", .{
           "the `then` branch of a `when` with a `Bool` condition cannot have " ++
           "a capture variable"
@@ -781,6 +788,12 @@ pub fn Terminal(comptime Writer: type, comptime do_style: bool) type {
             "  {f} specified scalar type: {f}\n",
             .{types[1].pos.startFormatter(), spec}
           ) catch unreachable;
+        },
+        .MatcherInputMismatch => {
+          self.renderError(
+            "the `input` of a matcher without `generic` branch must be the " ++
+            "intersection of its branch types ({f}), but is {f}",
+            .{types[1].t.formatter(), main});
         },
         .IncompatibleTypes => {
           self.renderError("type not compatible with previous types: {f}", .{main});

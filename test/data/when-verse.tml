@@ -1,0 +1,24 @@
+=== \when in verse, in a macro
+--- input
+\import(meta)
+
+\declare:
+  Em = \Record[body: \Text {primary}]
+  Table = \Record[rows: \Text]
+  Inline = \Intersection(\Text, \Em)
+  Any = \Intersection(\Inline, \Table)
+  kind = \macro[x: \Ast]:
+    \verse:
+      when(typeOf(x) <= Inline) {
+        "inline " & x.body
+      } :else {
+        "table " & x.rows
+      }
+    \end(verse)
+  \end(macro)
+\end(declare)
+\kind(\Em(a)) \kind(\Table(b))
+--- output
+
+inline a table b
+--- end-marker

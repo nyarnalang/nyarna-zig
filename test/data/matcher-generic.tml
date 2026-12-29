@@ -1,0 +1,32 @@
+=== A matcher with an input type can have a generic branch
+--- input
+\import(meta)
+
+\declare:
+  Em = \Record[body: \Text {primary}]
+  Strong = \Record[body: \Text {primary}]
+  P = \Record[body: \Text {primary}]
+  Inline = \Intersection(\Text, \Em, \Strong)
+  Any = \Intersection(\Inline, \P)
+  render = \matcher(input=\Any):
+  :(\Text):|\t|
+    \t
+  :generic:|\e|
+    <\Type::name(\typeOf(\e)) \e::body>
+  \end(matcher)
+  plain = \matcher(input=\Inline):
+  :(\Text):|\t|
+    \t
+  :(\Em):|\e|
+    em
+  :(\Strong):|\e|
+    strong
+  \end(matcher)
+\end(declare)
+\render(\Em(a)) \render(\Strong(b)) \render(c) \render(\P(d))
+\plain(\Em(a)) \plain(\Strong(a)) \plain(a)
+--- output
+
+<Em a> <Strong b> c <P d>
+em strong a
+--- end-marker

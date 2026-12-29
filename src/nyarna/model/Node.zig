@@ -361,6 +361,10 @@ pub const Match = struct {
 
 pub const Matcher = struct {
   body: *Match,
+  /// the type that the matcher accepts, if given.
+  input: ?*Node = null,
+  /// the type that the matcher accepts, once it has been calculated.
+  input_type: ?Type = null,
   /// variable used as subject in body
   variable: *Symbol.Variable,
   /// container in which the variable has been declared

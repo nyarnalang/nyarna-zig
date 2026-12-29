@@ -413,6 +413,7 @@ fn copyNode(self: Self, node: *Node) std.mem.Allocator.Error!*Node {
     },
     .matcher => |*mtr| (
       try self.matcher(node.pos, &(try self.copy(mtr.body.node())).data.match,
+        if (mtr.input) |i| try self.copy(i) else null,
         mtr.container, mtr.variable)
     ).node(),
     .output => |*out| (
@@ -956,11 +957,13 @@ pub fn matcher(
   self     : Self,
   pos      : Position,
   body     : *Node.Match,
+  input    : ?*Node,
   container: *model.VariableContainer,
   variable : *Symbol.Variable,
 ) !*Node.Matcher {
   return &(try self.newNode(pos, .{.matcher = .{
     .body        = body,
+    .input       = input,
     .container   = container,
     .variable    = variable,
     .cur_returns = self.ctx.types().every(),

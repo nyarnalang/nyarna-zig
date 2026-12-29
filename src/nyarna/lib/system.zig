@@ -908,9 +908,11 @@ pub const Impl = lib.Provider.Wrapper(struct {
   }
 
   pub fn matcher(
-    intpr: *Interpreter,
-    pos  : model.Position,
-    cases: *model.Node.Varmap,
+    intpr  : *Interpreter,
+    pos    : model.Position,
+    input  : ?*model.Node,
+    generic: ?*model.Value.Ast,
+    cases  : *model.Node.Varmap,
   ) nyarna.Error!*model.Node {
     const container = try intpr.ctx.global().create(model.VariableContainer);
     container.num_values = 1;
@@ -932,10 +934,10 @@ pub const Impl = lib.Provider.Wrapper(struct {
       .name_pos = pos,
     });
 
-    const content = try match(intpr, pos, subject.node(), null, cases);
+    const content = try match(intpr, pos, subject.node(), generic, cases);
 
     return (try intpr.node_gen.matcher(
-      pos, &content.data.match, container, &sym.data.variable)).node();
+      pos, &content.data.match, input, container, &sym.data.variable)).node();
   }
 
   pub fn standalone(

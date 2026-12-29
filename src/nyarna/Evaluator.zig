@@ -1608,7 +1608,8 @@ const Caller = struct {
           try self.map(item, index, target, pusher);
         }
       },
-      .poison => {},
+      // an optional without value has no item.
+      .poison, .void => {},
       .seq => |*seq| {
         for (seq.content.items, 0..) |item, index| {
           try self.map(item.content, index, target, pusher);

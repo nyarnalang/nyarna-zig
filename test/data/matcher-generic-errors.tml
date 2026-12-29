@@ -1,0 +1,31 @@
+=== The input of a matcher must fit its branches
+--- input
+\declare:
+  Em = \Record[body: \Text {primary}]
+  Strong = \Record[body: \Text {primary}]
+  Both = \Intersection(\Em, \Strong)
+  one = \matcher(input=\Both):
+  :(\Em):|\e|
+    em
+  \end(matcher)
+  two = \matcher(input=\Both):
+  :(\Em):|\e|
+    em
+  :(\Strong):|\e|
+    strong
+  :generic:|\e|
+    other
+  \end(matcher)
+  three = \matcher:
+  :(\Em):|\e|
+    em
+  :generic:|\e|
+    other
+  \end(matcher)
+\end(declare)
+--- errors:expr
+7:24 - 7:29 MatcherInputMismatch
+  main = {Em, Strong}
+  other = input(7:9) Em
+17:5 - 17:10 GenericNeverUsed
+23:5 - 23:10 GenericNeedsInput
